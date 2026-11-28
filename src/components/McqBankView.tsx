@@ -25,6 +25,7 @@ import {
   Compass,
   HelpCircle,
   Layers,
+  LayoutGrid,
   ListChecks,
   RotateCcw,
   Sparkles,
@@ -109,6 +110,10 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
   const [difficultyFilter, setDifficultyFilter] =
     useState<DifficultyFilter>('All');
   const [briefingOpen, setBriefingOpen] = useState(false);
+  const [heatmapOpen, setHeatmapOpen] = useState(true);
+  const [hoveredHeatmapSetId, setHoveredHeatmapSetId] = useState<string | null>(
+    null
+  );
   const [confirmResetSetId, setConfirmResetSetId] = useState<string | null>(
     null
   );
@@ -221,6 +226,63 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
     }
     return { answered, correct, total: activeSet.questions.length };
   }, [activeSet, mcqAnswers]);
+
+  // 50-set mastery heatmap dataset
+  const heatmapSets = useMemo(() => {
+    const trackMap = new Map(TRACKS.map((t) => [t.id, t]));
+    return ALL_MCQ_SETS.map((set) => {
+      const total = set.questions.length;
+      let answered = 0;
+      let correct = 0;
+      for (const q of set.questions) {
+        const rec = mcqAnswers[q.id];
+        if (rec) {
+          answered++;
+          if (rec.correct) correct++;
+        }
+      }
+      const completed = total > 0 && answered === total;
+      const masteryPct = total > 0 ? Math.round((correct / total) * 100) : 0;
+      const tier: 'unstarted' | 'low' | 'medium' | 'high' =
+        answered === 0
+          ? 'unstarted'
+          : masteryPct <= 50
+          ? 'low'
+          : masteryPct <= 80
+          ? 'medium'
+          : 'high';
+      const trackMeta = trackMap.get(set.trackId);
+      return {
+        set,
+        trackMeta,
+        total,
+        answered,
+        correct,
+        completed,
+        masteryPct,
+        tier,
+      };
+    });
+  }, [mcqAnswers]);
+
+  const heatmapSummary = useMemo(() => {
+    let completedSets = 0;
+    let inProgressSets = 0;
+    let highMasterySets = 0;
+    for (const item of heatmapSets) {
+      if (item.completed) completedSets++;
+      else if (item.answered > 0) inProgressSets++;
+      if (item.tier === 'high') highMasterySets++;
+    }
+    return { completedSets, inProgressSets, highMasterySets };
+  }, [heatmapSets]);
+
+  const inspectedHeatmapItem = useMemo(() => {
+    const targetId = hoveredHeatmapSetId || activeSet?.id;
+    return (
+      heatmapSets.find((item) => item.set.id === targetId) || heatmapSets[0]
+    );
+  }, [heatmapSets, hoveredHeatmapSetId, activeSet?.id]);
 
   const handleSelectSet = (setId: string) => {
     setSelectedSetId(setId);
@@ -449,6 +511,186 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
               ))}
           </div>
         </div>
+      </section>
+
+      {/* 50-Set Mastery Progress Heatmap */}
+      <section className="rounded-xl border border-subtle bg-card p-4 sm:p-5 space-y-3.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums min-w-0">
+            <LayoutGrid className="w-4 h-4 text-accent shrink-0" />
+            <h2 className="font-display text-sm font-bold text-primary">
+              50-Set Mastery Heatmap
+            </h2>
+            <span className="text-muted" aria-hidden="true">
+              ·
+            </span>
+            <span className="font-mono font-semibold text-primary">
+              {heatmapSummary.completedSets}/50 completed
+            </span>
+            <span className="text-muted" aria-hidden="true">
+              ·
+            </span>
+            <span className="text-muted">
+              {heatmapSummary.inProgressSets} in progress
+            </span>
+            {heatmapSummary.highMasterySets > 0 && (
+              <>
+                <span className="text-muted" aria-hidden="true">
+                  ·
+                </span>
+                <span className="font-semibold text-emerald-700 dark:text-[#10B981]">
+                  {heatmapSummary.highMasterySets} deep mastery (81–100%)
+                </span>
+              </>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-[11px]">
+            {/* Mastery Gradient Legend */}
+            <div
+              className="flex flex-wrap items-center gap-2.5 text-muted tabular-nums"
+              aria-label="Mastery color gradient legend"
+            >
+              <span className="flex items-center gap-1">
+                <span className="w-3 h-3 rounded-[3px] border border-subtle bg-canvas inline-block" />
+                <span>Unstarted</span>
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="w-3 h-3 rounded-[3px] border border-emerald-600/35 dark:border-[#10B981]/35 bg-[#10B981]/18 inline-block" />
+                <span>0–50%</span>
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="w-3 h-3 rounded-[3px] border border-emerald-600/60 dark:border-[#10B981]/60 bg-[#10B981]/48 inline-block" />
+                <span>51–80%</span>
+              </span>
+              <span className="flex items-center gap-1">
+                <span className="w-3 h-3 rounded-[3px] border border-[#059669] bg-[#10B981] inline-block" />
+                <span>81–100%</span>
+              </span>
+              <span className="flex items-center gap-1 text-primary/80">
+                <Check className="w-3 h-3 text-emerald-700 dark:text-[#10B981]" />
+                <span>20/20 done</span>
+              </span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setHeatmapOpen((v) => !v)}
+              aria-expanded={heatmapOpen}
+              className="btn-tactile px-2.5 py-1 rounded-lg border border-subtle bg-canvas text-[11px] font-medium text-muted hover:text-primary hover:border-accent flex items-center gap-1 whitespace-nowrap shrink-0"
+            >
+              <span>{heatmapOpen ? 'Hide' : 'Show'}</span>
+              {heatmapOpen ? (
+                <ChevronUp className="w-3 h-3" />
+              ) : (
+                <ChevronDown className="w-3 h-3" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        {heatmapOpen && (
+          <div className="space-y-2.5">
+            <div className="grid grid-cols-5 sm:grid-cols-10 xl:grid-cols-25 gap-1.5">
+              {heatmapSets.map((item) => {
+                const isSelected = item.set.id === activeSet.id;
+                let tileCls =
+                  'bg-canvas border-subtle text-muted hover:border-accent hover:text-primary';
+                if (item.tier === 'low') {
+                  tileCls =
+                    'bg-[#10B981]/18 border-emerald-600/35 dark:border-[#10B981]/35 text-emerald-900 dark:text-emerald-200 hover:border-accent';
+                } else if (item.tier === 'medium') {
+                  tileCls =
+                    'bg-[#10B981]/48 border-emerald-600/65 dark:border-[#10B981]/65 text-emerald-950 dark:text-white hover:border-accent';
+                } else if (item.tier === 'high') {
+                  tileCls =
+                    'bg-[#10B981] border-[#059669] text-[#052E16] dark:text-[#042F1E] font-bold hover:brightness-105';
+                }
+
+                return (
+                  <button
+                    key={item.set.id}
+                    type="button"
+                    onMouseEnter={() => setHoveredHeatmapSetId(item.set.id)}
+                    onMouseLeave={() => setHoveredHeatmapSetId(null)}
+                    onFocus={() => setHoveredHeatmapSetId(item.set.id)}
+                    onBlur={() => setHoveredHeatmapSetId(null)}
+                    onClick={() => {
+                      onSelectTrack(item.set.trackId);
+                      setSelectedSetId(item.set.id);
+                      setActiveQuestionIndex(0);
+                      setConfirmResetSetId(null);
+                    }}
+                    title={`Set #${String(item.set.setNumber).padStart(2, '0')} · ${item.trackMeta?.shortName || item.set.trackId}: ${item.set.title} — ${item.correct}/${item.total} correct (${item.masteryPct}%) · ${item.answered}/${item.total} answered`}
+                    className={`rounded-lg border px-1.5 py-1.5 transition-all flex flex-col items-center justify-center gap-0.5 tabular-nums ${tileCls} ${
+                      isSelected ? 'ring-2 ring-accent ring-offset-1 ring-offset-card' : ''
+                    }`}
+                  >
+                    <div className="w-full flex items-center justify-between text-[9px] font-mono leading-none opacity-85">
+                      <span>{String(item.set.setNumber).padStart(2, '0')}</span>
+                      {item.completed ? (
+                        <Check
+                          className="w-2.5 h-2.5 shrink-0"
+                          aria-label="Set completed"
+                        />
+                      ) : item.answered > 0 ? (
+                        <span
+                          className="w-1.5 h-1.5 rounded-full bg-current opacity-65 shrink-0"
+                          aria-hidden="true"
+                        />
+                      ) : null}
+                    </div>
+                    <div className="font-mono text-[10px] font-bold leading-tight">
+                      {item.answered > 0
+                        ? `${item.correct}/${item.total}`
+                        : '0/20'}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {inspectedHeatmapItem && (
+              <div className="rounded-lg border border-subtle bg-canvas/80 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
+                <div className="flex flex-wrap items-center gap-2 min-w-0">
+                  <span className="font-mono font-bold text-accent shrink-0">
+                    Set #{String(inspectedHeatmapItem.set.setNumber).padStart(2, '0')}
+                  </span>
+                  <span className="text-muted shrink-0">
+                    {inspectedHeatmapItem.trackMeta?.emoji}{' '}
+                    {inspectedHeatmapItem.trackMeta?.shortName}
+                  </span>
+                  <span className="text-muted" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="font-semibold text-primary truncate">
+                    {inspectedHeatmapItem.set.title}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 font-mono text-[11px] shrink-0">
+                  <span
+                    className={
+                      inspectedHeatmapItem.completed
+                        ? 'font-bold text-emerald-700 dark:text-[#10B981]'
+                        : 'text-muted'
+                    }
+                  >
+                    {inspectedHeatmapItem.completed
+                      ? '✓ Completed (20/20)'
+                      : `${inspectedHeatmapItem.answered}/${inspectedHeatmapItem.total} answered`}
+                  </span>
+                  <span className="text-muted" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="font-bold text-primary">
+                    {inspectedHeatmapItem.correct}/{inspectedHeatmapItem.total}{' '}
+                    correct ({inspectedHeatmapItem.masteryPct}%)
+                  </span>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       {/* Main Two-Column Workspace */}
