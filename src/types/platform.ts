@@ -447,6 +447,74 @@ export interface UserProgressState {
   carlStories?: CarlStory[];
   generatedDsaQuestions?: Question[];
   readQuestBriefingIds?: string[];
+  mcqAnswers?: Record<string, { selectedIndex: number; correct: boolean }>;
+  readMcqBriefingSetIds?: string[];
+}
+
+export interface McqGlossaryTerm {
+  term: string;
+  definition: string;
+}
+
+export interface McqBriefing {
+  whatIsThisTopic: {
+    sectionDefinition: string;
+    explanation: string;
+    keyTerms: McqGlossaryTerm[];
+  };
+  workedExample: {
+    sectionDefinition: string;
+    title: string;
+    input: string;
+    transformation: string;
+    output: string;
+  };
+  howToDoIt: {
+    sectionDefinition: string;
+    steps: Array<{
+      stepTitle: string;
+      detail: string;
+      keyTerms?: McqGlossaryTerm[];
+    }>;
+  };
+  howToApproach: {
+    sectionDefinition: string;
+    clarifyingChecks: string[];
+    baselineToOptimal: string;
+    commonTraps: string[];
+  };
+}
+
+export interface McqDebrief {
+  whyCorrectWorks: string;
+  whyOptionsFail: [string, string, string, string];
+  interviewerFollowUp: string;
+}
+
+export interface McqQuestion {
+  id: string;
+  setId: string;
+  trackId: TrackId;
+  numberInSet: number;
+  difficulty: Difficulty;
+  conceptTag: string;
+  scenarioPrompt: string;
+  codeSnippet?: string;
+  codeLanguage?: 'sql' | 'python' | 'pyspark' | 'bash' | 'json' | 'yaml' | 'text';
+  options: [string, string, string, string];
+  correctIndex: 0 | 1 | 2 | 3;
+  debrief: McqDebrief;
+}
+
+export interface McqSet {
+  id: string;
+  setNumber: number;
+  trackId: TrackId;
+  trackSetIndex: number;
+  title: string;
+  focusSummary: string;
+  briefing: McqBriefing;
+  questions: McqQuestion[];
 }
 
 export interface AiProviderSettings {

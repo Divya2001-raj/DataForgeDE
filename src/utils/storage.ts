@@ -145,6 +145,8 @@ function getDefaultProgress(): UserProgressState {
     carlStories: DEFAULT_CARL_STORIES,
     generatedDsaQuestions: [],
     readQuestBriefingIds: [],
+    mcqAnswers: {},
+    readMcqBriefingSetIds: [],
   };
 }
 
@@ -167,6 +169,11 @@ export function loadProgress(): UserProgressState {
         : [],
       readQuestBriefingIds: Array.isArray(parsed.readQuestBriefingIds)
         ? parsed.readQuestBriefingIds
+        : [],
+      mcqAnswers:
+        parsed.mcqAnswers && typeof parsed.mcqAnswers === 'object' ? parsed.mcqAnswers : {},
+      readMcqBriefingSetIds: Array.isArray(parsed.readMcqBriefingSetIds)
+        ? parsed.readMcqBriefingSetIds
         : [],
     };
   } catch {
@@ -514,6 +521,72 @@ export function markQuestBriefingRead(
   const next: UserProgressState = {
     ...prev,
     readQuestBriefingIds: Array.from(current),
+  };
+  saveProgress(next);
+  return next;
+}
+
+export function recordMcqAnswer(
+  prev: UserProgressState,
+  questionId: string,
+  selectedIndex: number,
+  correct: boolean
+): UserProgressState {
+  const today = getTodayIso();
+  const isFirstAnswer = !(prev.mcqAnswers && questionId in prev.mcqAnswers);
+  const activityDates = isFirstAnswer
+    ? {
+        ...prev.activityDates,
+        [today]: (prev.activityDates[today] || 0) + 1,
+      }
+    : prev.activityDates;
+  const streak = computeStreak(activityDates);
+  const longest = Math.max(prev.longestStreakDays || 0, streak);
+
+  const next: UserProgressState = {
+    ...prev,
+    mcqAnswers: {
+      ...(prev.mcqAnswers || {}),
+      [questionId]: { selectedIndex, correct },
+    },
+    activityDates,
+    streakDays: streak,
+    longestStreakDays: longest,
+  };
+  saveProgress(next);
+  return next;
+}
+
+export function resetMcqSetProgress(
+  prev: UserProgressState,
+  questionIds: string[]
+): UserProgressState {
+  const nextAnswers = { ...(prev.mcqAnswers || {}) };
+  for (const id of questionIds) {
+    delete nextAnswers[id];
+  }
+  const next: UserProgressState = {
+    ...prev,
+    mcqAnswers: nextAnswers,
+  };
+  saveProgress(next);
+  return next;
+}
+
+export function markMcqBriefingRead(
+  prev: UserProgressState,
+  setId: string,
+  read = true
+): UserProgressState {
+  const current = new Set(prev.readMcqBriefingSetIds || []);
+  if (read) {
+    current.add(setId);
+  } else {
+    current.delete(setId);
+  }
+  const next: UserProgressState = {
+    ...prev,
+    readMcqBriefingSetIds: Array.from(current),
   };
   saveProgress(next);
   return next;

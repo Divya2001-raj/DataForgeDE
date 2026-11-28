@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { TRACKS } from './data/tracks';
 import { ALL_QUESTIONS, QUESTIONS_BY_TRACK } from './data/questions';
@@ -10,6 +10,8 @@ import {
   ArchNode,
   DsaPattern,
   FontPreset,
+  McqQuestion,
+  McqSet,
   MockAttemptRecord,
   MockInterviewRound,
   Question,
@@ -33,9 +35,12 @@ import {
   loadProgress,
   loadProviderSettings,
   loadTheme,
+  markMcqBriefingRead,
   markQuestBriefingRead,
+  recordMcqAnswer,
   recordMockAttempt,
   recordQuestionSubmission,
+  resetMcqSetProgress,
   saveCarlStory,
   saveFontPreset,
   saveProviderSettings,
@@ -48,6 +53,7 @@ import { DashboardView } from './components/DashboardView';
 import { QuestRoadmapView } from './components/QuestRoadmapView';
 import { QuestStudyBriefingView } from './components/QuestStudyBriefingView';
 import { QuestionBankView } from './components/QuestionBankView';
+import { McqBankView } from './components/McqBankView';
 import { ConceptDrawer } from './components/ConceptDrawer';
 import { PatternMasterclassDrawer } from './components/PatternMasterclassDrawer';
 import { StudyCopilotDrawer, CopilotContextSnapshot } from './components/StudyCopilotDrawer';
@@ -60,7 +66,7 @@ import { ConceptualWorkspace } from './components/workspaces/ConceptualWorkspace
 import { AnimeCharacterAvatar } from './components/visuals/AnimeCharacterAvatar';
 import { ArrowLeft, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Sparkles, Type } from 'lucide-react';
 
-type AppTab = 'dashboard' | 'quests' | 'bank' | 'workspace' | 'assessments';
+type AppTab = 'dashboard' | 'quests' | 'bank' | 'mcq' | 'workspace' | 'assessments';
 
 export default function App() {
   const [theme, setTheme] = useState<ThemeId>(() => loadTheme());
@@ -93,6 +99,8 @@ export default function App() {
 
   const [activeConceptDrawer, setActiveConceptDrawer] = useState<string | null>(null);
   const [activePatternDrawer, setActivePatternDrawer] = useState<DsaPattern | null>(null);
+  const [activeMcqQuestion, setActiveMcqQuestion] = useState<McqQuestion | null>(null);
+  const [activeMcqSet, setActiveMcqSet] = useState<McqSet | null>(null);
   const [copilotOpen, setCopilotOpen] = useState(false);
   const [queuedCopilotPrompt, setQueuedCopilotPrompt] = useState<string | null>(null);
 
@@ -234,10 +242,19 @@ export default function App() {
     }
   };
 
+  const handleActiveMcqChange = useCallback(
+    (q: McqQuestion | null, setMeta: McqSet | null) => {
+      setActiveMcqQuestion(q);
+      setActiveMcqSet(setMeta);
+    },
+    []
+  );
+
   const copilotContext: CopilotContextSnapshot = useMemo(() => {
     const trackMeta = TRACKS.find((t) => t.id === selectedTrackId);
     const dataset = activeQuestion.datasetId ? DATASETS[activeQuestion.datasetId] : undefined;
     const isWorkspace = activeTab === 'workspace';
+    const isMcq = activeTab === 'mcq' && activeMcqQuestion && activeMcqSet;
 
     return {
       view:
@@ -247,21 +264,39 @@ export default function App() {
           ? 'Google Cloud DE Quest Roadmap'
           : activeTab === 'bank'
           ? `${TRACKS.length}-Track Question Bank`
+          : activeTab === 'mcq'
+          ? 'Interview-Grade MCQ Bank'
           : activeTab === 'assessments'
           ? activeMockNumber || customMockOverride
             ? `Live Google Mock ${customMockOverride ? 'Custom Weak-Spot' : `#${activeMockNumber}`}`
             : 'Assessment Hub'
           : `${activeQuestion.workspaceType.toUpperCase()} Practice Workspace`,
       trackName: trackMeta?.name,
-      questionTitle: isWorkspace ? activeQuestion.title : undefined,
-      questionPrompt: isWorkspace ? activeQuestion.prompt : undefined,
-      concept: activeConceptDrawer || (isWorkspace ? activeQuestion.concept : undefined),
+      questionTitle: isWorkspace
+        ? activeQuestion.title
+        : isMcq
+        ? `Set #${String(activeMcqSet.setNumber).padStart(2, '0')} Q${String(activeMcqQuestion.numberInSet).padStart(2, '0')}: ${activeMcqSet.title}`
+        : undefined,
+      questionPrompt: isWorkspace
+        ? activeQuestion.prompt
+        : isMcq
+        ? activeMcqQuestion.scenarioPrompt
+        : undefined,
+      concept:
+        activeConceptDrawer ||
+        (isWorkspace
+          ? activeQuestion.concept
+          : isMcq
+          ? activeMcqQuestion.conceptTag
+          : undefined),
       tableSchemas: dataset ? dataset.ddl : undefined,
       codeBuffer:
         isWorkspace && activeQuestion.workspaceType === 'ide'
           ? codeBuffer
           : isWorkspace && activeQuestion.workspaceType === 'conceptual'
           ? conceptualBuffer
+          : isMcq && activeMcqQuestion.codeSnippet
+          ? activeMcqQuestion.codeSnippet
           : undefined,
       diagramSummary:
         isWorkspace && activeQuestion.workspaceType === 'architecture'
@@ -274,6 +309,8 @@ export default function App() {
     activeTab,
     selectedTrackId,
     activeQuestion,
+    activeMcqQuestion,
+    activeMcqSet,
     activeMockNumber,
     customMockOverride,
     activeConceptDrawer,
@@ -305,6 +342,7 @@ export default function App() {
                 { id: 'dashboard', label: '📊 Dashboard' },
                 { id: 'quests', label: '🗺️ Quest Roadmap' },
                 { id: 'bank', label: '📚 Question Bank' },
+                { id: 'mcq', label: '📝 MCQ Bank' },
                 { id: 'workspace', label: '⚡ Workspace' },
                 { id: 'assessments', label: '🎯 Assessments' },
               ] as const
@@ -478,6 +516,7 @@ export default function App() {
                 progress={progress}
                 onSelectTrack={handleSelectTrack}
                 onOpenQuests={() => setActiveTab('quests')}
+                onOpenMcq={() => setActiveTab('mcq')}
                 onOpenAssessments={() => {
                   setCustomMockOverride(null);
                   setActiveMockNumber(null);
@@ -536,6 +575,27 @@ export default function App() {
                 }
                 behavioralStoryBankTrigger={behavioralStoryBankTrigger}
                 onMarkBriefingRead={handleMarkBriefingRead}
+              />
+            )}
+
+            {activeTab === 'mcq' && (
+              <McqBankView
+                progress={progress}
+                selectedTrackId={selectedTrackId}
+                onSelectTrack={setSelectedTrackId}
+                onRecordMcqAnswer={(questionId, selectedIndex, correct) =>
+                  setProgress((prev) =>
+                    recordMcqAnswer(prev, questionId, selectedIndex, correct)
+                  )
+                }
+                onResetMcqSet={(questionIds) =>
+                  setProgress((prev) => resetMcqSetProgress(prev, questionIds))
+                }
+                onMarkMcqBriefingRead={(setId, read = true) =>
+                  setProgress((prev) => markMcqBriefingRead(prev, setId, read))
+                }
+                onAskCopilot={(prompt) => triggerCopilotPrompt(prompt)}
+                onActiveQuestionChange={handleActiveMcqChange}
               />
             )}
 

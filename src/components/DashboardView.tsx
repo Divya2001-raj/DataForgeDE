@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { motion } from 'motion/react';
 import { TRACKS } from '../data/tracks';
 import { ALL_QUESTIONS, QUESTIONS_BY_TRACK } from '../data/questions';
+import { ALL_MCQ_QUESTIONS, ALL_MCQ_SETS } from '../data/mcq';
 import { GOOGLE_ROUND_ORDER } from '../data/googleMocks';
 import { getDailyPulseForDate } from '../data/dailyPulse';
 import {
@@ -50,6 +51,7 @@ interface DashboardViewProps {
   progress: UserProgressState;
   onSelectTrack: (trackId: TrackId) => void;
   onOpenQuests: () => void;
+  onOpenMcq: () => void;
   onOpenAssessments: () => void;
   onLaunchMock: (mockNumber: number) => void;
   onOpenConcept: (conceptName: string) => void;
@@ -101,6 +103,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   progress,
   onSelectTrack,
   onOpenQuests,
+  onOpenMcq,
   onOpenAssessments,
   onLaunchMock,
   onOpenConcept,
@@ -645,6 +648,71 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 className="btn-tactile px-4 py-2 rounded-lg bg-accent text-accent-contrast hover:bg-accent-hover text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
               >
                 <span>Open Quest Roadmap</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* 📝 Interview-Grade MCQ Bank Quick-Launch Card */}
+      {(() => {
+        const mcqAnswers = progress.mcqAnswers || {};
+        let answeredCount = 0;
+        let correctCount = 0;
+        for (const q of ALL_MCQ_QUESTIONS) {
+          const rec = mcqAnswers[q.id];
+          if (rec) {
+            answeredCount++;
+            if (rec.correct) correctCount++;
+          }
+        }
+        const totalMcq = ALL_MCQ_QUESTIONS.length;
+        const pct = totalMcq > 0 ? Math.round((answeredCount / totalMcq) * 100) : 0;
+        const acc = answeredCount > 0 ? Math.round((correctCount / answeredCount) * 100) : 0;
+
+        return (
+          <div className="rounded-xl border border-subtle bg-card p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:border-accent/60 transition-colors">
+            <div className="space-y-1.5 min-w-0">
+              <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
+                <span className="font-bold text-accent">
+                  📝 Interview-Grade MCQ Bank
+                </span>
+                <span className="text-muted" aria-hidden="true">·</span>
+                <span className="font-mono font-semibold text-primary">
+                  {answeredCount.toLocaleString()}/{totalMcq.toLocaleString()} Answered ({pct}%)
+                </span>
+                <span className="text-muted" aria-hidden="true">·</span>
+                <span className="text-muted">
+                  {answeredCount > 0 ? `${correctCount} correct (${acc}% accuracy)` : `${ALL_MCQ_SETS.length} Sets × 20 Qs across ${TRACKS.length} Tracks`}
+                </span>
+              </div>
+              <h2 className="font-display text-base sm:text-lg font-bold text-primary truncate">
+                Scenario-Driven Production Drills with Instant Committee Debriefs
+              </h2>
+              <p className="text-xs text-muted truncate">
+                Each 20-question set pairs a 4-part Pre-Flight Study Briefing with real SQL, PySpark, BigQuery &amp; System Design scenarios.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0">
+              <div className="hidden sm:block w-28 space-y-1 tabular-nums">
+                <div className="h-2 w-full rounded-full bg-subtle overflow-hidden">
+                  <div
+                    className="h-full bg-accent transition-all duration-300"
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+                <div className="text-[10px] font-mono text-muted text-right">
+                  {ALL_MCQ_SETS.length} Sets Ready
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={onOpenMcq}
+                className="btn-tactile px-4 py-2 rounded-lg bg-accent text-accent-contrast hover:bg-accent-hover text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <span>Open MCQ Bank</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
