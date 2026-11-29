@@ -293,10 +293,10 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                       className={`px-2.5 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap ${
                         active
                           ? d === 'Easy'
-                            ? 'bg-[#10B981]/20 text-emerald-700 dark:text-[#10B981] border border-emerald-600/40 dark:border-[#10B981]/40'
+                            ? 'badge-easy'
                             : d === 'Medium'
-                            ? 'bg-amber-500/20 text-amber-700 dark:text-amber-400 border border-amber-600/40 dark:border-amber-500/40'
-                            : 'bg-[#EF4444]/20 text-red-700 dark:text-[#EF4444] border border-red-600/40 dark:border-[#EF4444]/40'
+                            ? 'badge-medium'
+                            : 'badge-hard'
                           : 'text-muted hover:text-primary border border-transparent'
                       }`}
                     >
@@ -714,12 +714,12 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                         </td>
                         <td className="px-4 py-3 align-middle whitespace-nowrap">
                           <span
-                            className={`px-2.5 py-1 rounded-full border text-xs font-semibold whitespace-nowrap ${
+                            className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${
                               q.difficulty === 'Easy'
-                                ? 'bg-[#10B981]/15 text-emerald-700 dark:text-[#10B981] border-emerald-600/40 dark:border-[#10B981]/40'
+                                ? 'badge-easy'
                                 : q.difficulty === 'Medium'
-                                ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-600/40 dark:border-amber-500/40'
-                                : 'bg-[#EF4444]/15 text-red-700 dark:text-[#EF4444] border-red-600/40 dark:border-[#EF4444]/40'
+                                ? 'badge-medium'
+                                : 'badge-hard'
                             }`}
                           >
                             {q.difficulty === 'Easy' ? '🟢' : q.difficulty === 'Medium' ? '🟡' : '🔴'}{' '}
@@ -731,7 +731,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                             onClick={() => onOpenQuestion(q)}
                             className={`btn-tactile inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
                               isSolved
-                                ? 'border border-emerald-600/40 dark:border-[#10B981]/40 text-emerald-700 dark:text-[#10B981] hover:bg-[#10B981]/10'
+                                ? 'border border-success/40 text-success hover:bg-success/10'
                                 : 'bg-accent text-accent-contrast hover:bg-accent-hover'
                             }`}
                           >
@@ -801,12 +801,12 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
 
                     <div className="flex items-center gap-2.5 shrink-0">
                       <span
-                        className={`px-2.5 py-1 rounded-full border text-xs font-semibold whitespace-nowrap ${
+                        className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${
                           q.difficulty === 'Easy'
-                            ? 'bg-[#10B981]/15 text-emerald-700 dark:text-[#10B981] border-emerald-600/40 dark:border-[#10B981]/40'
+                            ? 'badge-easy'
                             : q.difficulty === 'Medium'
-                            ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-600/40 dark:border-amber-500/40'
-                            : 'bg-[#EF4444]/15 text-red-700 dark:text-[#EF4444] border-red-600/40 dark:border-[#EF4444]/40'
+                            ? 'badge-medium'
+                            : 'badge-hard'
                         }`}
                       >
                         {q.difficulty === 'Easy' ? '🟢' : q.difficulty === 'Medium' ? '🟡' : '🔴'}{' '}
@@ -817,7 +817,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                         onClick={() => onOpenQuestion(q)}
                         className={`btn-tactile px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap flex items-center gap-1.5 ${
                           isSolved
-                            ? 'border border-emerald-600/40 dark:border-[#10B981]/40 text-emerald-700 dark:text-[#10B981] hover:bg-[#10B981]/10'
+                            ? 'border border-success/40 text-success hover:bg-success/10'
                             : 'bg-accent text-accent-contrast hover:bg-accent-hover'
                         }`}
                       >

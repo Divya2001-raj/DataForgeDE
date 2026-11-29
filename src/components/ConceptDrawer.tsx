@@ -118,14 +118,14 @@ export const ConceptDrawer: React.FC<ConceptDrawerProps> = ({
 
               {/* Pitfalls */}
               <div>
-                <h3 className="text-xs font-semibold text-[#EF4444] mb-2 flex items-center gap-1.5">
+                <h3 className="text-xs font-semibold text-danger mb-2 flex items-center gap-1.5">
                   <AlertTriangle className="w-3.5 h-3.5" />
                   Common Interview &amp; Production Pitfalls
                 </h3>
                 <ul className="space-y-1.5">
                   {guide.pitfalls.map((p, i) => (
                     <li key={i} className="text-xs text-primary/90 flex gap-2">
-                      <span className="text-[#EF4444]">❌</span>
+                      <span className="text-danger">❌</span>
                       <span>{p}</span>
                     </li>
                   ))}

@@ -2,671 +2,346 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
-  --color-canvas: var(--bg-canvas);
+  --color-frame: var(--bg-frame);
+  --color-surface: var(--bg-surface);
+  --color-canvas: var(--bg-surface);
   --color-card: var(--bg-card);
-  --color-elevated: var(--bg-elevated);
+  --color-secondary: var(--bg-secondary);
+  --color-elevated: var(--bg-secondary);
   --color-editor: var(--bg-editor);
   --color-subtle: var(--border-subtle);
   --color-primary: var(--text-primary);
   --color-muted: var(--text-muted);
   --color-accent: var(--accent-primary);
+  --color-accent-ink: var(--accent-ink);
   --color-accent-secondary: var(--accent-secondary);
   --color-accent-hover: var(--accent-hover);
   --color-accent-contrast: var(--accent-contrast);
+  --color-success: var(--status-success);
+  --color-warning: var(--status-warn);
+  --color-danger: var(--status-danger);
   --font-display: var(--app-font-heading);
   --font-sans: var(--app-font-body);
   --font-mono: var(--app-font-mono);
 }
 
 @layer base {
-  /* 1. Obsidian Lavender (Dark - Default) */
+  /* Default Font Pairings (Editorial Serif Display + Clean Sans Body) */
+  :root {
+    --app-font-heading: 'Playfair Display', Georgia, serif;
+    --app-font-body: 'Plus Jakarta Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    --app-font-mono: 'Fira Code', 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+    /* Default Light Semantic Status Palette (WCAG AA/AAA on white & cream surfaces) */
+    --status-success: #047857;
+    --status-success-bg: rgba(16, 185, 129, 0.14);
+    --status-success-border: rgba(5, 150, 105, 0.36);
+    --status-success-contrast: #FFFFFF;
+    --status-warn: #B45309;
+    --status-warn-bg: rgba(245, 158, 11, 0.14);
+    --status-warn-border: rgba(217, 119, 6, 0.38);
+    --status-danger: #B91C1C;
+    --status-danger-bg: rgba(239, 68, 68, 0.13);
+    --status-danger-border: rgba(220, 38, 38, 0.36);
+    --status-danger-contrast: #FFFFFF;
+  }
+
+  /* 1. Coquette Aesthetic 🎀 (Soft Mode — Default) */
   :root,
-  html[data-theme="obsidian-lavender"] {
-    --bg-canvas: #09090B;
-    --bg-card: #121216;
-    --bg-elevated: #1A1A22;
-    --bg-editor: #070709;
-    --bg-surface: #121216;
-    --border-subtle: #27272A;
-    --text-primary: #FAFAFA;
-    --text-muted: #A1A1AA;
-    --accent-primary: #9D7FEA;
-    --accent-secondary: #F472B6;
-    --accent-hover: #8B68E0;
-    --accent-contrast: #09090B;
-    --accent-rgb: 157, 127, 234;
-    --accent-glow: rgba(157, 127, 234, 0.34);
-    --accent-lavender: #9D7FEA;
-    --app-font-heading: 'Space Grotesk', -apple-system, BlinkMacSystemFont, sans-serif;
-    --app-font-body: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-    --app-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  html[data-theme="coquette-aesthetic"] {
+    --bg-frame: #F8C8DC;
+    --bg-surface: #FFF9FB;
+    --bg-card: #FFFFFF;
+    --bg-secondary: #FFF0F5;
+    --bg-canvas: var(--bg-surface);
+    --bg-elevated: var(--bg-secondary);
+    --bg-editor: #FDF4F8;
+    --accent-primary: #D8799D;
+    --accent-ink: #B44D75;
+    --accent-secondary: #F4AFC5;
+    --accent-hover: #C25E84;
+    --accent-contrast: #FFFFFF;
+    --accent-rgb: 216, 121, 157;
+    --accent-glow: rgba(216, 121, 157, 0.28);
+    --text-primary: #2D1822;
+    --text-muted: #7C5868;
+    --border-subtle: #F2D7E3;
+    --shadow-soft: 0 22px 54px -18px rgba(173, 84, 121, 0.22), 0 4px 16px -4px rgba(173, 84, 121, 0.08);
   }
 
-  /* 2. Alabaster Lavender (Light) */
-  html[data-theme="alabaster-lavender"] {
-    --bg-canvas: #FFFFFF;
-    --bg-card: #F8F7FC;
-    --bg-elevated: #F1EFF9;
-    --bg-editor: #F4F2FA;
-    --bg-surface: #F8F7FC;
+  /* 2. Lavender Dream 💜 (Soft Mode) */
+  html[data-theme="lavender-dream"] {
+    --bg-frame: #B9A7E8;
+    --bg-surface: #FCFBFF;
+    --bg-card: #FFFFFF;
+    --bg-secondary: #F6F3FC;
+    --bg-canvas: var(--bg-surface);
+    --bg-elevated: var(--bg-secondary);
+    --bg-editor: #F3EFFB;
+    --accent-primary: #8170B5;
+    --accent-ink: #64539A;
+    --accent-secondary: #D8C9F0;
+    --accent-hover: #6D5CA2;
+    --accent-contrast: #FFFFFF;
+    --accent-rgb: 129, 112, 181;
+    --accent-glow: rgba(129, 112, 181, 0.26);
+    --text-primary: #211A38;
+    --text-muted: #655B82;
+    --border-subtle: #E5DDF5;
+    --shadow-soft: 0 22px 54px -18px rgba(96, 76, 158, 0.22), 0 4px 16px -4px rgba(96, 76, 158, 0.08);
+  }
+
+  /* 3. Clean Girl 🤍 (Soft Mode) */
+  html[data-theme="clean-girl"] {
+    --bg-frame: #F8F5EF;
+    --bg-surface: #FFFFFF;
+    --bg-card: #FFFFFF;
+    --bg-secondary: #FCFBF8;
+    --bg-canvas: var(--bg-surface);
+    --bg-elevated: var(--bg-secondary);
+    --bg-editor: #F7F4ED;
+    --accent-primary: #A99A8A;
+    --accent-ink: #6D5F50;
+    --accent-secondary: #E8DED0;
+    --accent-hover: #968574;
+    --accent-contrast: #1C1814;
+    --accent-rgb: 169, 154, 138;
+    --accent-glow: rgba(169, 154, 138, 0.24);
+    --text-primary: #1F1B17;
+    --text-muted: #6B6257;
+    --border-subtle: #EAE3D7;
+    --shadow-soft: 0 22px 54px -18px rgba(84, 72, 56, 0.14), 0 4px 16px -4px rgba(84, 72, 56, 0.06);
+  }
+
+  /* 4. Dark Cherry 🍒 (Dark Mode) */
+  html[data-theme="dark-cherry"] {
+    --bg-frame: #4A001F;
+    --bg-surface: #14050D;
+    --bg-card: #190811;
+    --bg-secondary: #260D1A;
+    --bg-canvas: var(--bg-surface);
+    --bg-elevated: var(--bg-secondary);
+    --bg-editor: #0F040A;
+    --accent-primary: #8F1238;
+    --accent-ink: #F2A7BA;
+    --accent-secondary: #E9A5B5;
+    --accent-hover: #A81743;
+    --accent-contrast: #FFF1E8;
+    --accent-rgb: 233, 165, 181;
+    --accent-glow: rgba(233, 165, 181, 0.28);
+    --text-primary: #FFF1E8;
+    --text-muted: #D5AAB6;
+    --border-subtle: #3D1729;
+    --shadow-soft: 0 24px 60px -16px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(233, 165, 181, 0.08);
+    --status-success: #34D399;
+    --status-success-bg: rgba(16, 185, 129, 0.16);
+    --status-success-border: rgba(52, 211, 153, 0.42);
+    --status-success-contrast: #071F17;
+    --status-warn: #FBBF24;
+    --status-warn-bg: rgba(245, 158, 11, 0.16);
+    --status-warn-border: rgba(251, 191, 36, 0.42);
+    --status-danger: #FB7185;
+    --status-danger-bg: rgba(244, 63, 94, 0.18);
+    --status-danger-border: rgba(251, 113, 133, 0.44);
+    --status-danger-contrast: #FFFFFF;
+  }
+
+  /* 5. Midnight Luxury 🖤 (Dark Mode) */
+  html[data-theme="midnight-luxury"] {
+    --bg-frame: #090909;
+    --bg-surface: #0E0E0E;
+    --bg-card: #121212;
+    --bg-secondary: #191919;
+    --bg-canvas: var(--bg-surface);
+    --bg-elevated: var(--bg-secondary);
+    --bg-editor: #0A0A0A;
+    --accent-primary: #C5A46D;
+    --accent-ink: #DFC089;
+    --accent-secondary: #E5CFA0;
+    --accent-hover: #D4B47D;
+    --accent-contrast: #0D0D0D;
+    --accent-rgb: 197, 164, 109;
+    --accent-glow: rgba(197, 164, 109, 0.28);
+    --text-primary: #F5F5F5;
+    --text-muted: #A8A298;
+    --border-subtle: #282520;
+    --shadow-soft: 0 24px 60px -16px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(197, 164, 109, 0.12);
+    --status-success: #34D399;
+    --status-success-bg: rgba(16, 185, 129, 0.16);
+    --status-success-border: rgba(52, 211, 153, 0.4);
+    --status-success-contrast: #071F17;
+    --status-warn: #FBBF24;
+    --status-warn-bg: rgba(245, 158, 11, 0.16);
+    --status-warn-border: rgba(251, 191, 36, 0.4);
+    --status-danger: #FB7185;
+    --status-danger-bg: rgba(239, 68, 68, 0.18);
+    --status-danger-border: rgba(251, 113, 133, 0.42);
+    --status-danger-contrast: #FFFFFF;
+  }
+
+  /* 6. Cyber Neon 💿 (Dark Mode) */
+  html[data-theme="cyber-neon"] {
+    --bg-frame: #080810;
+    --bg-surface: #0D0D18;
+    --bg-card: #11111E;
+    --bg-secondary: #18182B;
+    --bg-canvas: var(--bg-surface);
+    --bg-elevated: var(--bg-secondary);
+    --bg-editor: #090914;
+    --accent-primary: #8B5CF6;
+    --accent-ink: #A78BFA;
+    --accent-secondary: #00D9FF;
+    --accent-hover: #7C3AED;
+    --accent-contrast: #FFFFFF;
+    --accent-rgb: 139, 92, 246;
+    --accent-glow: rgba(0, 217, 255, 0.28);
+    --text-primary: #F0F4FF;
+    --text-muted: #9BA5CA;
+    --border-subtle: #252542;
+    --shadow-soft: 0 24px 60px -16px rgba(0, 0, 0, 0.7), 0 0 32px -12px rgba(0, 217, 255, 0.18);
+    --status-success: #34D399;
+    --status-success-bg: rgba(16, 185, 129, 0.16);
+    --status-success-border: rgba(52, 211, 153, 0.4);
+    --status-success-contrast: #071F17;
+    --status-warn: #FBBF24;
+    --status-warn-bg: rgba(245, 158, 11, 0.16);
+    --status-warn-border: rgba(251, 191, 36, 0.4);
+    --status-danger: #FB7185;
+    --status-danger-bg: rgba(239, 68, 68, 0.18);
+    --status-danger-border: rgba(251, 113, 133, 0.42);
+    --status-danger-contrast: #FFFFFF;
+  }
+
+  /* 7. Chocolate & Cream 🍫 (Dark Frame + Cream Cards) */
+  html[data-theme="chocolate-cream"] {
+    --bg-frame: #35221B;
+    --bg-surface: #FBF4EA;
+    --bg-card: #F5EBDD;
+    --bg-secondary: #EDE0CE;
+    --bg-canvas: var(--bg-surface);
+    --bg-elevated: var(--bg-secondary);
+    --bg-editor: #EFE3D2;
+    --accent-primary: #96715D;
+    --accent-ink: #6D4B3A;
+    --accent-secondary: #593A2E;
+    --accent-hover: #7D5946;
+    --accent-contrast: #FFFFFF;
+    --accent-rgb: 150, 113, 93;
+    --accent-glow: rgba(150, 113, 93, 0.25);
+    --text-primary: #2A1A14;
+    --text-muted: #694D40;
+    --border-subtle: #DFCEBA;
+    --shadow-soft: 0 24px 60px -16px rgba(18, 9, 5, 0.45), 0 4px 16px -4px rgba(53, 34, 27, 0.15);
+  }
+
+  /* 8. Retro Sporty ⚡ (Energy Mode) */
+  html[data-theme="retro-sporty"] {
+    --bg-frame: #F47B35;
+    --bg-surface: #FFFDF9;
+    --bg-card: #FFFFFF;
+    --bg-secondary: #FFF0D5;
+    --bg-canvas: var(--bg-surface);
+    --bg-elevated: var(--bg-secondary);
+    --bg-editor: #FFF7E8;
+    --accent-primary: #2455D6;
+    --accent-ink: #1D45B3;
+    --accent-secondary: #F47B35;
+    --accent-hover: #1D45B3;
+    --accent-contrast: #FFFFFF;
+    --accent-rgb: 36, 85, 214;
+    --accent-glow: rgba(36, 85, 214, 0.24);
+    --text-primary: #1C2541;
+    --text-muted: #525D7D;
+    --border-subtle: #F2DEC0;
+    --shadow-soft: 0 22px 54px -18px rgba(154, 62, 11, 0.28), 0 4px 16px -4px rgba(28, 37, 65, 0.08);
+  }
+
+  /* 9. Sporty Minimalist 🏃‍♀️ (Energy Mode) */
+  html[data-theme="sporty-minimalist"] {
+    --bg-frame: #111111;
+    --bg-surface: #FAFAFA;
+    --bg-card: #FFFFFF;
+    --bg-secondary: #F4F4F5;
+    --bg-canvas: var(--bg-surface);
+    --bg-elevated: var(--bg-secondary);
+    --bg-editor: #F2F2F4;
+    --accent-primary: #C5F542;
+    --accent-ink: #3F6212;
+    --accent-secondary: #111111;
+    --accent-hover: #B4E62E;
+    --accent-contrast: #111111;
+    --accent-rgb: 197, 245, 66;
+    --accent-glow: rgba(197, 245, 66, 0.36);
+    --text-primary: #111111;
+    --text-muted: #52525B;
     --border-subtle: #E4E4E7;
-    --text-primary: #09090B;
-    --text-muted: #52525B;
-    --accent-primary: #9D7FEA;
-    --accent-secondary: #6D28D9;
-    --accent-hover: #8B68E0;
-    --accent-contrast: #09090B;
-    --accent-rgb: 157, 127, 234;
-    --accent-glow: rgba(157, 127, 234, 0.25);
-    --accent-lavender: #9D7FEA;
+    --shadow-soft: 0 24px 60px -16px rgba(0, 0, 0, 0.55), 0 4px 16px -4px rgba(0, 0, 0, 0.12);
   }
 
-  /* 3. Crimson Noir (Dark) */
-  html[data-theme="crimson-noir"] {
-    --bg-canvas: #070709;
-    --bg-card: #120D0F;
-    --bg-elevated: #1B1316;
-    --bg-editor: #050405;
-    --bg-surface: #120D0F;
-    --border-subtle: #2E1A21;
-    --text-primary: #FAFAFA;
-    --text-muted: #A1A1AA;
-    --accent-primary: #EF4444;
-    --accent-secondary: #FB7185;
-    --accent-hover: #DC2626;
-    --accent-contrast: #FFFFFF;
-    --accent-rgb: 239, 68, 68;
-    --accent-glow: rgba(239, 68, 68, 0.34);
-    --accent-lavender: #EF4444;
-  }
-
-  /* 4. Scarlet Ivory (Light) */
-  html[data-theme="scarlet-ivory"] {
-    --bg-canvas: #FFFFFF;
-    --bg-card: #FDF8F8;
-    --bg-elevated: #F9EFEF;
-    --bg-editor: #FBF4F4;
-    --bg-surface: #FDF8F8;
-    --border-subtle: #E8DCDC;
-    --text-primary: #111115;
-    --text-muted: #52525B;
-    --accent-primary: #DC2626;
-    --accent-secondary: #F97316;
-    --accent-hover: #B91C1C;
-    --accent-contrast: #FFFFFF;
-    --accent-rgb: 220, 38, 38;
-    --accent-glow: rgba(220, 38, 38, 0.22);
-    --accent-lavender: #DC2626;
-  }
-
-  /* 5. Cyber Emerald (Dark) */
-  html[data-theme="cyber-emerald"] {
-    --bg-canvas: #060B09;
-    --bg-card: #0D1613;
-    --bg-elevated: #14221D;
-    --bg-editor: #040807;
-    --bg-surface: #0D1613;
-    --border-subtle: #1E332B;
-    --text-primary: #F4FBF8;
-    --text-muted: #94A3B8;
-    --accent-primary: #10B981;
-    --accent-secondary: #38BDF8;
-    --accent-hover: #059669;
-    --accent-contrast: #060B09;
-    --accent-rgb: 16, 185, 129;
-    --accent-glow: rgba(16, 185, 129, 0.34);
-    --accent-lavender: #10B981;
-  }
-
-  /* 6. Tokyo Midnight (Dark) */
-  html[data-theme="tokyo-midnight"] {
-    --bg-canvas: #0B0E17;
-    --bg-card: #131826;
-    --bg-elevated: #1A2135;
-    --bg-editor: #080B12;
-    --bg-surface: #131826;
-    --border-subtle: #232B42;
-    --text-primary: #F8FAFC;
-    --text-muted: #94A3B8;
-    --accent-primary: #38BDF8;
-    --accent-secondary: #818CF8;
-    --accent-hover: #0EA5E9;
-    --accent-contrast: #0B0E17;
-    --accent-rgb: 56, 189, 248;
-    --accent-glow: rgba(56, 189, 248, 0.34);
-    --accent-lavender: #38BDF8;
-  }
-
-  /* 7. Amber Terminal (Dark) */
-  html[data-theme="amber-terminal"] {
-    --bg-canvas: #0A0806;
-    --bg-card: #14100C;
-    --bg-elevated: #1E1812;
-    --bg-editor: #070604;
-    --bg-surface: #14100C;
-    --border-subtle: #2D231A;
-    --text-primary: #FAFAF9;
-    --text-muted: #A8A29E;
-    --accent-primary: #F59E0B;
-    --accent-secondary: #FB7185;
-    --accent-hover: #D97706;
-    --accent-contrast: #0A0806;
-    --accent-rgb: 245, 158, 11;
-    --accent-glow: rgba(245, 158, 11, 0.34);
-    --accent-lavender: #F59E0B;
-  }
-
-  /* 8. Sakura Velvet (Dark) */
-  html[data-theme="sakura-velvet"] {
-    --bg-canvas: #0C080B;
-    --bg-card: #171015;
-    --bg-elevated: #22171F;
-    --bg-editor: #080507;
-    --bg-surface: #171015;
-    --border-subtle: #30202B;
-    --text-primary: #FDF2F8;
-    --text-muted: #A1A1AA;
-    --accent-primary: #F472B6;
-    --accent-secondary: #C084FC;
-    --accent-hover: #EC4899;
-    --accent-contrast: #0C080B;
-    --accent-rgb: 244, 114, 182;
-    --accent-glow: rgba(244, 114, 182, 0.34);
-    --accent-lavender: #F472B6;
-  }
-
-  /* 9. Nordic Frost (Light) */
-  html[data-theme="nordic-frost"] {
-    --bg-canvas: #F8FAFC;
+  /* 10. Sunset Energy 🌅 (Energy Mode) */
+  html[data-theme="sunset-energy"] {
+    --bg-frame: #FFC6A5;
+    --bg-surface: #FFFCFA;
     --bg-card: #FFFFFF;
-    --bg-elevated: #F1F5F9;
-    --bg-editor: #EFF4F9;
-    --bg-surface: #FFFFFF;
-    --border-subtle: #CBD5E1;
-    --text-primary: #0F172A;
-    --text-muted: #475569;
-    --accent-primary: #0284C7;
-    --accent-secondary: #0D9488;
-    --accent-hover: #0369A1;
+    --bg-secondary: #FFF6F0;
+    --bg-canvas: var(--bg-surface);
+    --bg-elevated: var(--bg-secondary);
+    --bg-editor: #FFF1E8;
+    --accent-primary: #F26B38;
+    --accent-ink: #C84B1B;
+    --accent-secondary: #FF8066;
+    --accent-hover: #DC5625;
     --accent-contrast: #FFFFFF;
-    --accent-rgb: 2, 132, 199;
-    --accent-glow: rgba(2, 132, 199, 0.22);
-    --accent-lavender: #0284C7;
+    --accent-rgb: 242, 107, 56;
+    --accent-glow: rgba(242, 107, 56, 0.26);
+    --text-primary: #2B1710;
+    --text-muted: #785549;
+    --border-subtle: #F7DEC9;
+    --shadow-soft: 0 22px 54px -18px rgba(196, 87, 45, 0.22), 0 4px 16px -4px rgba(196, 87, 45, 0.08);
   }
 
-  /* 10. Matcha Cream (Light) */
-  html[data-theme="matcha-cream"] {
-    --bg-canvas: #FAFBF7;
-    --bg-card: #F2F5EC;
-    --bg-elevated: #E8EDE0;
-    --bg-editor: #EEF2E6;
-    --bg-surface: #F2F5EC;
-    --border-subtle: #D7E0CC;
-    --text-primary: #142317;
-    --text-muted: #4B5E4F;
-    --accent-primary: #16A34A;
-    --accent-secondary: #0D9488;
-    --accent-hover: #15803D;
-    --accent-contrast: #FFFFFF;
-    --accent-rgb: 22, 163, 74;
-    --accent-glow: rgba(22, 163, 74, 0.22);
-    --accent-lavender: #16A34A;
-  }
-
-  /* 11. Cyberpunk Synth (Dark) */
-  html[data-theme="cyberpunk-synth"] {
-    --bg-canvas: #090512;
-    --bg-card: #130B24;
-    --bg-elevated: #1D1136;
-    --bg-editor: #06030C;
-    --bg-surface: #130B24;
-    --border-subtle: #2C1A4D;
-    --text-primary: #FAF5FF;
-    --text-muted: #A1A1AA;
-    --accent-primary: #E879F9;
-    --accent-secondary: #22D3EE;
-    --accent-hover: #D946EF;
-    --accent-contrast: #090512;
-    --accent-rgb: 232, 121, 249;
-    --accent-glow: rgba(232, 121, 249, 0.36);
-    --accent-lavender: #E879F9;
-  }
-
-  /* 12. Espresso Parchment (Light) */
-  html[data-theme="espresso-parchment"] {
-    --bg-canvas: #FDFBF7;
-    --bg-card: #F5EFE6;
-    --bg-elevated: #ECE3D6;
-    --bg-editor: #F2EADF;
-    --bg-surface: #F5EFE6;
-    --border-subtle: #E2D6C5;
-    --text-primary: #1C1917;
-    --text-muted: #57534E;
-    --accent-primary: #B45309;
-    --accent-secondary: #0F766E;
-    --accent-hover: #92400E;
-    --accent-contrast: #FFFFFF;
-    --accent-rgb: 180, 83, 9;
-    --accent-glow: rgba(180, 83, 9, 0.22);
-    --accent-lavender: #B45309;
-  }
-
-  /* 13. Velvet Maroon (Dark) */
-  html[data-theme="velvet-maroon"] {
-    --bg-canvas: #0A0507;
-    --bg-card: #140A0E;
-    --bg-elevated: #1F1016;
-    --bg-editor: #070305;
-    --bg-surface: #140A0E;
-    --border-subtle: #331621;
-    --text-primary: #FDF2F5;
-    --text-muted: #B898A3;
-    --accent-primary: #BE123C;
-    --accent-secondary: #F472B6;
-    --accent-hover: #9F1239;
-    --accent-contrast: #FFFFFF;
-    --accent-rgb: 190, 18, 60;
-    --accent-glow: rgba(190, 18, 60, 0.36);
-    --accent-lavender: #BE123C;
-  }
-
-  /* 14. Bordeaux Cream (Light) */
-  html[data-theme="bordeaux-cream"] {
-    --bg-canvas: #FDF9FA;
-    --bg-card: #F7EEF0;
-    --bg-elevated: #EFE2E6;
-    --bg-editor: #F4E9EC;
-    --bg-surface: #F7EEF0;
-    --border-subtle: #E3CCD2;
-    --text-primary: #1F0B11;
-    --text-muted: #6E4A54;
-    --accent-primary: #881337;
-    --accent-secondary: #BE123C;
-    --accent-hover: #700E2C;
-    --accent-contrast: #FFFFFF;
-    --accent-rgb: 136, 19, 55;
-    --accent-glow: rgba(136, 19, 55, 0.22);
-    --accent-lavender: #881337;
-  }
-
-  /* 15. Royal Gold & Onyx (Dark) */
-  html[data-theme="royal-gold-onyx"] {
-    --bg-canvas: #08080A;
-    --bg-card: #121116;
-    --bg-elevated: #1B1A22;
-    --bg-editor: #060608;
-    --bg-surface: #121116;
-    --border-subtle: #2B2633;
-    --text-primary: #FAF8F5;
-    --text-muted: #A69F95;
-    --accent-primary: #D97706;
-    --accent-secondary: #FBBF24;
-    --accent-hover: #B45309;
-    --accent-contrast: #08080A;
-    --accent-rgb: 217, 119, 6;
-    --accent-glow: rgba(217, 119, 6, 0.34);
-    --accent-lavender: #D97706;
-  }
-
-  /* 16. Cobalt Slate (Dark) */
-  html[data-theme="cobalt-slate"] {
-    --bg-canvas: #060A12;
-    --bg-card: #0E1626;
-    --bg-elevated: #152138;
-    --bg-editor: #04070D;
-    --bg-surface: #0E1626;
-    --border-subtle: #1E2E4D;
-    --text-primary: #F8FAFC;
-    --text-muted: #94A3B8;
-    --accent-primary: #3B82F6;
-    --accent-secondary: #22D3EE;
-    --accent-hover: #2563EB;
-    --accent-contrast: #FFFFFF;
-    --accent-rgb: 59, 130, 246;
-    --accent-glow: rgba(59, 130, 246, 0.34);
-    --accent-lavender: #3B82F6;
-  }
-
-  /* 17. Teal Graphite (Dark) */
-  html[data-theme="teal-graphite"] {
-    --bg-canvas: #060D0E;
-    --bg-card: #0D191B;
-    --bg-elevated: #132528;
-    --bg-editor: #04090A;
-    --bg-surface: #0D191B;
-    --border-subtle: #1B3438;
-    --text-primary: #F0FDFA;
-    --text-muted: #8FB3B8;
-    --accent-primary: #14B8A6;
-    --accent-secondary: #38BDF8;
-    --accent-hover: #0D9488;
-    --accent-contrast: #060D0E;
-    --accent-rgb: 20, 184, 166;
-    --accent-glow: rgba(20, 184, 166, 0.34);
-    --accent-lavender: #14B8A6;
-  }
-
-  /* 18. Rosewood Linen (Light) */
-  html[data-theme="rosewood-linen"] {
-    --bg-canvas: #FAF6F5;
-    --bg-card: #F2EAE8;
-    --bg-elevated: #E9DEDC;
-    --bg-editor: #EFE5E3;
-    --bg-surface: #F2EAE8;
-    --border-subtle: #DDD0CD;
-    --text-primary: #1C1413;
-    --text-muted: #63514E;
-    --accent-primary: #9F1239;
-    --accent-secondary: #D97706;
-    --accent-hover: #881337;
-    --accent-contrast: #FFFFFF;
-    --accent-rgb: 159, 18, 57;
-    --accent-glow: rgba(159, 18, 57, 0.22);
-    --accent-lavender: #9F1239;
-  }
-
-  /* 19. Nord Polar Night (Dark) */
-  html[data-theme="nord-polar"] {
-    --bg-canvas: #141821;
-    --bg-card: #1D2330;
-    --bg-elevated: #252D3D;
-    --bg-editor: #10141C;
-    --bg-surface: #1D2330;
-    --border-subtle: #2E374A;
-    --text-primary: #ECEFF4;
-    --text-muted: #9AA5BA;
-    --accent-primary: #88C0D0;
-    --accent-secondary: #81A1C1;
-    --accent-hover: #6FB0C3;
-    --accent-contrast: #141821;
-    --accent-rgb: 136, 192, 208;
-    --accent-glow: rgba(136, 192, 208, 0.32);
-    --accent-lavender: #88C0D0;
-  }
-
-  /* 20. Gruvbox Carbon (Dark) */
-  html[data-theme="gruvbox-carbon"] {
-    --bg-canvas: #141210;
-    --bg-card: #1E1B18;
-    --bg-elevated: #282420;
-    --bg-editor: #100E0C;
-    --bg-surface: #1E1B18;
-    --border-subtle: #38322B;
-    --text-primary: #FBF1C7;
-    --text-muted: #BDAE93;
-    --accent-primary: #FE8019;
-    --accent-secondary: #FABD2F;
-    --accent-hover: #D65D0E;
-    --accent-contrast: #141210;
-    --accent-rgb: 254, 128, 25;
-    --accent-glow: rgba(254, 128, 25, 0.34);
-    --accent-lavender: #FE8019;
-  }
-
-  /* 21. Monokai Obsidian (Dark) */
-  html[data-theme="monokai-obsidian"] {
-    --bg-canvas: #121114;
-    --bg-card: #1C1B20;
-    --bg-elevated: #26242C;
-    --bg-editor: #0D0C0F;
-    --bg-surface: #1C1B20;
-    --border-subtle: #33303B;
-    --text-primary: #F8F8F2;
-    --text-muted: #A6A2B3;
-    --accent-primary: #A6E22E;
-    --accent-secondary: #66D9EF;
-    --accent-hover: #8FC91F;
-    --accent-contrast: #121114;
-    --accent-rgb: 166, 226, 46;
-    --accent-glow: rgba(166, 226, 46, 0.32);
-    --accent-lavender: #A6E22E;
-  }
-
-  /* 22. One Dark Slate (Dark) */
-  html[data-theme="one-dark-slate"] {
-    --bg-canvas: #13161C;
-    --bg-card: #1C212B;
-    --bg-elevated: #242A37;
-    --bg-editor: #0E1117;
-    --bg-surface: #1C212B;
-    --border-subtle: #2D3545;
-    --text-primary: #EEF1F6;
-    --text-muted: #939CAD;
-    --accent-primary: #61AFEF;
-    --accent-secondary: #C678DD;
-    --accent-hover: #479CE4;
-    --accent-contrast: #13161C;
-    --accent-rgb: 97, 175, 239;
-    --accent-glow: rgba(97, 175, 239, 0.34);
-    --accent-lavender: #61AFEF;
-  }
-
-  /* 23. Midnight Indigo (Dark) */
-  html[data-theme="midnight-indigo"] {
-    --bg-canvas: #070914;
-    --bg-card: #0E1329;
-    --bg-elevated: #151C3B;
-    --bg-editor: #050710;
-    --bg-surface: #0E1329;
-    --border-subtle: #1E2852;
-    --text-primary: #EEF2FF;
-    --text-muted: #94A3D8;
-    --accent-primary: #6366F1;
-    --accent-secondary: #38BDF8;
-    --accent-hover: #4F46E5;
-    --accent-contrast: #FFFFFF;
-    --accent-rgb: 99, 102, 241;
-    --accent-glow: rgba(99, 102, 241, 0.36);
-    --accent-lavender: #6366F1;
-  }
-
-  /* 24. Rosé Pine Moon (Dark) */
-  html[data-theme="rose-pine-moon"] {
-    --bg-canvas: #161422;
-    --bg-card: #211E33;
-    --bg-elevated: #2A2742;
-    --bg-editor: #12101C;
-    --bg-surface: #211E33;
-    --border-subtle: #393552;
-    --text-primary: #E0DEF4;
-    --text-muted: #908CAA;
-    --accent-primary: #EB6F92;
-    --accent-secondary: #9CCFD8;
-    --accent-hover: #D9577C;
-    --accent-contrast: #161422;
-    --accent-rgb: 235, 111, 146;
-    --accent-glow: rgba(235, 111, 146, 0.34);
-    --accent-lavender: #EB6F92;
-  }
-
-  /* 25. Crimson Noir Deep (Dark) */
-  html[data-theme="deep-crimson"] {
-    --bg-canvas: #070506;
-    --bg-card: #120A0D;
-    --bg-elevated: #1C1014;
-    --bg-editor: #050304;
-    --bg-surface: #120A0D;
-    --border-subtle: #2B141B;
-    --text-primary: #FFF1F3;
-    --text-muted: #B38D96;
-    --accent-primary: #E11D48;
-    --accent-secondary: #FB7185;
-    --accent-hover: #BE123C;
-    --accent-contrast: #FFFFFF;
-    --accent-rgb: 225, 29, 72;
-    --accent-glow: rgba(225, 29, 72, 0.38);
-    --accent-lavender: #E11D48;
-  }
-
-  /* 26. Emerald Forest (Dark) */
-  html[data-theme="emerald-forest"] {
-    --bg-canvas: #040B08;
-    --bg-card: #0A1711;
-    --bg-elevated: #10231B;
-    --bg-editor: #030806;
-    --bg-surface: #0A1711;
-    --border-subtle: #163326;
-    --text-primary: #ECFDF5;
-    --text-muted: #8AB5A1;
-    --accent-primary: #10B981;
-    --accent-secondary: #34D399;
-    --accent-hover: #059669;
-    --accent-contrast: #040B08;
-    --accent-rgb: 16, 185, 129;
-    --accent-glow: rgba(16, 185, 129, 0.36);
-    --accent-lavender: #10B981;
-  }
-
-  /* 27. Amethyst Velvet (Dark) */
-  html[data-theme="amethyst-velvet"] {
-    --bg-canvas: #0A0610;
-    --bg-card: #140D21;
-    --bg-elevated: #1E1432;
-    --bg-editor: #07040C;
-    --bg-surface: #140D21;
-    --border-subtle: #2B1D47;
-    --text-primary: #F5F3FF;
-    --text-muted: #A799C7;
-    --accent-primary: #A855F7;
-    --accent-secondary: #E879F9;
-    --accent-hover: #9333EA;
-    --accent-contrast: #FFFFFF;
-    --accent-rgb: 168, 85, 247;
-    --accent-glow: rgba(168, 85, 247, 0.36);
-    --accent-lavender: #A855F7;
-  }
-
-  /* 28. Solarized Midnight (Dark) */
-  html[data-theme="solarized-midnight"] {
-    --bg-canvas: #002B36;
-    --bg-card: #073642;
-    --bg-elevated: #0B4554;
-    --bg-editor: #00212B;
-    --bg-surface: #073642;
-    --border-subtle: #134E5E;
-    --text-primary: #FDF6E3;
-    --text-muted: #93A1A1;
-    --accent-primary: #2AA198;
-    --accent-secondary: #268BD2;
-    --accent-hover: #21857D;
-    --accent-contrast: #002B36;
-    --accent-rgb: 42, 161, 152;
-    --accent-glow: rgba(42, 161, 152, 0.36);
-    --accent-lavender: #2AA198;
-  }
-
-  /* 29. Dracula Nocturne (Dark) */
-  html[data-theme="dracula-nocturne"] {
-    --bg-canvas: #191A21;
-    --bg-card: #282A36;
-    --bg-elevated: #323544;
-    --bg-editor: #14151B;
-    --bg-surface: #282A36;
-    --border-subtle: #44475A;
-    --text-primary: #F8F8F2;
-    --text-muted: #9EA8C7;
-    --accent-primary: #FF79C6;
-    --accent-secondary: #BD93F9;
-    --accent-hover: #F25CB3;
-    --accent-contrast: #191A21;
-    --accent-rgb: 255, 121, 198;
-    --accent-glow: rgba(255, 121, 198, 0.36);
-    --accent-lavender: #FF79C6;
-  }
-
-  /* 30. Catppuccin Mocha (Dark) */
-  html[data-theme="catppuccin-mocha"] {
-    --bg-canvas: #11111B;
-    --bg-card: #1E1E2E;
-    --bg-elevated: #28283D;
-    --bg-editor: #0D0D16;
-    --bg-surface: #1E1E2E;
-    --border-subtle: #313244;
-    --text-primary: #CDD6F4;
-    --text-muted: #A6ADC8;
-    --accent-primary: #CBA6F7;
-    --accent-secondary: #89B4FA;
-    --accent-hover: #B48BF2;
-    --accent-contrast: #11111B;
-    --accent-rgb: 203, 166, 247;
-    --accent-glow: rgba(203, 166, 247, 0.34);
-    --accent-lavender: #CBA6F7;
-  }
-
-  /* 31. Matcha Latte (Light) */
-  html[data-theme="matcha-latte"] {
-    --bg-canvas: #F6F9F4;
-    --bg-card: #EBF2E6;
-    --bg-elevated: #E1EBD9;
-    --bg-editor: #E7EFE1;
-    --bg-surface: #EBF2E6;
-    --border-subtle: #D2E0C8;
-    --text-primary: #162413;
-    --text-muted: #546B4D;
-    --accent-primary: #4D7C0F;
-    --accent-secondary: #15803D;
-    --accent-hover: #3F6212;
-    --accent-contrast: #FFFFFF;
-    --accent-rgb: 77, 124, 15;
-    --accent-glow: rgba(77, 124, 15, 0.24);
-    --accent-lavender: #4D7C0F;
-  }
-
-  /* 32. Sandstone Editorial (Light) */
-  html[data-theme="sandstone-editorial"] {
-    --bg-canvas: #FAF7F2;
-    --bg-card: #F2ECE1;
-    --bg-elevated: #EAE1D2;
-    --bg-editor: #EEE6D8;
-    --bg-surface: #F2ECE1;
-    --border-subtle: #DFD5C5;
-    --text-primary: #241E16;
-    --text-muted: #6E6353;
-    --accent-primary: #B45309;
-    --accent-secondary: #0F766E;
-    --accent-hover: #92400E;
-    --accent-contrast: #FFFFFF;
-    --accent-rgb: 180, 83, 9;
-    --accent-glow: rgba(180, 83, 9, 0.24);
-    --accent-lavender: #B45309;
-  }
-
-  /* 33. Lavender Cloud (Light) */
-  html[data-theme="lavender-cloud"] {
-    --bg-canvas: #F9F7FD;
-    --bg-card: #F0EBF9;
-    --bg-elevated: #E7DFF5;
-    --bg-editor: #ECE6F6;
-    --bg-surface: #F0EBF9;
-    --border-subtle: #DDD3F0;
-    --text-primary: #1E1533;
-    --text-muted: #645682;
-    --accent-primary: #7C3AED;
-    --accent-secondary: #DB2777;
-    --accent-hover: #6D28D9;
-    --accent-contrast: #FFFFFF;
-    --accent-rgb: 124, 58, 237;
-    --accent-glow: rgba(124, 58, 237, 0.24);
-    --accent-lavender: #7C3AED;
-  }
-
-  /* 34. Arctic Alabaster (Light) */
-  html[data-theme="arctic-alabaster"] {
-    --bg-canvas: #F8FAFC;
+  /* 11. Ocean Blue 🌊 (Energy Mode) */
+  html[data-theme="ocean-blue"] {
+    --bg-frame: #142B4A;
+    --bg-surface: #F9FCFE;
     --bg-card: #FFFFFF;
-    --bg-elevated: #F1F5F9;
-    --bg-editor: #EEF3F8;
-    --bg-surface: #FFFFFF;
-    --border-subtle: #E2E8F0;
-    --text-primary: #0F172A;
-    --text-muted: #64748B;
-    --accent-primary: #0284C7;
-    --accent-secondary: #2563EB;
-    --accent-hover: #0369A1;
+    --bg-secondary: #F4FAFC;
+    --bg-canvas: var(--bg-surface);
+    --bg-elevated: var(--bg-secondary);
+    --bg-editor: #EDF6FA;
+    --accent-primary: #2878A5;
+    --accent-ink: #1C5F87;
+    --accent-secondary: #56A8D4;
+    --accent-hover: #1E6087;
     --accent-contrast: #FFFFFF;
-    --accent-rgb: 2, 132, 199;
-    --accent-glow: rgba(2, 132, 199, 0.24);
-    --accent-lavender: #0284C7;
+    --accent-rgb: 40, 120, 165;
+    --accent-glow: rgba(40, 120, 165, 0.24);
+    --text-primary: #0F223D;
+    --text-muted: #4D6585;
+    --border-subtle: #D8EAF2;
+    --shadow-soft: 0 24px 60px -16px rgba(9, 23, 43, 0.45), 0 4px 16px -4px rgba(20, 43, 74, 0.12);
+  }
+
+  /* 12. Matcha Girl 🍵 (Energy Mode) */
+  html[data-theme="matcha-girl"] {
+    --bg-frame: #A3B18A;
+    --bg-surface: #FCFBF7;
+    --bg-card: #FFFFFF;
+    --bg-secondary: #F6F5EA;
+    --bg-canvas: var(--bg-surface);
+    --bg-elevated: var(--bg-secondary);
+    --bg-editor: #EFF1E4;
+    --accent-primary: #344E41;
+    --accent-ink: #2A4236;
+    --accent-secondary: #CAD2C5;
+    --accent-hover: #263B30;
+    --accent-contrast: #FFFFFF;
+    --accent-rgb: 52, 78, 65;
+    --accent-glow: rgba(52, 78, 65, 0.24);
+    --text-primary: #1B2920;
+    --text-muted: #556659;
+    --border-subtle: #DDE3D5;
+    --shadow-soft: 0 22px 54px -18px rgba(52, 78, 65, 0.24), 0 4px 16px -4px rgba(52, 78, 65, 0.08);
   }
 
   /* 13 Curated Three-Tier Font Presets controlled by Aa switcher */
@@ -750,7 +425,7 @@
 
   html {
     color-scheme: light;
-    scrollbar-color: rgba(var(--accent-rgb), 0.34) var(--bg-canvas);
+    scrollbar-color: var(--accent-primary) var(--bg-surface);
   }
 
   html.dark {
@@ -760,8 +435,9 @@
   body {
     font-family: var(--app-font-body);
     line-height: 1.65;
-    background-color: var(--bg-canvas);
+    background-color: var(--bg-frame);
     color: var(--text-primary);
+    transition: background-color 240ms ease, color 200ms ease;
   }
 
   h1, h2, h3, h4, .font-display {
@@ -775,6 +451,32 @@
   }
 }
 
+/* Guarantee crisp text contrast on bright accents like Volt Lime */
+.text-accent {
+  color: var(--accent-ink);
+}
+
+/* Semantic Difficulty & Status Badges tuned per theme */
+.badge-easy {
+  background-color: var(--status-success-bg);
+  color: var(--status-success);
+  border: 1px solid var(--status-success-border);
+}
+.badge-medium {
+  background-color: var(--status-warn-bg);
+  color: var(--status-warn);
+  border: 1px solid var(--status-warn-border);
+}
+.badge-hard {
+  background-color: var(--status-danger-bg);
+  color: var(--status-danger);
+  border: 1px solid var(--status-danger-border);
+}
+
+.shadow-soft {
+  box-shadow: var(--shadow-soft);
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }
@@ -785,15 +487,15 @@
   height: 7px;
 }
 ::-webkit-scrollbar-track {
-  background: var(--bg-canvas);
+  background: var(--bg-surface);
 }
 ::-webkit-scrollbar-thumb {
-  background: rgba(var(--accent-rgb), 0.32);
-  border-radius: 4px;
-  border: 1px solid var(--bg-canvas);
+  background: rgba(var(--accent-rgb), 0.36);
+  border-radius: 9999px;
+  border: 1.5px solid var(--bg-surface);
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(var(--accent-rgb), 0.56);
+  background: var(--accent-primary);
 }
 
 @keyframes voiceHaloPulse {

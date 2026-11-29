@@ -56,6 +56,7 @@ interface StudyCopilotDrawerProps {
   onDeleteNote: (noteId: string) => void;
   providerSettings: AiProviderSettings;
   onSaveProviderSettings: (settings: AiProviderSettings) => void;
+  onOpenAppearanceStudio?: () => void;
 }
 
 const PROMPT_CHIPS = [
@@ -97,6 +98,7 @@ export const StudyCopilotDrawer: React.FC<StudyCopilotDrawerProps> = ({
   onDeleteNote,
   providerSettings,
   onSaveProviderSettings,
+  onOpenAppearanceStudio,
 }) => {
   const [activeTab, setActiveTab] = useState<'chat' | 'notes'>('chat');
   const [showSettings, setShowSettings] = useState(false);
@@ -341,16 +343,31 @@ export const StudyCopilotDrawer: React.FC<StudyCopilotDrawerProps> = ({
 
             {showSettings && (
               <div className="p-4 border-b border-subtle bg-card space-y-3 text-xs">
-                <div className="flex items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="font-bold flex items-center gap-1.5 text-primary">
                     <Cpu className="w-3.5 h-3.5 text-accent" />
                     ⚙️ Provider Settings
                   </span>
-                  <span className="text-[11px] font-semibold text-[#10B981]">
-                    {providerSettings.provider === 'openai' && isValidOpenAiKey(providerSettings.customApiKey || loadOpenAiApiKey())
-                      ? `✅ OpenAI (${providerSettings.customModel || 'gpt-4o'})`
-                      : `✅ Gemini (${providerSettings.customModel || 'gemini-2.5-flash'})`}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    {onOpenAppearanceStudio && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowSettings(false);
+                          onClose();
+                          onOpenAppearanceStudio();
+                        }}
+                        className="px-2 py-1 rounded-lg border border-subtle bg-secondary hover:border-accent text-[11px] font-semibold text-primary"
+                      >
+                        🎨 Appearance
+                      </button>
+                    )}
+                    <span className="text-[11px] font-semibold text-success">
+                      {providerSettings.provider === 'openai' && isValidOpenAiKey(providerSettings.customApiKey || loadOpenAiApiKey())
+                        ? `✅ OpenAI (${providerSettings.customModel || 'gpt-4o'})`
+                        : `✅ Gemini (${providerSettings.customModel || 'gemini-2.5-flash'})`}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Two Clear Provider Tabs */}
@@ -403,7 +420,7 @@ export const StudyCopilotDrawer: React.FC<StudyCopilotDrawerProps> = ({
 
                 {draftProvider.provider === 'gemini' ? (
                   <div className="space-y-2.5">
-                    <div className="rounded-lg border border-[#10B981]/35 bg-[#10B981]/10 px-3 py-2 text-[11px] text-primary">
+                    <div className="rounded-lg border border-success/35 bg-success/10 px-3 py-2 text-[11px] text-primary">
                       ✅ <strong>Zero-Config Active:</strong> Uses the built-in <code className="font-mono">GEMINI_API_KEY</code> environment variable automatically.
                     </div>
                     <div className="space-y-1">
@@ -472,7 +489,7 @@ export const StudyCopilotDrawer: React.FC<StudyCopilotDrawerProps> = ({
                               onSaveProviderSettings(backToGemini);
                               setProviderNotice('OpenAI key cleared — Google Gemini remains active.');
                             }}
-                            className="text-[#EF4444] hover:underline font-semibold"
+                            className="text-danger hover:underline font-semibold"
                           >
                             Clear Key
                           </button>
@@ -508,7 +525,7 @@ export const StudyCopilotDrawer: React.FC<StudyCopilotDrawerProps> = ({
                         to enable GPT-4o. (Google Gemini stays active until you save an <code className="font-mono">sk-...</code> key.)
                       </div>
                     ) : (
-                      <div className="rounded-lg border border-[#10B981]/35 bg-[#10B981]/10 px-3 py-2 text-[11px] text-primary">
+                      <div className="rounded-lg border border-success/35 bg-success/10 px-3 py-2 text-[11px] text-primary">
                         🔑 Ready: Direct browser-side calls to OpenAI (<code className="font-mono">{openAiModelDraft}</code>) will use your saved key.
                       </div>
                     )}
@@ -684,8 +701,8 @@ export const StudyCopilotDrawer: React.FC<StudyCopilotDrawerProps> = ({
                 )}
 
                 {retryState && (
-                  <div className="mx-3.5 mb-2 px-3 py-2 rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/10 text-xs flex items-center justify-between gap-2.5">
-                    <div className="flex items-center gap-2 text-red-700 dark:text-[#EF4444] min-w-0">
+                  <div className="mx-3.5 mb-2 px-3 py-2 rounded-lg border border-danger/40 bg-danger/10 text-xs flex items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2 text-danger min-w-0">
                       <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                       <span className="truncate">{retryState.message}</span>
                     </div>
@@ -751,7 +768,7 @@ export const StudyCopilotDrawer: React.FC<StudyCopilotDrawerProps> = ({
                           <div className="font-bold text-primary">{note.title}</div>
                           <div className="text-[11px] text-accent">{note.concept}</div>
                         </div>
-                        <button onClick={() => onDeleteNote(note.id)} className="text-muted hover:text-[#EF4444]">
+                        <button onClick={() => onDeleteNote(note.id)} className="text-muted hover:text-danger">
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>

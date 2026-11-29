@@ -16,8 +16,12 @@ import {
   UserProgressState,
 } from '../types/platform';
 import { runSqlInBrowser } from '../utils/sqlRunner';
-import { sanitizeAiErrorMessage } from '../utils/storage';
-import { runMockInterviewTurn, transcribeAudioBlob } from '../services/geminiAiService';
+import {
+  buildDeterministicMockScorecard,
+  buildDeterministicMockTurnReply,
+  runMockInterviewTurn,
+  transcribeAudioBlob,
+} from '../services/geminiAiService';
 import {
   AudioRecordingHandle,
   base64Pcm16ToAudioBuffer,
@@ -29,7 +33,9 @@ import {
 import { AnimeCharacterAvatar } from './visuals/AnimeCharacterAvatar';
 import { CelebrationBurst } from './visuals/CelebrationAndBadges';
 import { findQuestContextByMockNumber } from '../data/questBriefings';
+import { buildMockRoundBriefing } from '../data/mockRoundBriefings';
 import { QuestStudyBriefingView } from './QuestStudyBriefingView';
+import { MockRoundBriefingCard } from './MockRoundBriefingCard';
 import {
   AlertTriangle,
   Award,
@@ -44,7 +50,6 @@ import {
   PhoneOff,
   Play,
   Radio,
-  RefreshCw,
   Send,
   ShieldCheck,
   Sparkles,
@@ -52,7 +57,6 @@ import {
   Unlock,
   Volume2,
   VolumeX,
-  X,
 } from 'lucide-react';
 
 interface AssessmentHubViewProps {
@@ -120,6 +124,7 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
 
   const [currentRoundIdx, setCurrentRoundIdx] = useState(0);
   const [gcaGateUnlocked, setGcaGateUnlocked] = useState(false);
+  const [roundBriefingOpen, setRoundBriefingOpen] = useState(true);
   const [clarifyingInput, setClarifyingInput] = useState('');
   const [clarifyingNotes, setClarifyingNotes] = useState('');
   const [activeSev1Incident, setActiveSev1Incident] = useState<string | null>(null);
@@ -144,12 +149,7 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
   const [transcribingTarget, setTranscribingTarget] = useState<'turn' | 'clarify' | null>(null);
 
   const [aiThinking, setAiThinking] = useState(false);
-  const [aiBanner, setAiBanner] = useState<{
-    type: 'retry' | 'info';
-    message: string;
-    retryLabel?: string;
-    retryAction?: () => void;
-  } | null>(null);
+  const [liveFallbackActive, setLiveFallbackActive] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [lastCandidateActivitySec, setLastCandidateActivitySec] = useState(0);
   const [thinkAloudNudgeDismissed, setThinkAloudNudgeDismissed] = useState(false);
@@ -260,7 +260,7 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
     return flushed;
   };
 
-  const stopLiveVoiceSession = (switchToTextMode = true) => {
+  const stopLiveVoiceSession = (switchToTextMode = true, preserveFallbackFlag = false) => {
     liveSessionActiveRef.current = false;
     getFlushedTranscriptSnapshot();
 
@@ -305,6 +305,9 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
     setLiveStatus('idle');
     if (switchToTextMode) {
       setVoiceMode('text');
+      if (!preserveFallbackFlag) {
+        setLiveFallbackActive(false);
+      }
     }
   };
 
@@ -320,7 +323,7 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
     stopLiveVoiceSession(false);
     setVoiceMode('live');
     setLiveStatus('connecting');
-    setAiBanner(null);
+    setLiveFallbackActive(false);
 
     try {
       if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
@@ -489,14 +492,8 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
         }
 
         if (msg.type === 'error') {
-          setLiveStatus('error');
-          setAiBanner({
-            type: 'retry',
-            message: sanitizeAiErrorMessage(msg.message, 'Live Voice session encountered an error.'),
-            retryLabel: 'Reconnect Live Voice',
-            retryAction: () => startLiveVoiceSession(),
-          });
-          stopLiveVoiceSession(true);
+          stopLiveVoiceSession(true, true);
+          setLiveFallbackActive(true);
           return;
         }
 
@@ -508,27 +505,12 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
       };
 
       ws.onerror = () => {
-        setLiveStatus('error');
-        setAiBanner({
-          type: 'retry',
-          message: 'Live Voice WebSocket disconnected. You can continue in Text Mode or reconnect.',
-          retryLabel: 'Reconnect Live Voice',
-          retryAction: () => startLiveVoiceSession(),
-        });
-        stopLiveVoiceSession(true);
+        stopLiveVoiceSession(true, true);
+        setLiveFallbackActive(true);
       };
-    } catch (err: unknown) {
-      setLiveStatus('error');
-      setVoiceMode('text');
-      setAiBanner({
-        type: 'retry',
-        message: sanitizeAiErrorMessage(
-          err,
-          'Microphone permission is required for Live Voice Mode. Switched to Text Mode.'
-        ),
-        retryLabel: 'Retry Live Voice',
-        retryAction: () => startLiveVoiceSession(),
-      });
+    } catch {
+      stopLiveVoiceSession(true, true);
+      setLiveFallbackActive(true);
     }
   };
 
@@ -548,6 +530,7 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
     }
 
     setGcaGateUnlocked(false);
+    setRoundBriefingOpen(true);
     setClarifyingInput('');
     setClarifyingNotes('');
     setActiveSev1Incident(null);
@@ -558,7 +541,7 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
     setElapsedSec(0);
     setLastCandidateActivitySec(0);
     setThinkAloudNudgeDismissed(false);
-    setAiBanner(null);
+    setLiveFallbackActive(false);
     liveInputBufferRef.current = '';
     liveOutputBufferRef.current = '';
     setLiveInputDraft('');
@@ -596,7 +579,6 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
       audioRecRef.current = null;
       setRecordingTarget(null);
       setTranscribingTarget(target);
-      setAiBanner(null);
       try {
         const blob = await handle.stop();
         const contextHint = activeRoundStep
@@ -611,17 +593,9 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
             setCandidateInput((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
           }
           setLastCandidateActivitySec(elapsedSecRef.current);
-        } else {
-          setAiBanner({
-            type: 'info',
-            message: 'No speech detected in the recording. Please try speaking closer to the mic.',
-          });
         }
-      } catch (err: unknown) {
-        setAiBanner({
-          type: 'retry',
-          message: sanitizeAiErrorMessage(err, 'Audio transcription failed. Please try again.'),
-        });
+      } catch {
+        setLiveFallbackActive(true);
       } finally {
         setTranscribingTarget(null);
       }
@@ -634,18 +608,11 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
     }
 
     try {
-      setAiBanner(null);
       const handle = await startMicRecording();
       audioRecRef.current = handle;
       setRecordingTarget(target);
-    } catch (err: unknown) {
-      setAiBanner({
-        type: 'retry',
-        message: sanitizeAiErrorMessage(
-          err,
-          'Microphone permission is required for Gemini Audio Transcription.'
-        ),
-      });
+    } catch {
+      setLiveFallbackActive(true);
     }
   };
 
@@ -656,47 +623,38 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
   ) => {
     if (!activeMock || !activeRoundStep) return;
     setAiThinking(true);
-    setAiBanner(null);
+
+    const turnParams = {
+      mockTitle: activeMock.title,
+      roundType: activeRoundStep.roundType,
+      roundNumber: activeRoundStep.roundNumber,
+      interviewerName: activeRoundStep.interviewer.name,
+      interviewerRole: `${activeRoundStep.interviewer.role} (${activeRoundStep.interviewer.team})`,
+      questionPrompt: activeRoundStep.questionPrompt,
+      expectedSignals: activeRoundStep.expectedSignals,
+      followUps: activeRoundStep.followUps,
+      clarifyingNotes: clarifyText,
+      transcript: turnTranscript,
+      candidateCodeOrNotes: scratchpad,
+      targetLevel,
+      sev1Incident: incidentText,
+      finishInterview: false,
+    };
 
     try {
-      const data = await runMockInterviewTurn({
-        mockTitle: activeMock.title,
-        roundType: activeRoundStep.roundType,
-        roundNumber: activeRoundStep.roundNumber,
-        interviewerName: activeRoundStep.interviewer.name,
-        interviewerRole: `${activeRoundStep.interviewer.role} (${activeRoundStep.interviewer.team})`,
-        questionPrompt: activeRoundStep.questionPrompt,
-        expectedSignals: activeRoundStep.expectedSignals,
-        clarifyingNotes: clarifyText,
-        transcript: turnTranscript,
-        candidateCodeOrNotes: scratchpad,
-        targetLevel,
-        sev1Incident: incidentText,
-        finishInterview: false,
-      });
-      if (data.fallbackFrom) {
-        setAiBanner({
-          type: 'info',
-          message: `Primary model busy — interviewer responded via ${data.modelUsed}.`,
-        });
-      } else if (data.retried) {
-        setAiBanner({
-          type: 'info',
-          message: `Recovered automatically on ${data.modelUsed}.`,
-        });
+      const data = await runMockInterviewTurn(turnParams);
+      if (data.offlineFallback) {
+        setLiveFallbackActive(true);
       }
       const replyText =
-        data.reply ||
-        'Thanks for walking through that. Could you clarify how you handle late-arriving partitions and data skew here?';
+        data.reply || buildDeterministicMockTurnReply(turnParams);
       setTranscript((prev) => [...prev, { speaker: 'interviewer', text: replyText }]);
       setNodTrigger((n) => n + 1);
-    } catch (err: unknown) {
-      setAiBanner({
-        type: 'retry',
-        message: sanitizeAiErrorMessage(err, 'Interviewer response failed due to temporary load.'),
-        retryLabel: 'Retry Turn',
-        retryAction: () => sendInterviewTurnRequest(turnTranscript, clarifyText, incidentText),
-      });
+    } catch {
+      setLiveFallbackActive(true);
+      const fallbackReply = buildDeterministicMockTurnReply(turnParams);
+      setTranscript((prev) => [...prev, { speaker: 'interviewer', text: fallbackReply }]);
+      setNodTrigger((n) => n + 1);
     } finally {
       setAiThinking(false);
     }
@@ -710,6 +668,7 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
       'Clarifying Qs: Checking scale SLA, out-of-order late arrival bounds, and key cardinality/skew assumptions before coding.';
     setClarifyingNotes(msgText);
     setGcaGateUnlocked(true);
+    setRoundBriefingOpen(false);
     setLastCandidateActivitySec(elapsedSec);
 
     const nextTranscript: TranscriptTurn[] = [
@@ -806,31 +765,25 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
     }
 
     setAiThinking(true);
-    setAiBanner(null);
-    try {
-      const data = await runMockInterviewTurn({
-        mockTitle: activeMock.title,
-        roundType: activeRoundStep.roundType,
-        roundNumber: activeRoundStep.roundNumber,
-        interviewerName: activeRoundStep.interviewer.name,
-        interviewerRole: `${activeRoundStep.interviewer.role} (${activeRoundStep.interviewer.team})`,
-        questionPrompt: activeRoundStep.questionPrompt,
-        expectedSignals: activeRoundStep.expectedSignals,
-        clarifyingNotes,
-        transcript: fullTranscript,
-        candidateCodeOrNotes: scratchpad,
-        targetLevel,
-        sev1Incident: activeSev1Incident || undefined,
-        finishInterview: true,
-      });
-      if (!data.scorecard) throw new Error('Hiring Committee scorecard was incomplete. Click Retry Grading.');
-      const card: ScorecardData = data.scorecard;
-      if (data.fallbackFrom) {
-        setAiBanner({
-          type: 'info',
-          message: `Primary model busy — Hiring Committee graded via ${data.modelUsed}.`,
-        });
-      }
+
+    const evalParams = {
+      mockTitle: activeMock.title,
+      roundType: activeRoundStep.roundType,
+      roundNumber: activeRoundStep.roundNumber,
+      interviewerName: activeRoundStep.interviewer.name,
+      interviewerRole: `${activeRoundStep.interviewer.role} (${activeRoundStep.interviewer.team})`,
+      questionPrompt: activeRoundStep.questionPrompt,
+      expectedSignals: activeRoundStep.expectedSignals,
+      followUps: activeRoundStep.followUps,
+      clarifyingNotes,
+      transcript: fullTranscript,
+      candidateCodeOrNotes: scratchpad,
+      targetLevel,
+      sev1Incident: activeSev1Incident || undefined,
+      finishInterview: true,
+    };
+
+    const commitScorecard = (card: ScorecardData) => {
       setFinalScorecard(card);
       triggerVerdictBurst(card.verdict);
       onRecordMock({
@@ -846,13 +799,18 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
         growthAreas: card.growthAreas,
         rubricScores: card.rubricScores,
       });
-    } catch (err: unknown) {
-      setAiBanner({
-        type: 'retry',
-        message: sanitizeAiErrorMessage(err, 'Hiring Committee grading failed due to temporary load.'),
-        retryLabel: 'Retry Grading',
-        retryAction: () => handleFinishAndGrade(),
-      });
+    };
+
+    try {
+      const data = await runMockInterviewTurn(evalParams);
+      if (data.offlineFallback) {
+        setLiveFallbackActive(true);
+      }
+      const card: ScorecardData = data.scorecard || buildDeterministicMockScorecard(evalParams);
+      commitScorecard(card);
+    } catch {
+      setLiveFallbackActive(true);
+      commitScorecard(buildDeterministicMockScorecard(evalParams));
     } finally {
       setAiThinking(false);
     }
@@ -933,11 +891,11 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
                 </button>
               </div>
             )}
-            <div className="flex items-center p-0.5 rounded-lg border border-subtle bg-canvas text-[11px] font-semibold">
+            <div className="flex items-center p-0.5 rounded-lg border border-subtle bg-canvas text-[11px] font-semibold shrink-0">
               <button
                 type="button"
                 onClick={() => setTargetLevel('L3/L4')}
-                className={`px-2.5 py-1 rounded-md transition-colors ${
+                className={`px-2.5 py-1 rounded-md transition-colors whitespace-nowrap shrink-0 ${
                   targetLevel === 'L3/L4' ? 'bg-accent text-accent-contrast' : 'text-muted hover:text-primary'
                 }`}
               >
@@ -946,8 +904,8 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
               <button
                 type="button"
                 onClick={() => setTargetLevel('L5')}
-                className={`px-2.5 py-1 rounded-md transition-colors ${
-                  targetLevel === 'L5' ? 'bg-amber-500 text-[#09090B]' : 'text-muted hover:text-primary'
+                className={`px-2.5 py-1 rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  targetLevel === 'L5' ? 'bg-accent text-accent-contrast' : 'text-muted hover:text-primary'
                 }`}
               >
                 👑 Senior L5
@@ -957,20 +915,20 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
               <button
                 type="button"
                 onClick={triggerSev1Incident}
-                className="btn-tactile px-3 py-1.5 rounded-lg border border-[#EF4444]/60 bg-[#EF4444]/15 text-[#EF4444] text-xs font-bold hover:bg-[#EF4444]/25 flex items-center gap-1"
+                className="btn-tactile px-3 py-1.5 rounded-lg border border-danger/60 bg-danger/15 text-danger text-xs font-bold hover:bg-danger/25 flex items-center gap-1 whitespace-nowrap shrink-0"
               >
                 <AlertTriangle className="w-3.5 h-3.5" />
                 {activeSev1Incident ? '🚨 Drop Another Sev-1' : '🚨 Drop Live Sev-1 Alert'}
               </button>
             )}
             {/* Live Voice Mode vs Text Mode Toggle */}
-            <div className="flex items-center p-0.5 rounded-lg border border-subtle bg-canvas text-[11px] font-semibold">
+            <div className="flex items-center p-0.5 rounded-lg border border-subtle bg-canvas text-[11px] font-semibold shrink-0">
               <button
                 type="button"
                 onClick={() => {
                   if (voiceMode !== 'live') startLiveVoiceSession();
                 }}
-                className={`px-2.5 py-1 rounded-md transition-colors flex items-center gap-1 whitespace-nowrap ${
+                className={`px-2.5 py-1 rounded-md transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 ${
                   voiceMode === 'live'
                     ? 'bg-accent text-accent-contrast'
                     : 'text-muted hover:text-primary'
@@ -982,7 +940,7 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
               <button
                 type="button"
                 onClick={() => stopLiveVoiceSession(true)}
-                className={`px-2.5 py-1 rounded-md transition-colors flex items-center gap-1 whitespace-nowrap ${
+                className={`px-2.5 py-1 rounded-md transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 ${
                   voiceMode === 'text'
                     ? 'bg-card border border-subtle text-primary shadow-sm'
                     : 'text-muted hover:text-primary'
@@ -992,7 +950,7 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
                 💬 Text Mode
               </button>
             </div>
-            <span className="px-3 py-1.5 rounded-lg border border-subtle bg-canvas font-mono text-xs tabular-nums flex items-center gap-1.5 text-primary">
+            <span className="px-3 py-1.5 rounded-lg border border-subtle bg-canvas font-mono text-xs tabular-nums flex items-center gap-1.5 text-primary whitespace-nowrap shrink-0">
               <Clock className="w-3.5 h-3.5 text-accent" />
               {formatTimer(elapsedSec)}
             </span>
@@ -1001,15 +959,15 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
                 type="button"
                 onClick={() => setLiveSpeakerMuted((v) => !v)}
                 title={liveSpeakerMuted ? 'Unmute Interviewer Audio' : 'Mute Interviewer Audio'}
-                className="btn-tactile p-2 rounded-lg border border-subtle bg-canvas text-muted hover:text-primary hover:border-accent"
+                className="btn-tactile p-2 rounded-lg border border-subtle bg-canvas text-muted hover:text-primary hover:border-accent shrink-0"
               >
-                {liveSpeakerMuted ? <VolumeX className="w-4 h-4 text-[#EF4444]" /> : <Volume2 className="w-4 h-4 text-accent" />}
+                {liveSpeakerMuted ? <VolumeX className="w-4 h-4 text-danger" /> : <Volume2 className="w-4 h-4 text-accent" />}
               </button>
             )}
             <button
               disabled={aiThinking}
               onClick={handleFinishAndGrade}
-              className="btn-tactile px-3.5 py-2 rounded-lg bg-[#10B981] text-[#09090B] text-xs font-bold hover:bg-[#0EA572]"
+              className="btn-tactile px-3.5 py-2 rounded-lg bg-accent text-accent-contrast text-xs font-bold hover:bg-accent-hover whitespace-nowrap shrink-0"
             >
               {aiThinking ? 'Scoring...' : '✅ Finish & Score Round'}
             </button>
@@ -1020,7 +978,7 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
                 onClearCustomMock?.();
                 onSelectMockNumber(null);
               }}
-              className="btn-tactile px-3 py-2 rounded-lg border border-[#EF4444]/40 text-[#EF4444] text-xs font-semibold hover:bg-[#EF4444]/10 flex items-center gap-1"
+              className="btn-tactile px-3 py-2 rounded-lg border border-danger/40 text-danger text-xs font-semibold hover:bg-danger/10 flex items-center gap-1 whitespace-nowrap shrink-0"
             >
               <PhoneOff className="w-3.5 h-3.5" />
               Exit
@@ -1048,7 +1006,7 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
               <button
                 key={step.roundNumber}
                 onClick={() => setCurrentRoundIdx(idx)}
-                className={`btn-tactile px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors flex items-center gap-1.5 ${
+                className={`btn-tactile px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
                   active
                     ? 'bg-accent text-accent-contrast border-accent'
                     : 'bg-canvas border-subtle text-muted hover:border-accent hover:text-primary'
@@ -1061,57 +1019,16 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
           })}
         </div>
 
-        {/* AI Retry / Fallback Status Banner */}
-        {aiBanner && (
-          <div
-            className={`rounded-xl border px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs ${
-              aiBanner.type === 'retry'
-                ? 'border-[#EF4444]/45 bg-[#EF4444]/10 text-red-700 dark:text-[#EF4444]'
-                : 'border-accent/35 bg-accent/10 text-primary'
-            }`}
-          >
-            <div className="flex items-center gap-2 min-w-0">
-              {aiBanner.type === 'retry' ? (
-                <AlertTriangle className="w-4 h-4 shrink-0" />
-              ) : (
-                <Sparkles className="w-4 h-4 text-accent shrink-0" />
-              )}
-              <span>{aiBanner.message}</span>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              {aiBanner.retryAction && (
-                <button
-                  type="button"
-                  disabled={aiThinking}
-                  onClick={aiBanner.retryAction}
-                  className="btn-tactile px-3 py-1 rounded-md bg-accent text-accent-contrast text-[11px] font-bold hover:bg-accent-hover flex items-center gap-1"
-                >
-                  <RefreshCw className="w-3 h-3" />
-                  {aiBanner.retryLabel || 'Retry'}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setAiBanner(null)}
-                className="p-1 text-muted hover:text-primary"
-                aria-label="Dismiss AI banner"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
-
         {/* 4-Pillar Google Hiring Committee Scorecard */}
         {finalScorecard && (
           <motion.div
             initial={{ opacity: 0, y: -8 }}
             animate={{ opacity: 1, y: 0 }}
-            className="rounded-xl border border-[#10B981]/40 bg-[#10B981]/10 p-5 space-y-3"
+            className="rounded-xl border border-success/40 bg-success/10 p-5 space-y-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <Award className="w-5 h-5 text-[#10B981]" />
+                <Award className="w-5 h-5 text-success" />
                 <h2 className="text-base font-bold text-primary">
                   Google Hiring Committee Verdict ({activeRoundStep.roundLabel}): {finalScorecard.verdict}
                 </h2>
@@ -1158,16 +1075,16 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
           <motion.div
             initial={{ opacity: 0, y: -6 }}
             animate={{ opacity: 1, y: 0 }}
-            className="rounded-xl border border-[#EF4444]/60 bg-[#EF4444]/10 px-4 py-3 flex items-start justify-between gap-3 text-xs"
+            className="rounded-xl border border-danger/60 bg-danger/10 px-4 py-3 flex items-start justify-between gap-3 text-xs"
           >
             <div className="space-y-1">
-              <div className="font-bold text-[#EF4444] flex items-center gap-1.5">
+              <div className="font-bold text-danger flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
                 LIVE SEV-1 PRODUCTION INCIDENT — ON-CALL TRIAGE ACTIVE
               </div>
               <p className="text-primary leading-relaxed">{activeSev1Incident}</p>
             </div>
-            <span className="px-2 py-0.5 rounded bg-[#EF4444] text-white font-mono text-[10px] font-bold shrink-0">
+            <span className="px-2 py-0.5 rounded bg-danger text-white font-mono text-[10px] font-bold shrink-0">
               P0 / SEV-1
             </span>
           </motion.div>
@@ -1192,9 +1109,9 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
         )}
 
         {/* Two-Column Video Call + Live Shared Workspace */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           {/* Left: Distinct Specialist Interviewer Video + Live Waveform Ring + Transcript */}
-          <div className="lg:col-span-5 rounded-xl border border-subtle bg-card flex flex-col max-h-[720px] overflow-hidden">
+          <div className="lg:col-span-5 rounded-xl border border-subtle bg-card flex flex-col h-[640px] lg:h-[700px] lg:sticky lg:top-20 overflow-hidden">
             <div className="relative p-4 bg-editor border-b border-subtle flex flex-col items-center gap-2.5">
               {/* Outer Real-Time Audio Waveform Ring Container */}
               {(() => {
@@ -1268,7 +1185,9 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
                               : liveMicMuted
                               ? 'LIVE VOICE · MIC MUTED'
                               : 'LIVE VOICE · LISTENING'
-                            : 'TEXT MODE · SILENT'}
+                            : liveFallbackActive
+                            ? 'TEXT MODE · OFFLINE FALLBACK READY'
+                            : 'TEXT MODE'}
                         </span>
 
                         {voiceMode === 'live' && liveStatus === 'connected' && (
@@ -1365,7 +1284,7 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
               ))}
               {liveInputDraft && (
                 <div className="ml-6 p-3 rounded-lg bg-accent/10 border border-dashed border-accent/45">
-                  <div className="font-semibold text-[11px] text-[#10B981] mb-1">
+                  <div className="font-semibold text-[11px] text-success mb-1">
                     🎙️ You (Speaking live...)
                   </div>
                   <p className="text-primary/90 leading-relaxed">{liveInputDraft}</p>
@@ -1403,7 +1322,7 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
                   }
                   className={`btn-tactile px-2.5 py-2 rounded-lg border transition-colors flex items-center gap-1 text-[11px] font-semibold shrink-0 ${
                     recordingTarget === 'turn'
-                      ? 'bg-[#EF4444] text-white border-[#EF4444]'
+                      ? 'bg-danger text-white border-danger'
                       : transcribingTarget === 'turn'
                       ? 'bg-accent/20 text-accent border-accent/50'
                       : 'border-subtle text-muted hover:border-accent hover:text-primary'
@@ -1448,121 +1367,155 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
           </div>
 
           {/* Right: Mandatory 2-Min GCA Clarifying Gate -> Shared Pad */}
-          <div className="lg:col-span-7 rounded-xl border border-subtle bg-card flex flex-col max-h-[720px] relative overflow-hidden">
-            <div className="px-4 py-2.5 border-b border-subtle flex items-center justify-between gap-2">
+          <div className="lg:col-span-7 rounded-xl border border-subtle bg-card flex flex-col relative overflow-hidden">
+            <div className="px-4 py-2.5 border-b border-subtle flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold text-primary flex items-center gap-1.5">
                 {gcaGateUnlocked ? (
-                  <Unlock className="w-3.5 h-3.5 text-[#10B981]" />
+                  <Unlock className="w-3.5 h-3.5 text-success" />
                 ) : (
                   <Lock className="w-3.5 h-3.5 text-accent" />
                 )}
                 Shared Interview Pad ({currentInterviewer.name} inspects live)
               </span>
-              {gcaGateUnlocked && activeRoundStep.datasetId && activeRoundStep.workspaceMode === 'ide' && (
-                <button
-                  onClick={handleRunScratchpadSql}
-                  className="btn-tactile px-3 py-1 rounded-lg bg-accent/15 text-accent text-xs font-semibold hover:bg-accent/25 flex items-center gap-1"
-                >
-                  <Play className="w-3 h-3" />
-                  Run SQL (sql.js)
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2.5">
+                {voiceMode === 'text' && liveStatus !== 'connected' && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-secondary border border-subtle text-[11px] font-medium text-muted flex items-center gap-1.5 whitespace-nowrap">
+                    <span className="w-1.5 h-1.5 rounded-full bg-success shrink-0" aria-hidden="true" />
+                    <span>Text Mode · Offline Fallback Ready</span>
+                  </span>
+                )}
+                {gcaGateUnlocked && activeRoundStep.datasetId && activeRoundStep.workspaceMode === 'ide' && (
+                  <button
+                    onClick={handleRunScratchpadSql}
+                    className="btn-tactile px-3 py-1 rounded-lg bg-accent/15 text-accent text-xs font-semibold hover:bg-accent/25 flex items-center gap-1 whitespace-nowrap shrink-0"
+                  >
+                    <Play className="w-3 h-3" />
+                    Run SQL (sql.js)
+                  </button>
+                )}
+              </div>
             </div>
 
-            {!gcaGateUnlocked ? (
-              <div className="flex-1 p-6 flex flex-col justify-center space-y-4 text-xs bg-canvas">
-                <div className="inline-flex items-center gap-2 text-sm font-bold text-accent">
-                  <ShieldCheck className="w-5 h-5" />
-                  Step 1 (Mandatory 2-Min GCA Gate): Ask Clarifying Questions First
-                </div>
-                <p className="text-primary/85 leading-relaxed">
-                  Google interviewers grade <strong>General Cognitive Ability (GCA)</strong> on whether you clarify constraints, data volume, late arrivals, and SLAs before jumping into code. Submit your clarifying questions below to unlock the shared editor.
-                </p>
+            {(() => {
+              const roundBriefing = buildMockRoundBriefing(
+                activeMock,
+                activeRoundStep
+              );
 
-                <div className="space-y-1.5">
-                  <div className="font-semibold text-muted">Suggested GCA Clarifications (click to add):</div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {activeRoundStep.clarifyingPrompts.map((cp, i) => (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() => setClarifyingInput((prev) => (prev ? `${prev} ${cp}` : cp))}
-                        className="text-left px-2.5 py-1.5 rounded-lg border border-accent/35 bg-accent/10 text-primary text-[11px] hover:bg-accent/20"
-                      >
-                        + {cp}
-                      </button>
-                    ))}
+              if (!gcaGateUnlocked) {
+                return (
+                  <div className="p-4 sm:p-5 space-y-4 text-xs bg-canvas">
+                    <MockRoundBriefingCard
+                      briefing={roundBriefing}
+                      isOpen={roundBriefingOpen}
+                      onToggle={() => setRoundBriefingOpen((v) => !v)}
+                    />
+
+                    <div className="rounded-xl border border-subtle bg-card p-4 sm:p-5 space-y-4">
+                      <div className="inline-flex items-center gap-2 text-sm font-bold text-accent">
+                        <ShieldCheck className="w-5 h-5" />
+                        Step 1 (Mandatory 2-Min GCA Gate): Ask Clarifying Questions First
+                      </div>
+                      <p className="text-primary/85 leading-relaxed">
+                        Google interviewers grade <strong>General Cognitive Ability (GCA)</strong> on whether you clarify constraints, data volume, late arrivals, and SLAs before jumping into code. Submit your clarifying questions below to unlock the shared editor.
+                      </p>
+
+                      <div className="space-y-1.5">
+                        <div className="font-semibold text-muted">Suggested GCA Clarifications (click to add):</div>
+                        <div className="flex flex-wrap gap-1.5">
+                          {activeRoundStep.clarifyingPrompts.map((cp, i) => (
+                            <button
+                              key={i}
+                              type="button"
+                              onClick={() => setClarifyingInput((prev) => (prev ? `${prev} ${cp}` : cp))}
+                              className="text-left px-2.5 py-1.5 rounded-lg border border-accent/35 bg-accent/10 text-primary text-[11px] hover:bg-accent/20"
+                            >
+                              + {cp}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <form onSubmit={handleSubmitClarifyingGate} className="space-y-2.5">
+                        <textarea
+                          value={clarifyingInput}
+                          onChange={(e) => setClarifyingInput(e.target.value)}
+                          placeholder="Type or record 2-3 clarifying questions on data scale, out-of-order arrivals, schema edge cases, or SLAs..."
+                          className="w-full h-24 rounded-lg border border-subtle bg-canvas text-primary p-3 text-xs focus:outline-none focus:border-accent"
+                        />
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <button
+                            type="button"
+                            disabled={transcribingTarget !== null}
+                            onClick={() => toggleAudioTranscription('clarify')}
+                            className={`btn-tactile px-3 py-2 rounded-lg border text-xs font-semibold flex items-center gap-1.5 ${
+                              recordingTarget === 'clarify'
+                                ? 'bg-danger text-white border-danger'
+                                : 'border-subtle bg-canvas text-primary hover:border-accent'
+                            }`}
+                          >
+                            {recordingTarget === 'clarify' ? (
+                              <>
+                                <Square className="w-3.5 h-3.5 fill-current" />
+                                Stop &amp; Transcribe
+                              </>
+                            ) : transcribingTarget === 'clarify' ? (
+                              'Transcribing Audio...'
+                            ) : (
+                              <>
+                                <Mic className="w-3.5 h-3.5 text-accent" />
+                                🎙️ Speak Clarifications (Gemini Transcribe)
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="submit"
+                            disabled={aiThinking}
+                            className="btn-tactile px-4 py-2 rounded-lg bg-accent text-accent-contrast font-bold hover:bg-accent-hover"
+                          >
+                            🔓 Ask Clarifying Questions &amp; Unlock Editor
+                          </button>
+                        </div>
+                      </form>
+                    </div>
                   </div>
-                </div>
+                );
+              }
 
-                <form onSubmit={handleSubmitClarifyingGate} className="space-y-2.5">
-                  <textarea
-                    value={clarifyingInput}
-                    onChange={(e) => setClarifyingInput(e.target.value)}
-                    placeholder="Type or record 2-3 clarifying questions on data scale, out-of-order arrivals, schema edge cases, or SLAs..."
-                    className="w-full h-24 rounded-lg border border-subtle bg-card text-primary p-3 text-xs focus:outline-none focus:border-accent"
-                  />
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <button
-                      type="button"
-                      disabled={transcribingTarget !== null}
-                      onClick={() => toggleAudioTranscription('clarify')}
-                      className={`btn-tactile px-3 py-2 rounded-lg border text-xs font-semibold flex items-center gap-1.5 ${
-                        recordingTarget === 'clarify'
-                          ? 'bg-[#EF4444] text-white border-[#EF4444]'
-                          : 'border-subtle bg-card text-primary hover:border-accent'
+              return (
+                <div className="flex flex-col">
+                  <div className="p-3 bg-canvas border-b border-subtle shrink-0">
+                    <MockRoundBriefingCard
+                      briefing={roundBriefing}
+                      isOpen={roundBriefingOpen}
+                      onToggle={() => setRoundBriefingOpen((v) => !v)}
+                    />
+                  </div>
+                  <div className="p-3 bg-editor min-h-[320px]">
+                    <textarea
+                      value={scratchpad}
+                      onChange={(e) => {
+                        setScratchpad(e.target.value);
+                        setLastCandidateActivitySec(elapsedSec);
+                      }}
+                      spellCheck={false}
+                      placeholder="Write SQL, Python, architecture components, capacity math, or STAR+L bullets here..."
+                      className="w-full min-h-[300px] bg-editor text-primary placeholder:text-muted font-mono text-xs leading-relaxed resize-y focus:outline-none p-2"
+                    />
+                  </div>
+
+                  {sqlPreviewOutput && (
+                    <pre
+                      className={`p-3 border-t border-subtle bg-editor font-mono text-[11px] max-h-36 overflow-auto shrink-0 ${
+                        sqlPreviewOutput.startsWith('❌') ? 'text-danger animate-shake' : 'text-success'
                       }`}
                     >
-                      {recordingTarget === 'clarify' ? (
-                        <>
-                          <Square className="w-3.5 h-3.5 fill-current" />
-                          Stop &amp; Transcribe
-                        </>
-                      ) : transcribingTarget === 'clarify' ? (
-                        'Transcribing Audio...'
-                      ) : (
-                        <>
-                          <Mic className="w-3.5 h-3.5 text-accent" />
-                          🎙️ Speak Clarifications (Gemini Transcribe)
-                        </>
-                      )}
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={aiThinking}
-                      className="btn-tactile px-4 py-2 rounded-lg bg-accent text-accent-contrast font-bold hover:bg-accent-hover"
-                    >
-                      🔓 Ask Clarifying Questions &amp; Unlock Editor
-                    </button>
-                  </div>
-                </form>
-              </div>
-            ) : (
-              <>
-                <div className="p-3 bg-editor flex-1 min-h-[300px]">
-                  <textarea
-                    value={scratchpad}
-                    onChange={(e) => {
-                      setScratchpad(e.target.value);
-                      setLastCandidateActivitySec(elapsedSec);
-                    }}
-                    spellCheck={false}
-                    placeholder="Write SQL, Python, architecture components, capacity math, or STAR+L bullets here..."
-                    className="w-full h-full min-h-[280px] bg-editor text-primary placeholder:text-muted font-mono text-xs leading-relaxed resize-none focus:outline-none p-2"
-                  />
+                      {sqlPreviewOutput}
+                    </pre>
+                  )}
                 </div>
-
-                {sqlPreviewOutput && (
-                  <pre
-                    className={`p-3 border-t border-subtle bg-editor font-mono text-[11px] max-h-36 overflow-auto ${
-                      sqlPreviewOutput.startsWith('❌') ? 'text-[#EF4444] animate-shake' : 'text-emerald-700 dark:text-emerald-300'
-                    }`}
-                  >
-                    {sqlPreviewOutput}
-                  </pre>
-                )}
-              </>
-            )}
+              );
+            })()}
 
             <div className="p-4 border-t border-subtle text-xs space-y-2">
               <div className="font-semibold text-primary">
@@ -1647,7 +1600,7 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
           }`}
         >
           <div className="text-sm font-bold text-primary">🔍 Google</div>
-          <div className="text-[11px] font-semibold text-[#10B981] mt-1">50 × 6-Round Loops</div>
+          <div className="text-[11px] font-semibold text-success mt-1">50 × 6-Round Loops</div>
         </button>
 
         {PEER_COMPANIES.map((comp) => (
@@ -1778,12 +1731,12 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-mono font-bold text-accent">{mock.code}</span>
                       <span
-                        className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold ${
+                        className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
                           mock.difficulty === 'Easy'
-                            ? 'bg-[#10B981]/15 text-emerald-700 dark:text-[#10B981] border-emerald-600/40 dark:border-[#10B981]/40'
+                            ? 'badge-easy'
                             : mock.difficulty === 'Medium'
-                            ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-600/40 dark:border-amber-500/40'
-                            : 'bg-[#EF4444]/15 text-red-700 dark:text-[#EF4444] border-red-600/40 dark:border-[#EF4444]/40'
+                            ? 'badge-medium'
+                            : 'badge-hard'
                         }`}
                       >
                         {mock.difficulty === 'Easy' ? '🟢' : mock.difficulty === 'Medium' ? '🟡' : '🔴'}{' '}
@@ -1814,7 +1767,7 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
                           {mock.interviewerName}
                         </div>
                         {isDone && latestAttempt ? (
-                          <div className="text-[10px] font-semibold text-[#10B981] flex items-center gap-1">
+                          <div className="text-[10px] font-semibold text-success flex items-center gap-1">
                             <CheckCircle2 className="w-3 h-3" />
                             {latestAttempt.verdict} ({latestAttempt.score}/100)
                           </div>

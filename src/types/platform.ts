@@ -1,40 +1,27 @@
 export type Difficulty = 'Easy' | 'Medium' | 'Hard';
 
 export type ThemeId =
-  | 'obsidian-lavender'
-  | 'alabaster-lavender'
-  | 'crimson-noir'
-  | 'scarlet-ivory'
-  | 'cyber-emerald'
-  | 'tokyo-midnight'
-  | 'amber-terminal'
-  | 'sakura-velvet'
-  | 'nordic-frost'
-  | 'matcha-cream'
-  | 'cyberpunk-synth'
-  | 'espresso-parchment'
-  | 'velvet-maroon'
-  | 'bordeaux-cream'
-  | 'royal-gold-onyx'
-  | 'cobalt-slate'
-  | 'teal-graphite'
-  | 'rosewood-linen'
-  | 'nord-polar'
-  | 'gruvbox-carbon'
-  | 'monokai-obsidian'
-  | 'one-dark-slate'
-  | 'midnight-indigo'
-  | 'rose-pine-moon'
-  | 'deep-crimson'
-  | 'emerald-forest'
-  | 'amethyst-velvet'
-  | 'solarized-midnight'
-  | 'dracula-nocturne'
-  | 'catppuccin-mocha'
-  | 'matcha-latte'
-  | 'sandstone-editorial'
-  | 'lavender-cloud'
-  | 'arctic-alabaster';
+  | 'coquette-aesthetic'
+  | 'lavender-dream'
+  | 'clean-girl'
+  | 'dark-cherry'
+  | 'midnight-luxury'
+  | 'cyber-neon'
+  | 'chocolate-cream'
+  | 'retro-sporty'
+  | 'sporty-minimalist'
+  | 'sunset-energy'
+  | 'ocean-blue'
+  | 'matcha-girl';
+
+export type ThemeCollection = 'soft' | 'dark' | 'energy';
+
+export interface ThemeSchedulerConfig {
+  enabled: boolean;
+  morningTheme: ThemeId;
+  afternoonTheme: ThemeId;
+  eveningTheme: ThemeId;
+}
 
 export type FontPreset =
   | 'modern'

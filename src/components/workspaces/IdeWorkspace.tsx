@@ -303,7 +303,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
               </span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {isSolved && <span className="text-emerald-700 dark:text-[#10B981] font-semibold">✅ Solved</span>}
+              {isSolved && <span className="text-success font-semibold">✅ Solved</span>}
               {question.dsaPattern && (
                 <button
                   type="button"
@@ -315,12 +315,12 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                 </button>
               )}
               <span
-                className={`px-2.5 py-0.5 rounded-full border font-semibold ${
+                className={`px-2.5 py-0.5 rounded-full font-semibold ${
                   question.difficulty === 'Easy'
-                    ? 'bg-[#10B981]/15 text-emerald-700 dark:text-[#10B981] border-emerald-600/40 dark:border-[#10B981]/40'
+                    ? 'badge-easy'
                     : question.difficulty === 'Medium'
-                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-600/40 dark:border-amber-500/40'
-                    : 'bg-[#EF4444]/15 text-red-700 dark:text-[#EF4444] border-red-600/40 dark:border-[#EF4444]/40'
+                    ? 'badge-medium'
+                    : 'badge-hard'
                 }`}
               >
                 {question.difficulty === 'Easy' ? '🟢' : question.difficulty === 'Medium' ? '🟡' : '🔴'}{' '}
@@ -812,7 +812,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
             </button>
             <button
               onClick={() => onChangeCode('')}
-              className="btn-tactile px-2 py-1.5 rounded-lg border border-[#EF4444]/40 text-[#EF4444] text-xs font-semibold hover:bg-[#EF4444]/10 flex items-center gap-1"
+              className="btn-tactile px-2 py-1.5 rounded-lg border border-danger/40 text-danger text-xs font-semibold hover:bg-danger/10 flex items-center gap-1"
             >
               <Trash2 className="w-3.5 h-3.5" />
               Clear
@@ -833,7 +833,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
             <button
               disabled={running}
               onClick={() => handleRun(true)}
-              className="btn-tactile px-3.5 py-1.5 rounded-lg bg-[#10B981] text-[#09090B] text-xs font-bold hover:bg-[#0EA572]"
+              className="btn-tactile px-3.5 py-1.5 rounded-lg bg-accent text-accent-contrast text-xs font-bold hover:bg-accent-hover"
             >
               Submit
             </button>
@@ -941,7 +941,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                       <div className="font-mono text-[11px] bg-card p-2 rounded">
                         <div>Input: {activeCase.inputExpr}</div>
                         {activeCase.expectedJson && (
-                          <div className="text-[#10B981]">Expected: {activeCase.expectedJson}</div>
+                          <div className="text-success font-semibold">Expected: {activeCase.expectedJson}</div>
                         )}
                       </div>
                     )}
@@ -961,8 +961,8 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                   <div
                     className={`px-3 py-2 rounded-lg text-xs font-semibold ${
                       submitMessage.startsWith('✅')
-                        ? 'bg-[#10B981]/15 text-[#10B981]'
-                        : 'bg-[#EF4444]/15 text-[#EF4444] animate-shake'
+                        ? 'badge-easy'
+                        : 'badge-hard animate-shake'
                     }`}
                   >
                     {submitMessage}
@@ -985,7 +985,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                     </div>
 
                     {sqlResult.error ? (
-                      <div className="p-3 rounded-lg bg-[#EF4444]/15 text-[#EF4444] font-mono animate-shake">
+                      <div className="p-3 rounded-lg badge-hard font-mono animate-shake">
                         ❌ {sqlResult.error}
                       </div>
                     ) : (
@@ -1020,7 +1020,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                         <div
                           key={idx}
                           className={`flex items-center justify-between px-3 py-2 rounded-lg ${
-                            t.passed ? 'bg-[#10B981]/10 text-[#10B981]' : 'bg-[#EF4444]/10 text-[#EF4444] animate-shake'
+                            t.passed ? 'badge-easy' : 'badge-hard animate-shake'
                           }`}
                         >
                           <span className="flex items-center gap-1.5 font-semibold">
@@ -1042,7 +1042,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                     </div>
 
                     {pyResult.error && (
-                      <div className="p-3 rounded-lg bg-[#EF4444]/15 text-[#EF4444] font-mono animate-shake">
+                      <div className="p-3 rounded-lg badge-hard font-mono animate-shake">
                         ❌ {pyResult.error}
                       </div>
                     )}
@@ -1052,7 +1052,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                         <div
                           key={idx}
                           className={`px-3 py-2 rounded-lg ${
-                            t.passed ? 'bg-[#10B981]/10 text-[#10B981]' : 'bg-[#EF4444]/10 text-[#EF4444] animate-shake'
+                            t.passed ? 'badge-easy' : 'badge-hard animate-shake'
                           }`}
                         >
                           <div className="flex items-center justify-between font-semibold">
@@ -1079,7 +1079,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
               <div className="space-y-2.5">
                 {isSql ? (
                   explainError ? (
-                    <div className="p-3 rounded-lg bg-[#EF4444]/15 text-[#EF4444] font-mono">
+                    <div className="p-3 rounded-lg badge-hard font-mono">
                       ❌ EXPLAIN Error: {explainError}
                     </div>
                   ) : explainSteps && explainSteps.length > 0 ? (

@@ -134,14 +134,14 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
             #{String(question.number).padStart(3, '0')} · {question.company}
           </span>
           <div className="flex items-center gap-2">
-            {isSolved && <span className="text-emerald-700 dark:text-[#10B981] font-semibold">✅ Completed</span>}
+            {isSolved && <span className="text-success font-semibold">✅ Completed</span>}
             <span
-              className={`px-2 py-0.5 rounded-full border font-semibold ${
+              className={`px-2 py-0.5 rounded-full font-semibold ${
                 question.difficulty === 'Easy'
-                  ? 'bg-[#10B981]/15 text-emerald-700 dark:text-[#10B981] border-emerald-600/40 dark:border-[#10B981]/40'
+                  ? 'badge-easy'
                   : question.difficulty === 'Medium'
-                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-600/40 dark:border-amber-500/40'
-                  : 'bg-[#EF4444]/15 text-red-700 dark:text-[#EF4444] border-red-600/40 dark:border-[#EF4444]/40'
+                  ? 'badge-medium'
+                  : 'badge-hard'
               }`}
             >
               {question.difficulty === 'Easy' ? '🟢' : question.difficulty === 'Medium' ? '🟡' : '🔴'}{' '}
@@ -180,7 +180,7 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
           <ul className="space-y-1.5 text-primary/85">
             {spec.rubricChecklist.map((item, i) => (
               <li key={i} className="flex items-start gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-[#10B981] shrink-0 mt-0.5" />
+                <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0 mt-0.5" />
                 <span>{item}</span>
               </li>
             ))}
@@ -229,7 +229,7 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
               onClick={handleToggleVoiceAnswer}
               className={`btn-tactile px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 ${
                 isRecordingVoice
-                  ? 'bg-[#EF4444] text-white border-[#EF4444]'
+                  ? 'bg-danger text-white border-danger'
                   : 'border-accent/45 bg-accent/10 text-accent hover:bg-accent/20'
               }`}
             >
@@ -249,7 +249,7 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
             </button>
             <button
               onClick={() => onChangeAnswer('')}
-              className="btn-tactile px-2.5 py-1.5 rounded-lg border border-[#EF4444]/40 text-[#EF4444] text-xs font-semibold hover:bg-[#EF4444]/10 flex items-center gap-1"
+              className="btn-tactile px-2.5 py-1.5 rounded-lg border border-danger/40 text-danger text-xs font-semibold hover:bg-danger/10 flex items-center gap-1"
             >
               <Trash2 className="w-3.5 h-3.5" />
               Clear
@@ -257,7 +257,7 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
             <button
               disabled={grading || answerDraft.trim().length < 20}
               onClick={handleGradeResponse}
-              className="btn-tactile px-3.5 py-1.5 rounded-lg bg-[#10B981] text-[#09090B] text-xs font-bold hover:bg-[#0EA572] disabled:opacity-50"
+              className="btn-tactile px-3.5 py-1.5 rounded-lg bg-accent text-accent-contrast text-xs font-bold hover:bg-accent-hover disabled:opacity-50"
             >
               {grading ? 'Reviewing...' : '✅ Submit & Grade'}
             </button>

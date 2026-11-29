@@ -14,7 +14,7 @@ const PORT = Number(process.env.PORT) || 3000;
 const isProduction = process.env.NODE_ENV === 'production';
 
 function getGeminiApiKey(): string | undefined {
-  const key = process.env.GEMINI_API_KEY;
+  const key = process.env.GEMINI_API_KEY || process.env.API_KEY;
   return key && key.trim().length > 0 ? key.trim() : undefined;
 }
 
@@ -104,7 +104,7 @@ function formatGeminiError(err: unknown): { status: number; message: string } {
   const clean = (parsedMsg || raw).replace(/\{[\s\S]*\}/g, '').trim();
   return {
     status: 500,
-    message: clean || 'AI request failed. Please retry.',
+    message: clean || 'Unable to reach Gemini right now.',
   };
 }
 
@@ -188,8 +188,15 @@ async function generateWithFallback(options: GenerateWithFallbackOptions): Promi
           continue;
         }
 
-        // Step to next model in fallback chain if 503/429 persisted or model was 404
-        if ((retryable503Or429 || modelNotFound) && i < modelChain.length - 1) {
+        // Step to next model in fallback chain if another non-auth error occurred
+        const lowerErr = extractRawErrorMessage(err).toLowerCase();
+        const isAuthError =
+          lowerErr.includes('api_key') ||
+          lowerErr.includes('api key') ||
+          lowerErr.includes('permission_denied') ||
+          lowerErr.includes('401') ||
+          lowerErr.includes('403');
+        if (!isAuthError && (retryable503Or429 || modelNotFound || i < modelChain.length - 1) && i < modelChain.length - 1) {
           break;
         }
 
@@ -742,6 +749,7 @@ ${ddl}`;
         transcript,
         candidateCodeOrNotes,
         finishInterview,
+        providerConfig,
       } = req.body as {
         mockTitle: string;
         roundType: string;
@@ -756,6 +764,7 @@ ${ddl}`;
         transcript: Array<{ speaker: 'interviewer' | 'candidate'; text: string }>;
         candidateCodeOrNotes?: string;
         finishInterview?: boolean;
+        providerConfig?: ProviderConfig;
       };
 
       const personaName = interviewerName || 'Ananya Rao';
@@ -764,6 +773,19 @@ ${ddl}`;
         targetLevel === 'L5'
           ? 'Senior Data Engineer (L5 Bar — requires deep operational maturity, Sev-1 root-cause triage, and multi-team blast-radius containment)'
           : 'Mid-Level L3/L4 Data Engineer (Google Cloud Consulting)';
+
+      const hasExternalKey =
+        providerConfig &&
+        providerConfig.provider !== 'gemini' &&
+        typeof providerConfig.apiKey === 'string' &&
+        providerConfig.apiKey.trim().length >= 8;
+
+      const geminiKeyOverride =
+        providerConfig?.provider === 'gemini' &&
+        typeof providerConfig.apiKey === 'string' &&
+        providerConfig.apiKey.trim().length >= 12
+          ? providerConfig.apiKey.trim()
+          : undefined;
 
       if (finishInterview) {
         const evalPrompt = `You just completed Round ${roundNumber || 1} (${roundType}) of a Google Mock Interview calibrated at: ${levelBar}.
@@ -788,11 +810,28 @@ Provide an official 4-pillar Google Hiring Committee (HC) Scorecard grading:
 3. Leadership (consulting pushback, TCO trade-offs, operational ownership)
 4. Googleyness (collaboration, clarity, humility, customer focus)`;
 
+        if (hasExternalKey && providerConfig) {
+          const rawExternal = await callExternalProvider(
+            providerConfig,
+            `You are ${personaName} (${personaRole}) writing an official Google Hiring Committee packet calibrated for ${levelBar}. Return ONLY valid JSON with fields: score (integer 0-100), verdict ("Strong Hire" | "Hire" | "Lean Hire" | "No Hire"), summary (string), technicalStrengths (string[]), growthAreas (string[]), rubricScores ({ gca, rrk, leadership, googleyness }).`,
+            evalPrompt
+          );
+          const jsonMatch = rawExternal.match(/\{[\s\S]*\}/);
+          const parsed = JSON.parse((jsonMatch ? jsonMatch[0] : rawExternal).trim());
+          res.json({
+            scorecard: parsed,
+            modelUsed: providerConfig.model || providerConfig.provider,
+            retried: false,
+          });
+          return;
+        }
+
         const result = await generateWithFallback({
-          primaryModel: 'gemini-2.5-pro',
+          primaryModel: 'gemini-2.5-flash',
           contents: evalPrompt,
           systemInstruction: `You are ${personaName} (${personaRole}) writing an official Google Hiring Committee packet calibrated for ${levelBar}.`,
           responseMimeType: 'application/json',
+          apiKeyOverride: geminiKeyOverride,
           responseSchema: {
             type: Type.OBJECT,
             properties: {
@@ -842,10 +881,25 @@ ${transcript.map((t) => `${t.speaker.toUpperCase()}: ${t.text}`).join('\n')}
 
 Respond naturally in 2-4 concise spoken sentences (read aloud via TTS). Acknowledge what the candidate explained or wrote, verify correctness or catch subtle scale/edge bugs (skew, late-arriving data, BigQuery slots, null safety, complexity${sev1Incident ? ', Sev-1 triage' : ''}), and occasionally tie a follow-up probe to their resume scale (2M-10M retail streaming, 10+ TB Flume migration, 5+ TB healthcare optimization, or SQL AST/Pyodide platform). Ask ONE sharp follow-up question.`;
 
+      if (hasExternalKey && providerConfig) {
+        const text = await callExternalProvider(
+          providerConfig,
+          `You are ${personaName}, ${personaRole}. Speak naturally, sharply, and concisely without markdown formatting, asterisks, or bullet points since your response is spoken aloud in a live video call.`,
+          turnPrompt
+        );
+        res.json({
+          reply: text.replace(/[*#`]/g, ''),
+          modelUsed: providerConfig.model || providerConfig.provider,
+          retried: false,
+        });
+        return;
+      }
+
       const result = await generateWithFallback({
         primaryModel: 'gemini-2.5-flash',
         contents: turnPrompt,
         systemInstruction: `You are ${personaName}, ${personaRole}. Speak naturally, sharply, and concisely without markdown formatting, asterisks, or bullet points since your response is spoken aloud in a live video call.`,
+        apiKeyOverride: geminiKeyOverride,
       });
 
       res.json({

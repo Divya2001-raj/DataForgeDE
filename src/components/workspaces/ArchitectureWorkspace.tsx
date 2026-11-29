@@ -198,12 +198,12 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
               </span>
             </div>
             <span
-              className={`px-2 py-0.5 rounded-full border font-semibold ${
+              className={`px-2 py-0.5 rounded-full font-semibold ${
                 question.difficulty === 'Easy'
-                  ? 'bg-[#10B981]/15 text-emerald-700 dark:text-[#10B981] border-emerald-600/40 dark:border-[#10B981]/40'
+                  ? 'badge-easy'
                   : question.difficulty === 'Medium'
-                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-600/40 dark:border-amber-500/40'
-                  : 'bg-[#EF4444]/15 text-red-700 dark:text-[#EF4444] border-red-600/40 dark:border-[#EF4444]/40'
+                  ? 'badge-medium'
+                  : 'badge-hard'
               }`}
             >
               {question.difficulty === 'Easy' ? '🟢' : question.difficulty === 'Medium' ? '🟡' : '🔴'}{' '}
@@ -277,7 +277,7 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
               <div className="grid grid-cols-2 gap-2 font-mono text-[11px] bg-card p-2.5 rounded-lg">
                 <div>Throughput: <strong className="text-accent">{mbPerSec.toFixed(1)} MB/s</strong></div>
                 <div>Daily Volume: <strong className="text-accent">{tbPerDay.toFixed(2)} TB/d</strong></div>
-                <div>Annual Scale: <strong className="text-[#10B981]">{pbPerYear.toFixed(2)} PB/yr</strong></div>
+                <div>Annual Scale: <strong className="text-success">{pbPerYear.toFixed(2)} PB/yr</strong></div>
                 <div>Est GCP Cost: <strong className="text-amber-500">${(estMonthlyStorageUsd + estMonthlyStreamingUsd).toLocaleString()}/mo</strong></div>
               </div>
             </div>
@@ -364,7 +364,7 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
                   onChangeEdges([]);
                   setReviewResult(null);
                 }}
-                className="btn-tactile px-2.5 py-1.5 rounded-lg border border-[#EF4444]/40 text-[#EF4444] text-xs font-semibold hover:bg-[#EF4444]/10 flex items-center gap-1"
+                className="btn-tactile px-2.5 py-1.5 rounded-lg border border-danger/40 text-danger text-xs font-semibold hover:bg-danger/10 flex items-center gap-1"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 Clear
@@ -573,7 +573,7 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
         {(reviewResult || reviewError) && (
           <div className="border-t border-subtle p-4 max-h-[240px] overflow-y-auto text-xs space-y-2.5">
             {reviewError && (
-              <div className="animate-shake p-3 rounded-lg bg-[#EF4444]/15 text-[#EF4444] flex items-center justify-between gap-2">
+              <div className="animate-shake p-3 rounded-lg badge-hard flex items-center justify-between gap-2">
                 <span>❌ {reviewError}</span>
                 <button
                   type="button"
@@ -597,7 +597,7 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
                 <p className="text-primary/85">{reviewResult.scaleAnalysis}</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <div className="font-semibold text-[#10B981] mb-1">Strengths</div>
+                    <div className="font-semibold text-success mb-1">Strengths</div>
                     <ul className="space-y-1 text-primary/85">
                       {reviewResult.strengths?.map((s, i) => (
                         <li key={i}>• {s}</li>
@@ -605,7 +605,7 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
                     </ul>
                   </div>
                   <div>
-                    <div className="font-semibold text-[#EF4444] mb-1">Gaps &amp; Risks</div>
+                    <div className="font-semibold text-danger mb-1">Gaps &amp; Risks</div>
                     <ul className="space-y-1 text-primary/85">
                       {reviewResult.gaps?.map((g, i) => (
                         <li key={i}>• {g}</li>

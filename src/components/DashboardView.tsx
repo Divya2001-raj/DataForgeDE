@@ -436,8 +436,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {/* 1. Top Status Pill Row */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 dark:bg-[#163020] text-emerald-700 dark:text-[#4ADE80] border border-emerald-600/25 dark:border-[#4ADE80]/20">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 dark:bg-[#4ADE80]" />
+              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold badge-easy">
+                <span className="w-1.5 h-1.5 rounded-full bg-success" />
                 Sprint progress
               </span>
 
@@ -478,9 +478,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <button
               type="button"
               onClick={() => onLaunchMock(nextLiveMockNumber)}
-              className="btn-tactile inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 dark:bg-[#163020] text-emerald-700 dark:text-[#4ADE80] border border-emerald-600/25 dark:border-[#4ADE80]/20 hover:border-emerald-500/60"
+              className="btn-tactile inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold badge-easy hover:brightness-95"
             >
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 dark:bg-[#4ADE80] animate-pulse" />
+              <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
               {sprintRemainingCount > 0
                 ? `Mock #${String(nextLiveMockNumber).padStart(2, '0')} is live`
                 : 'All 50 Mocks mastered'}
@@ -609,7 +609,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="rounded-xl border border-subtle bg-card p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:border-accent/60 transition-colors">
             <div className="space-y-1.5 min-w-0">
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="px-2.5 py-0.5 rounded-full font-mono font-bold bg-emerald-500/15 text-emerald-700 dark:text-[#10B981] border border-emerald-600/30">
+                <span className="px-2.5 py-0.5 rounded-full font-mono font-bold badge-easy">
                   🗺️ Google Cloud DE Quest
                 </span>
                 <span className="font-mono font-semibold text-accent tabular-nums">
@@ -636,7 +636,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     className="w-8 h-2 rounded-full bg-subtle overflow-hidden"
                   >
                     <div
-                      className="h-full bg-[#10B981] transition-all duration-300"
+                      className="h-full bg-success transition-all duration-300"
                       style={{ width: `${qp.pct}%` }}
                     />
                   </div>
@@ -757,8 +757,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
 
         {pulseError && (
-          <div className="rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/10 px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2 text-red-700 dark:text-[#EF4444] min-w-0">
+          <div className="rounded-lg border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2.5">
+            <div className="flex items-center gap-2 text-danger min-w-0">
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>{pulseError}</span>
             </div>
@@ -808,12 +808,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
 
           <div className="rounded-lg border border-subtle bg-canvas p-4 space-y-1.5">
-            <div className="font-bold text-amber-500">🔥 Production War Story: {pulse.warStoryTitle}</div>
+            <div className="font-bold text-warning">🔥 Production War Story: {pulse.warStoryTitle}</div>
             <p className="text-primary/90 leading-relaxed">{pulse.warStoryFact}</p>
           </div>
 
           <div className="rounded-lg border border-subtle bg-canvas p-4 space-y-1.5">
-            <div className="font-bold text-[#10B981]">🧩 Topic of the Day: {pulse.topicName}</div>
+            <div className="font-bold text-success">🧩 Topic of the Day: {pulse.topicName}</div>
             <ul className="space-y-1 text-primary/90 leading-relaxed">
               <li><strong>What:</strong> {pulse.topicBullets.what}</li>
               <li><strong>Why:</strong> {pulse.topicBullets.why}</li>
@@ -828,7 +828,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {[
           {
             label: 'Total Questions Solved',
-            icon: <CheckCircle2 className="w-4 h-4 text-[#10B981]" />,
+            icon: <CheckCircle2 className="w-4 h-4 text-success" />,
             value: solvedCount,
             suffix: `/ ${totalQuestions.toLocaleString()}`,
             rightBadge: `${solvedPct}%`,
@@ -851,22 +851,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           },
           {
             label: 'First-Try Pass & Accuracy',
-            icon: <TrendingUp className="w-4 h-4 text-[#10B981]" />,
+            icon: <TrendingUp className="w-4 h-4 text-success" />,
             value: `${firstTryTotal > 0 ? firstTryPct : accuracyPct}%`,
             suffix: '',
             rightBadge: `Acc ${accuracyPct}%`,
             ringPct: firstTryTotal > 0 ? firstTryPct : accuracyPct,
-            ringColor: '#10B981',
+            ringColor: 'var(--status-success)',
             footer: `${firstTryPassCount}/${firstTryTotal} first-try · ${progress.passedSubmissions}/${progress.totalSubmissions} runs`,
           },
           {
             label: 'Study Consistency & Streak',
-            icon: <Flame className="w-4 h-4 text-amber-500 animate-flame-glow" />,
+            icon: <Flame className="w-4 h-4 text-warning animate-flame-glow" />,
             value: `🔥 ${progress.streakDays}`,
             suffix: progress.streakDays === 1 ? 'Day' : 'Days',
             rightBadge: `Best ${progress.longestStreakDays || progress.streakDays}d`,
             ringPct: Math.min(100, Math.round((todayCount / dailyTarget) * 100)),
-            ringColor: '#F59E0B',
+            ringColor: 'var(--status-warn)',
             footer: `Today: ${todayCount}/${dailyTarget} target · ${progress.savedNotes.length} notes saved`,
           },
         ].map((kpi, idx) => (
@@ -907,7 +907,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         <div className="rounded-xl border border-subtle bg-card p-5 space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              <Flag className="w-4 h-4 text-[#EF4444] shrink-0" />
+              <Flag className="w-4 h-4 text-danger shrink-0" />
               <div className="min-w-0">
                 <h2 className="text-sm font-bold text-primary truncate">
                   🚩 Top 5 Blind Spots to Watch
@@ -921,7 +921,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <button
                 type="button"
                 onClick={onClearBlindSpots}
-                className="text-[11px] font-semibold text-muted hover:text-[#EF4444] transition-colors shrink-0"
+                className="text-[11px] font-semibold text-muted hover:text-danger transition-colors shrink-0"
               >
                 Reset
               </button>
@@ -930,7 +930,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
           {topBlindSpots.length === 0 ? (
             <div className="rounded-lg border border-dashed border-subtle bg-canvas/60 py-5 px-4 text-center text-xs text-muted">
-              No recurring blind spots logged yet. Any failed edge-case test or <span className="text-amber-600 dark:text-amber-400 font-semibold">Lean Hire / No Hire</span> mock note will automatically populate your pre-interview watchlist here.
+              No recurring blind spots logged yet. Any failed edge-case test or <span className="text-warning font-semibold">Lean Hire / No Hire</span> mock note will automatically populate your pre-interview watchlist here.
             </div>
           ) : (
             <div className="space-y-2">
@@ -953,7 +953,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     )}
                   </div>
                   <div className="flex items-center gap-2 shrink-0">
-                    <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#EF4444]/15 text-red-700 dark:text-[#EF4444] border border-red-600/30 dark:border-[#EF4444]/35 tabular-nums">
+                    <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold badge-hard tabular-nums">
                       {spot.count}×
                     </span>
                     <button
@@ -1101,21 +1101,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       }
                       className={`text-left rounded-lg border px-3 py-2 transition-colors flex items-start gap-2.5 text-xs ${
                         checked
-                          ? 'bg-[#10B981]/10 border-emerald-600/40 dark:border-[#10B981]/40'
+                          ? 'badge-easy'
                           : 'bg-canvas border-subtle hover:border-accent/50'
                       }`}
                     >
                       <span
                         className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
                           checked
-                            ? 'bg-[#10B981] border-[#10B981] text-[#09090B]'
+                            ? 'bg-success border-success text-white'
                             : 'border-subtle bg-card text-muted'
                         }`}
                       >
                         {checked ? <Check className="w-3 h-3" /> : <span className="text-[10px] font-mono">{idx + 1}</span>}
                       </span>
                       <div className="min-w-0">
-                        <div className={`font-semibold truncate ${checked ? 'text-emerald-700 dark:text-[#10B981]' : 'text-primary'}`}>
+                        <div className={`font-semibold truncate ${checked ? 'text-success' : 'text-primary'}`}>
                           {step.label}
                         </div>
                         <div className="text-[10px] text-muted truncate">{step.hint}</div>
@@ -1156,7 +1156,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               >
                 <div>
                   <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-mono font-bold text-amber-500">
+                    <span className="font-mono font-bold text-warning">
                       Interval: {item.intervalDays}d · Due {item.nextReviewDate}
                     </span>
                     <span className="text-muted capitalize">{item.itemType}</span>
@@ -1185,7 +1185,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="space-y-3.5">
             {diffStats.map((d) => {
               const barColor =
-                d.diff === 'Easy' ? 'bg-[#10B981]' : d.diff === 'Medium' ? 'bg-amber-500' : 'bg-[#EF4444]';
+                d.diff === 'Easy' ? 'bg-success' : d.diff === 'Medium' ? 'bg-warning' : 'bg-danger';
               const emoji = d.diff === 'Easy' ? '🟢' : d.diff === 'Medium' ? '🟡' : '🔴';
               return (
                 <div key={d.diff} className="space-y-1.5">
@@ -1315,7 +1315,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </div>
                 <div className="mt-2.5 h-1.5 w-full rounded-full bg-subtle/70 overflow-hidden">
                   <div
-                    className="h-full bg-accent group-hover:bg-[#10B981] transition-all duration-300"
+                    className="h-full bg-accent group-hover:bg-success transition-all duration-300"
                     style={{ width: `${pct}%` }}
                   />
                 </div>
@@ -1375,10 +1375,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       <span
                         className={`font-semibold ${
                           m.verdict === 'Strong Hire' || m.verdict === 'Hire'
-                            ? 'text-[#10B981]'
+                            ? 'text-success'
                             : m.verdict === 'Lean Hire'
-                            ? 'text-amber-500'
-                            : 'text-[#EF4444]'
+                            ? 'text-warning'
+                            : 'text-danger'
                         }`}
                       >
                         {m.verdict}

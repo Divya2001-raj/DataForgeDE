@@ -177,7 +177,7 @@ export const QuestRoadmapView: React.FC<QuestRoadmapViewProps> = ({
   return (
     <div className="space-y-6">
       {/* 1. Hero Banner (Top Center) */}
-      <section className="relative overflow-hidden rounded-[24px] border border-zinc-800/90 bg-[#0E1015] text-zinc-50 px-6 py-8 sm:px-10 sm:py-11 shadow-xl">
+      <section className="relative overflow-hidden rounded-[24px] border border-subtle bg-secondary text-primary px-6 py-8 sm:px-10 sm:py-11 shadow-soft">
         {/* Subtle Ambient Glow */}
         <div
           aria-hidden="true"
@@ -185,27 +185,28 @@ export const QuestRoadmapView: React.FC<QuestRoadmapViewProps> = ({
           style={{ background: 'var(--accent-primary)' }}
         />
 
-        {/* Subtle Dark Mountain-Peak Silhouette Backdrop */}
+        {/* Subtle Mountain-Peak Silhouette Backdrop */}
         <svg
           aria-hidden="true"
           viewBox="0 0 1200 320"
           preserveAspectRatio="none"
-          className="pointer-events-none absolute inset-x-0 bottom-0 w-full h-44 sm:h-56 text-zinc-800/75"
+          className="pointer-events-none absolute inset-x-0 bottom-0 w-full h-44 sm:h-56 text-subtle"
           fill="none"
         >
           <path
             d="M0 320 L0 250 L135 165 L245 225 L385 110 L510 205 L600 68 L705 198 L835 120 L970 215 L1085 148 L1200 235 L1200 320 Z"
             fill="currentColor"
-            opacity="0.48"
+            opacity="0.32"
           />
           <path
             d="M110 320 L270 190 L410 265 L600 96 L760 235 L920 160 L1100 320 Z"
-            fill="#151922"
-            opacity="0.72"
+            fill="var(--bg-card)"
+            opacity="0.65"
           />
           <path
             d="M385 110 L510 205 L600 68 L705 198 L835 120"
-            stroke="rgba(255,255,255,0.09)"
+            stroke="var(--accent-primary)"
+            strokeOpacity="0.28"
             strokeWidth="2"
             strokeLinejoin="round"
           />
@@ -215,7 +216,8 @@ export const QuestRoadmapView: React.FC<QuestRoadmapViewProps> = ({
             y1="68"
             x2="600"
             y2="20"
-            stroke="rgba(16,185,129,0.55)"
+            stroke="var(--accent-primary)"
+            strokeOpacity="0.7"
             strokeWidth="2"
             strokeLinecap="round"
           />
@@ -223,20 +225,20 @@ export const QuestRoadmapView: React.FC<QuestRoadmapViewProps> = ({
 
         <div className="relative z-10 max-w-3xl mx-auto text-center flex flex-col items-center space-y-4">
           {/* Glowing Peak-Flag Badge (</>) */}
-          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/15 shadow-[0_0_24px_rgba(16,185,129,0.35)]">
-            <span className="font-mono text-xs font-extrabold text-emerald-300 tracking-tight">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-accent/40 bg-card/90 shadow-xs">
+            <span className="font-mono text-xs font-extrabold text-accent tracking-tight">
               &lt;/&gt;
             </span>
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-200">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-primary">
               Bengaluru Consulting · 7 Quests · {TOTAL_QUEST_LEVELS} Levels
             </span>
           </div>
 
           <div className="space-y-2">
-            <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-white">
+            <h1 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight text-primary">
               Google Cloud DE Quest
             </h1>
-            <p className="text-xs sm:text-sm text-zinc-300 max-w-2xl mx-auto leading-relaxed">
+            <p className="text-xs sm:text-sm text-muted max-w-2xl mx-auto leading-relaxed">
               Interdependent mastery path for Google Cloud Consulting &amp; Overhead Imagery Data Engineering
             </p>
           </div>
@@ -244,28 +246,28 @@ export const QuestRoadmapView: React.FC<QuestRoadmapViewProps> = ({
           {/* Live Synced Mastery Bar + Quick Resume */}
           <div className="w-full max-w-xl pt-2 space-y-2.5">
             <div className="flex flex-wrap items-center justify-center gap-3 text-xs tabular-nums">
-              <span className="px-3 py-1 rounded-full bg-white/5 border border-white/10 text-zinc-200 font-semibold">
-                <span className="text-emerald-400 font-bold">{totalCompletedLevels}</span> / {TOTAL_QUEST_LEVELS} Levels Mastered
+              <span className="px-3 py-1 rounded-full bg-card border border-subtle text-primary font-semibold">
+                <span className="text-accent font-bold">{totalCompletedLevels}</span> / {TOTAL_QUEST_LEVELS} Levels Mastered
               </span>
-              <span className="px-3 py-1 rounded-full bg-white/5 border border-white/10 text-zinc-200 font-semibold">
-                <span className="text-emerald-400 font-bold">{completedQuestsCount}</span> / {GOOGLE_CLOUD_DE_QUESTS.length} Quests Complete
+              <span className="px-3 py-1 rounded-full bg-card border border-subtle text-primary font-semibold">
+                <span className="text-accent font-bold">{completedQuestsCount}</span> / {GOOGLE_CLOUD_DE_QUESTS.length} Quests Complete
               </span>
               <button
                 type="button"
                 onClick={() => setSelectedQuestId(nextActionable.quest.id)}
-                className="btn-tactile px-3.5 py-1 rounded-full bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                className="btn-tactile px-3.5 py-1 rounded-full bg-accent hover:bg-accent-hover text-accent-contrast font-bold text-xs flex items-center gap-1.5 whitespace-nowrap shrink-0"
               >
                 <span>Resume Quest {nextActionable.quest.number} · L{nextActionable.level.levelNumber}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>
 
-            <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+            <div className="h-1.5 w-full rounded-full bg-card border border-subtle/60 overflow-hidden">
               <motion.div
                 initial={{ width: 0 }}
                 animate={{ width: `${overallPct}%` }}
                 transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
-                className="h-full rounded-full bg-gradient-to-r from-emerald-400 to-teal-300"
+                className="h-full rounded-full bg-accent"
               />
             </div>
           </div>
@@ -372,7 +374,7 @@ export const QuestRoadmapView: React.FC<QuestRoadmapViewProps> = ({
                                 <div
                                   className={`h-[2px] flex-1 transition-colors ${
                                     st.completed || prevCompleted
-                                      ? 'bg-[#10B981]'
+                                      ? 'bg-success'
                                       : 'bg-subtle'
                                   }`}
                                 />
@@ -381,7 +383,7 @@ export const QuestRoadmapView: React.FC<QuestRoadmapViewProps> = ({
                                 title={`L${st.level.levelNumber}: ${st.level.title}`}
                                 className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 border text-[10px] font-bold transition-all ${
                                   st.completed
-                                    ? 'bg-[#10B981] border-[#10B981] text-white shadow-[0_0_10px_rgba(16,185,129,0.45)]'
+                                    ? 'bg-success border-success text-white shadow-xs'
                                     : isNextActive
                                     ? 'bg-accent/20 border-accent text-accent ring-2 ring-accent/25'
                                     : 'bg-canvas border-subtle text-muted'
@@ -400,7 +402,7 @@ export const QuestRoadmapView: React.FC<QuestRoadmapViewProps> = ({
                         })}
                       </div>
 
-                      <span className="text-xs font-mono font-bold text-[#10B981] tabular-nums whitespace-nowrap shrink-0">
+                      <span className="text-xs font-mono font-bold text-success tabular-nums whitespace-nowrap shrink-0">
                         {summary.completedCount}/{summary.totalCount} Levels
                       </span>
                     </div>
@@ -446,7 +448,7 @@ export const QuestRoadmapView: React.FC<QuestRoadmapViewProps> = ({
                         Quest 0{activeQuestBundle.quest.number}
                       </span>
                       <span className="text-muted">·</span>
-                      <span className="font-mono font-semibold text-[#10B981] tabular-nums">
+                      <span className="font-mono font-semibold text-success tabular-nums">
                         {activeQuestBundle.summary.completedCount}/
                         {activeQuestBundle.summary.totalCount} Mastered
                       </span>
@@ -509,7 +511,7 @@ export const QuestRoadmapView: React.FC<QuestRoadmapViewProps> = ({
                       <div
                         className={`rounded-2xl border p-4 transition-all ${
                           completed
-                            ? 'bg-emerald-500/8 border-[#10B981]/50'
+                            ? 'bg-success/10 border-success/45'
                             : unlocked
                             ? 'bg-card border-accent/45 shadow-sm'
                             : 'bg-card/55 border-subtle opacity-80'
@@ -520,7 +522,7 @@ export const QuestRoadmapView: React.FC<QuestRoadmapViewProps> = ({
                             <span
                               className={`mt-0.5 w-7 h-7 rounded-full flex items-center justify-center shrink-0 border text-xs font-bold font-mono tabular-nums ${
                                 completed
-                                  ? 'bg-[#10B981] border-[#10B981] text-white'
+                                  ? 'bg-success border-success text-white'
                                   : unlocked
                                   ? 'bg-accent text-accent-contrast border-accent'
                                   : 'bg-canvas border-subtle text-muted'
@@ -564,7 +566,7 @@ export const QuestRoadmapView: React.FC<QuestRoadmapViewProps> = ({
 
                           <div className="flex flex-col items-end gap-1 shrink-0">
                             {completed ? (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold bg-[#10B981]/15 text-emerald-700 dark:text-[#10B981] border border-emerald-600/35">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold badge-easy">
                                 <Check className="w-3 h-3" /> Mastered
                               </span>
                             ) : unlocked ? (
@@ -577,7 +579,7 @@ export const QuestRoadmapView: React.FC<QuestRoadmapViewProps> = ({
                               </span>
                             )}
                             {isBriefingRead && (
-                              <span className="text-[10px] font-semibold text-emerald-600 dark:text-[#10B981] flex items-center gap-1">
+                              <span className="text-[10px] font-semibold text-success flex items-center gap-1">
                                 <BookOpen className="w-3 h-3" /> Briefing Read ✓
                               </span>
                             )}
@@ -592,7 +594,7 @@ export const QuestRoadmapView: React.FC<QuestRoadmapViewProps> = ({
                               onClick={() => toggleLevelDocMode(level.id)}
                               className={`btn-tactile px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 transition-colors ${
                                 docModeOn
-                                  ? 'bg-amber-500/15 border-amber-500/50 text-amber-700 dark:text-amber-300'
+                                  ? 'badge-medium'
                                   : 'bg-canvas border-subtle text-muted hover:text-primary hover:border-accent'
                               }`}
                             >
@@ -601,7 +603,7 @@ export const QuestRoadmapView: React.FC<QuestRoadmapViewProps> = ({
                               <span
                                 className={`ml-1 px-1.5 py-0.5 rounded text-[9px] font-mono font-bold ${
                                   docModeOn
-                                    ? 'bg-amber-500 text-zinc-950'
+                                    ? 'bg-warning text-white'
                                     : 'bg-card border border-subtle text-muted'
                                 }`}
                               >
@@ -646,14 +648,14 @@ export const QuestRoadmapView: React.FC<QuestRoadmapViewProps> = ({
                         <div className="flex flex-col items-center py-2 space-y-1">
                           <ArrowDown
                             className={`w-4 h-4 ${
-                              completed ? 'text-[#10B981]' : 'text-muted/60'
+                              completed ? 'text-success' : 'text-muted/60'
                             }`}
                           />
                           {level.dependencyBridge && (
                             <div
                               className={`px-3 py-1 rounded-full border text-[11px] font-medium flex items-center gap-1.5 text-center max-w-lg ${
                                 completed
-                                  ? 'bg-emerald-500/10 border-[#10B981]/35 text-emerald-700 dark:text-emerald-300'
+                                  ? 'badge-easy'
                                   : 'bg-card border-subtle text-muted'
                               }`}
                             >
@@ -663,7 +665,7 @@ export const QuestRoadmapView: React.FC<QuestRoadmapViewProps> = ({
                           )}
                           <ArrowDown
                             className={`w-4 h-4 ${
-                              completed ? 'text-[#10B981]' : 'text-muted/60'
+                              completed ? 'text-success' : 'text-muted/60'
                             }`}
                           />
                         </div>

@@ -487,7 +487,7 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
                       setConfirmResetSetId(null);
                       setActiveQuestionIndex(0);
                     }}
-                    className="btn-tactile px-2.5 py-1 rounded-lg bg-[#EF4444] text-white font-semibold whitespace-nowrap shrink-0"
+                    className="btn-tactile px-2.5 py-1 rounded-lg bg-danger text-white font-semibold whitespace-nowrap shrink-0"
                   >
                     Confirm Reset Set
                   </button>
@@ -1103,11 +1103,9 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
                 let colorCls =
                   'bg-canvas border-subtle text-muted hover:border-accent hover:text-primary';
                 if (rec?.correct) {
-                  colorCls =
-                    'bg-[#10B981]/15 border-emerald-600/40 dark:border-[#10B981]/40 text-emerald-700 dark:text-[#10B981]';
+                  colorCls = 'badge-easy';
                 } else if (rec && !rec.correct) {
-                  colorCls =
-                    'bg-[#EF4444]/15 border-red-600/40 dark:border-[#EF4444]/40 text-red-700 dark:text-[#EF4444]';
+                  colorCls = 'badge-hard';
                 }
 
                 return (
@@ -1171,10 +1169,10 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
                   <span
                     className={`font-semibold ${
                       activeQuestion.difficulty === 'Easy'
-                        ? 'text-emerald-700 dark:text-[#10B981]'
+                        ? 'text-success'
                         : activeQuestion.difficulty === 'Medium'
-                        ? 'text-amber-700 dark:text-amber-400'
-                        : 'text-red-700 dark:text-[#EF4444]'
+                        ? 'text-warning'
+                        : 'text-danger'
                     }`}
                   >
                     {activeQuestion.difficulty}
@@ -1249,14 +1247,14 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
                   if (isAnswered) {
                     if (isCorrectOpt) {
                       containerCls =
-                        'border-emerald-600/60 dark:border-[#10B981]/60 bg-[#10B981]/12 text-primary cursor-default';
+                        'border-success/60 bg-success/10 text-primary cursor-default';
                       letterBadgeCls =
-                        'bg-[#10B981] border-[#10B981] text-[#09090B]';
+                        'bg-success border-success text-white';
                     } else if (isChosen && !activeAnswer?.correct) {
                       containerCls =
-                        'border-red-600/60 dark:border-[#EF4444]/60 bg-[#EF4444]/12 text-primary cursor-default';
+                        'border-danger/60 bg-danger/10 text-primary cursor-default';
                       letterBadgeCls =
-                        'bg-[#EF4444] border-[#EF4444] text-white';
+                        'bg-danger border-danger text-white';
                     } else {
                       containerCls =
                         'border-subtle/70 bg-canvas/50 text-muted cursor-default opacity-80';
@@ -1288,13 +1286,13 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
                         {renderFormattedText(optText)}
                       </span>
                       {isAnswered && isCorrectOpt && (
-                        <span className="text-[11px] font-semibold text-emerald-700 dark:text-[#10B981] flex items-center gap-1 shrink-0 mt-0.5">
+                        <span className="text-[11px] font-semibold text-success flex items-center gap-1 shrink-0 mt-0.5">
                           <Check className="w-3.5 h-3.5" />
                           <span>Correct</span>
                         </span>
                       )}
                       {isAnswered && isChosen && !isCorrectOpt && (
-                        <span className="text-[11px] font-semibold text-red-700 dark:text-[#EF4444] flex items-center gap-1 shrink-0 mt-0.5">
+                        <span className="text-[11px] font-semibold text-danger flex items-center gap-1 shrink-0 mt-0.5">
                           <XCircle className="w-3.5 h-3.5" />
                           <span>Your Choice</span>
                         </span>
@@ -1311,15 +1309,15 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-subtle">
                     <div className="flex items-center gap-2">
                       {activeAnswer.correct ? (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-700 dark:text-[#10B981] shrink-0" />
+                        <CheckCircle2 className="w-4 h-4 text-success shrink-0" />
                       ) : (
-                        <AlertTriangle className="w-4 h-4 text-red-700 dark:text-[#EF4444] shrink-0" />
+                        <AlertTriangle className="w-4 h-4 text-danger shrink-0" />
                       )}
                       <span
                         className={`text-xs sm:text-sm font-bold ${
                           activeAnswer.correct
-                            ? 'text-emerald-700 dark:text-[#10B981]'
-                            : 'text-red-700 dark:text-[#EF4444]'
+                            ? 'text-success'
+                            : 'text-danger'
                         }`}
                       >
                         {activeAnswer.correct
@@ -1363,18 +1361,18 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
                               key={letter}
                               className={`rounded-lg border px-3 py-2.5 text-xs flex items-start gap-2.5 ${
                                 isCorrect
-                                  ? 'bg-[#10B981]/10 border-emerald-600/35 dark:border-[#10B981]/35'
+                                  ? 'badge-easy'
                                   : wasChosen
-                                  ? 'bg-[#EF4444]/10 border-red-600/35 dark:border-[#EF4444]/35'
+                                  ? 'badge-hard'
                                   : 'bg-card border-subtle'
                               }`}
                             >
                               <span
                                 className={`font-mono font-bold shrink-0 ${
                                   isCorrect
-                                    ? 'text-emerald-700 dark:text-[#10B981]'
+                                    ? 'text-success'
                                     : wasChosen
-                                    ? 'text-red-700 dark:text-[#EF4444]'
+                                    ? 'text-danger'
                                     : 'text-muted'
                                 }`}
                               >

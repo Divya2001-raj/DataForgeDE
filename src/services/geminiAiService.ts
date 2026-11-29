@@ -3,7 +3,11 @@ import {
   Question,
 } from '../types/platform';
 import { blobToBase64 } from '../utils/liveAudio';
-import { isValidOpenAiKey, loadOpenAiApiKey } from '../utils/storage';
+import {
+  isValidOpenAiKey,
+  loadOpenAiApiKey,
+  loadProviderSettings,
+} from '../utils/storage';
 
 export interface ClientProviderConfig {
   provider: 'gemini' | 'openai' | 'anthropic' | 'openrouter';
@@ -41,6 +45,78 @@ export interface MockScorecardPayload {
   };
 }
 
+export interface MockInterviewTurnParams {
+  mockTitle: string;
+  roundType: string;
+  roundNumber?: number;
+  interviewerName?: string;
+  interviewerRole?: string;
+  questionPrompt: string;
+  expectedSignals: string[];
+  followUps?: string[];
+  clarifyingNotes?: string;
+  targetLevel?: 'L3/L4' | 'L5';
+  sev1Incident?: string;
+  transcript: Array<{ speaker: 'interviewer' | 'candidate'; text: string }>;
+  candidateCodeOrNotes?: string;
+  finishInterview?: boolean;
+  providerConfig?: ClientProviderConfig;
+}
+
+function loadSavedGeminiKey(): string | undefined {
+  try {
+    const savedSettings = loadProviderSettings();
+    if (savedSettings.provider === 'gemini' && savedSettings.customApiKey.trim().length >= 12) {
+      return savedSettings.customApiKey.trim();
+    }
+    const rawKey = (localStorage.getItem('gemini_api_key') || '').trim();
+    return rawKey.length >= 12 ? rawKey : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function resolveEffectiveProviderConfig(override?: ClientProviderConfig): ClientProviderConfig {
+  if (override) {
+    if (override.provider === 'gemini' && !override.apiKey) {
+      return {
+        provider: 'gemini',
+        model: override.model || 'gemini-2.5-flash',
+        apiKey: loadSavedGeminiKey(),
+      };
+    }
+    return override;
+  }
+
+  const stored = loadProviderSettings();
+  if (stored.provider === 'openai') {
+    const openAiKey = (stored.customApiKey || loadOpenAiApiKey()).trim();
+    if (isValidOpenAiKey(openAiKey)) {
+      return {
+        provider: 'openai',
+        apiKey: openAiKey,
+        model: stored.customModel || 'gpt-4o',
+      };
+    }
+  }
+
+  if (stored.provider === 'anthropic' || stored.provider === 'openrouter') {
+    if (stored.customApiKey.trim().length >= 8) {
+      return {
+        provider: stored.provider,
+        apiKey: stored.customApiKey.trim(),
+        model: stored.customModel,
+      };
+    }
+  }
+
+  return {
+    provider: 'gemini',
+    model: 'gemini-2.5-flash',
+    apiKey: loadSavedGeminiKey(),
+  };
+}
+
 async function postAiJson<T>(url: string, payload?: unknown): Promise<T> {
   const res = await fetch(url, {
     method: 'POST',
@@ -54,8 +130,8 @@ async function postAiJson<T>(url: string, payload?: unknown): Promise<T> {
   if (!contentType.includes('application/json')) {
     throw new Error(
       res.ok
-        ? 'Server returned an unexpected non-JSON response. Please retry.'
-        : `AI service error (HTTP ${res.status}). Please retry.`
+        ? 'Unexpected response format from AI endpoint.'
+        : `AI endpoint returned HTTP ${res.status}.`
     );
   }
 
@@ -63,11 +139,11 @@ async function postAiJson<T>(url: string, payload?: unknown): Promise<T> {
   try {
     data = JSON.parse(rawText || '{}') as T & { error?: string };
   } catch {
-    throw new Error('Server returned malformed JSON. Please retry.');
+    throw new Error('Malformed JSON response from AI endpoint.');
   }
 
   if (!res.ok) {
-    throw new Error(data.error || `AI request failed (HTTP ${res.status}).`);
+    throw new Error(data.error || `AI endpoint returned HTTP ${res.status}.`);
   }
 
   return data;
@@ -99,10 +175,12 @@ export async function sendCopilotChat(params: CopilotRequestParams): Promise<{
   retried?: boolean;
   fallbackFrom?: string;
 }> {
-  if (params.providerConfig?.provider === 'openai') {
-    const apiKey = (params.providerConfig.apiKey || loadOpenAiApiKey()).trim();
+  const effectiveConfig = resolveEffectiveProviderConfig(params.providerConfig);
+
+  if (effectiveConfig.provider === 'openai') {
+    const apiKey = (effectiveConfig.apiKey || loadOpenAiApiKey()).trim();
     if (isValidOpenAiKey(apiKey)) {
-      const model = params.providerConfig.model?.trim() || 'gpt-4o';
+      const model = effectiveConfig.model?.trim() || 'gpt-4o';
       const systemInstruction = buildCopilotSystemInstruction(params.context);
       const chatMessages = params.messages.slice(-10).map((m) => ({
         role: m.role === 'assistant' ? 'assistant' : 'user',
@@ -155,7 +233,13 @@ export async function sendCopilotChat(params: CopilotRequestParams): Promise<{
     }
   }
 
-  return postAiJson('/api/ai/copilot', params);
+  return postAiJson('/api/ai/copilot', {
+    ...params,
+    providerConfig: {
+      ...effectiveConfig,
+      model: effectiveConfig.model || 'gemini-2.5-flash',
+    },
+  });
 }
 
 export async function generateDailyPulse(): Promise<
@@ -224,28 +308,324 @@ export async function reviewSchema(params: {
   return postAiJson('/api/ai/review-schema', params);
 }
 
-export async function runMockInterviewTurn(params: {
-  mockTitle: string;
-  roundType: string;
-  roundNumber?: number;
-  interviewerName?: string;
-  interviewerRole?: string;
-  questionPrompt: string;
-  expectedSignals: string[];
-  clarifyingNotes?: string;
-  targetLevel?: 'L3/L4' | 'L5';
-  sev1Incident?: string;
-  transcript: Array<{ speaker: 'interviewer' | 'candidate'; text: string }>;
-  candidateCodeOrNotes?: string;
-  finishInterview?: boolean;
-}): Promise<{
+const SIGNAL_STOP_WORDS = new Set([
+  'with',
+  'from',
+  'that',
+  'this',
+  'over',
+  'into',
+  'under',
+  'between',
+  'against',
+  'plus',
+  'clean',
+  'explicit',
+  'structured',
+  'approach',
+  'design',
+  'handling',
+  'layer',
+  'using',
+]);
+
+function extractKeywords(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9_+/\s-]/g, ' ')
+    .split(/\s+/)
+    .filter((w) => w.length >= 3 && !SIGNAL_STOP_WORDS.has(w));
+}
+
+function analyzeCandidateSignals(params: MockInterviewTurnParams) {
+  const candidateTurns = params.transcript.filter((t) => t.speaker === 'candidate');
+  const combinedCandidateText = [
+    params.clarifyingNotes || '',
+    params.candidateCodeOrNotes || '',
+    ...candidateTurns.map((t) => t.text),
+  ]
+    .join(' ')
+    .toLowerCase();
+
+  const matchedSignals: string[] = [];
+  const uncoveredSignals: string[] = [];
+
+  for (const signal of params.expectedSignals || []) {
+    const tokens = extractKeywords(signal);
+    const hits = tokens.filter((tok) => combinedCandidateText.includes(tok));
+    const threshold = tokens.length <= 2 ? 1 : Math.max(1, Math.ceil(tokens.length * 0.35));
+    if (hits.length >= threshold) {
+      matchedSignals.push(signal);
+    } else {
+      uncoveredSignals.push(signal);
+    }
+  }
+
+  return { candidateTurns, combinedCandidateText, matchedSignals, uncoveredSignals };
+}
+
+function getRoundClarifyingAnswer(roundType: string): string {
+  switch (roundType) {
+    case 'OA / GHA':
+      return 'Good clarifying instincts. Assume 2M to 10M daily events with up to 15-minute late arrivals, skewed hot keys across top merchant or city partitions, and strict deduplication keyed by event_id.';
+    case 'Phone Screen':
+      return 'Helpful constraints to pin down upfront. Target sub-5-minute freshness for operational SLAs, assume 10 TB/day peak volume with mixed flat-rate BigQuery Reservations, and prioritize zero-downtime shadow parity before cutover.';
+    case 'Python & DSA':
+      return 'Clear bounds. Assume K can scale up to 10,000 sorted GCS partition streams, timestamps may tie across partitions so break ties deterministically by partition_id, and memory must stay strictly O(K) without materializing full arrays.';
+    case 'SQL & Modeling':
+      return 'Spot-on grain check. Keep the atomic fact grain at one row per deduplicated event or tile batch, store additive numerators and denominators for ratios in Looker, and model slowly changing attributes with [effective_from, effective_to) intervals.';
+    case 'Geospatial & System Design':
+      return 'Strong capacity framing. Design for 100k to 500k peak events/sec, <5s p99 streaming freshness, S2/H3 spatial salting to avoid hotspotting, and a sub-15-minute Authorized View rollback gate.';
+    case 'GenAI & RAG':
+      return 'Right security boundary. Enforce tenant and IAM ACL pre-filtering at vector retrieval time before prompting, ground quantitative responses in LookML/BigQuery, and gate releases with automated faithfulness evals.';
+    default:
+      return 'Great stakeholder discovery questions. Balance executive latency expectations against TCO and reliability, anchor decisions in measurable SLAs, and plan a phased rollout with clear Day-2 ownership.';
+  }
+}
+
+function detectCodeArtifactNote(roundType: string, buffer: string): string | null {
+  const clean = buffer.trim();
+  const isDefaultSkeleton =
+    !clean ||
+    clean.includes('# TODO: Implement O(N)') ||
+    (clean.includes('-- Write your SQL query from scratch below') &&
+      clean.includes('LIMIT 5;') &&
+      clean.split('\n').length <= 6);
+
+  if (isDefaultSkeleton) {
+    return null;
+  }
+
+  const lower = clean.toLowerCase();
+  if (roundType === 'SQL & Modeling' || roundType === 'OA / GHA') {
+    if (lower.includes('qualify') || lower.includes('row_number')) {
+      return 'I see you are using window-based deduplication cleanly in SQL.';
+    }
+    if (lower.includes('partition') || lower.includes('cluster') || lower.includes('materialized')) {
+      return 'Good inclusion of storage layout and pruning controls in your SQL.';
+    }
+  }
+  if (roundType === 'Python & DSA') {
+    if (lower.includes('heapq') || lower.includes('heappush')) {
+      return 'Nice choice reaching for a min-heap for bounded K-way merging.';
+    }
+    if (lower.includes('yield')) {
+      return 'Using a streaming generator keeps memory bounded at O(K).';
+    }
+  }
+  if (clean.length >= 60) {
+    return 'I reviewed the notes you drafted in the shared pad.';
+  }
+  return null;
+}
+
+export function buildDeterministicMockTurnReply(params: MockInterviewTurnParams): string {
+  const { candidateTurns, uncoveredSignals, matchedSignals } = analyzeCandidateSignals(params);
+  const lastTurn = candidateTurns[candidateTurns.length - 1]?.text || '';
+  const isClarifyingGateTurn = lastTurn.startsWith('[GCA Clarifying Questions]');
+  const followUps = params.followUps || [];
+  const interviewerTurnCount = params.transcript.filter((t) => t.speaker === 'interviewer').length;
+
+  if (isClarifyingGateTurn) {
+    const clarAns = getRoundClarifyingAnswer(params.roundType);
+    const firstFocus = uncoveredSignals[0] || params.expectedSignals[0] || 'your core end-to-end design';
+    return `${clarAns} Go ahead and start sketching your approach in the shared pad, paying close attention to ${firstFocus}.`;
+  }
+
+  if (params.sev1Incident) {
+    const lowerTurn = lastTurn.toLowerCase();
+    const mentionsTriage = ['lag', 'watermark', 'slot', 'dlq', 'rollback', 'quarantine', 'blast', 'reservation', 'throttle', 'backfill'].some((k) =>
+      lowerTurn.includes(k)
+    );
+    if (!mentionsTriage) {
+      return `Before optimizing features, remember we have an active Sev-1 production alert. How would you isolate the blast radius in the first 15 minutes using telemetry, DLQ containment, or safe rollback?`;
+    }
+    return `Solid triage instinct on containing the Sev-1 impact and protecting downstream SLAs. Once stabilized, what automated guardrail or parity check would you add so this cannot silently recur?`;
+  }
+
+  const artifactNote = detectCodeArtifactNote(params.roundType, params.candidateCodeOrNotes || '');
+  const ackPrefix = artifactNote
+    ? artifactNote
+    : matchedSignals.length > 0
+    ? `Good point covering ${matchedSignals[matchedSignals.length - 1]}.`
+    : 'Thanks for talking through your reasoning clearly.';
+
+  const padMissingNotice =
+    !artifactNote && params.roundType !== 'Googleyness' && params.roundType !== 'Phone Screen' && candidateTurns.length <= 2
+      ? ' Feel free to flesh out concrete code, SQL, or architecture components in the shared pad as we go.'
+      : '';
+
+  const followUpIdx = Math.max(0, interviewerTurnCount - 2);
+  if (followUps.length > 0 && followUpIdx < followUps.length) {
+    return `${ackPrefix}${padMissingNotice} Next probe: ${followUps[followUpIdx]}`;
+  }
+
+  if (uncoveredSignals.length > 0) {
+    return `${ackPrefix}${padMissingNotice} To calibrate deeper on our rubric, how would you address ${uncoveredSignals[0]} under 10x burst traffic?`;
+  }
+
+  return `${ackPrefix} Everything in your core path looks cohesive—what is the primary failure mode, cost bottleneck, or rollback trade-off you would monitor in production?`;
+}
+
+export function buildDeterministicMockScorecard(params: MockInterviewTurnParams): MockScorecardPayload {
+  const { candidateTurns, combinedCandidateText, matchedSignals, uncoveredSignals } =
+    analyzeCandidateSignals(params);
+
+  const clarifyClean = (params.clarifyingNotes || '').trim();
+  const askedCustomClarifying =
+    clarifyClean.length > 30 &&
+    !clarifyClean.startsWith('Clarifying Qs: Checking scale SLA, out-of-order late arrival bounds');
+  const clarifyingKeywordHits = ['sla', 'scale', 'latency', 'qps', 'skew', 'grain', 'late', 'watermark', 'acl', 'budget', 'partition'].filter(
+    (k) => clarifyClean.toLowerCase().includes(k)
+  ).length;
+
+  const codeBuffer = (params.candidateCodeOrNotes || '').trim();
+  const isStarterOnly =
+    !codeBuffer ||
+    codeBuffer.includes('# TODO: Implement O(N)') ||
+    (codeBuffer.includes('-- Write your SQL query from scratch below') &&
+      codeBuffer.includes('LIMIT 5;') &&
+      codeBuffer.split('\n').length <= 6);
+  const substantiveBufferChars = isStarterOnly ? 0 : Math.min(800, codeBuffer.length);
+
+  const signalRatio =
+    params.expectedSignals.length > 0 ? matchedSignals.length / params.expectedSignals.length : 0.5;
+
+  const gca = Math.min(
+    96,
+    Math.round(58 + (askedCustomClarifying ? 14 : clarifyClean ? 8 : 0) + Math.min(12, clarifyingKeywordHits * 3) + Math.min(12, candidateTurns.length * 4))
+  );
+  const rrk = Math.min(
+    96,
+    Math.round(54 + signalRatio * 26 + (substantiveBufferChars > 0 ? Math.min(16, Math.round(substantiveBufferChars / 45)) : 0))
+  );
+  const leadership = Math.min(
+    95,
+    Math.round(
+      58 +
+        signalRatio * 18 +
+        (combinedCandidateText.includes('cost') || combinedCandidateText.includes('tco') || combinedCandidateText.includes('rollback') ? 8 : 0) +
+        (params.sev1Incident
+          ? ['lag', 'rollback', 'dlq', 'slot', 'watermark', 'blast'].some((k) => combinedCandidateText.includes(k))
+            ? 9
+            : 2
+          : 6)
+    )
+  );
+  const googleyness = Math.min(
+    96,
+    Math.round(64 + Math.min(16, candidateTurns.length * 5) + (askedCustomClarifying ? 8 : 4) + (combinedCandidateText.includes('team') || combinedCandidateText.includes('client') || combinedCandidateText.includes('sla') ? 6 : 2))
+  );
+
+  const rawOverall = Math.round(gca * 0.25 + rrk * 0.35 + leadership * 0.2 + googleyness * 0.2);
+  const score = Math.max(52, Math.min(96, rawOverall));
+
+  const verdict: MockScorecardPayload['verdict'] =
+    score >= 85 ? 'Strong Hire' : score >= 74 ? 'Hire' : score >= 62 ? 'Lean Hire' : 'No Hire';
+
+  const technicalStrengths: string[] = [];
+  if (askedCustomClarifying) {
+    technicalStrengths.push('Started with structured GCA clarifying questions on scale, SLAs, and edge constraints before implementation.');
+  }
+  for (const sig of matchedSignals.slice(0, 2)) {
+    technicalStrengths.push(`Demonstrated direct alignment with key signal: ${sig}.`);
+  }
+  if (substantiveBufferChars >= 80) {
+    technicalStrengths.push('Translated design reasoning into concrete implementation code, SQL, or structured architecture notes.');
+  }
+  if (technicalStrengths.length === 0) {
+    technicalStrengths.push('Engaged constructively with the round prompt and maintained structured communication.');
+  }
+
+  const growthAreas: string[] = [];
+  for (const sig of uncoveredSignals.slice(0, 2)) {
+    growthAreas.push(`Deepen coverage of: ${sig}.`);
+  }
+  if (isStarterOnly && params.roundType !== 'Googleyness' && params.roundType !== 'Phone Screen') {
+    growthAreas.push('Flesh out concrete SQL/Python or schema artifacts in the shared pad alongside verbal reasoning.');
+  }
+  if (params.followUps && params.followUps.length > 0 && growthAreas.length < 3) {
+    growthAreas.push(`Prepare a crisp answer for the staff follow-up: "${params.followUps[0]}"`);
+  }
+  if (growthAreas.length === 0) {
+    growthAreas.push('Quantify p99 latency, slot reservation cost, and failure rollback SLOs even more explicitly.');
+  }
+
+  const summary =
+    score >= 74
+      ? `${params.interviewerName || 'The interviewer'} observed solid ${params.roundType} fundamentals for ${params.targetLevel || 'L3/L4'}, hitting ${matchedSignals.length}/${Math.max(1, params.expectedSignals.length)} target rubric signals cleanly.`
+      : `${params.interviewerName || 'The interviewer'} noted good initial framing in ${params.roundType}, with clearer room to strengthen concrete implementation depth and address ${uncoveredSignals[0] || 'production edge cases'}.`;
+
+  return {
+    score,
+    verdict,
+    summary,
+    technicalStrengths,
+    growthAreas,
+    rubricScores: { gca, rrk, leadership, googleyness },
+  };
+}
+
+export async function runMockInterviewTurn(params: MockInterviewTurnParams): Promise<{
   reply?: string;
   scorecard?: MockScorecardPayload;
   modelUsed: string;
   retried: boolean;
   fallbackFrom?: string;
+  offlineFallback?: boolean;
 }> {
-  return postAiJson('/api/ai/mock-interview', params);
+  const effectiveConfig = resolveEffectiveProviderConfig(params.providerConfig);
+
+  try {
+    const res = await postAiJson<{
+      reply?: string;
+      scorecard?: MockScorecardPayload;
+      modelUsed: string;
+      retried: boolean;
+      fallbackFrom?: string;
+    }>('/api/ai/mock-interview', {
+      ...params,
+      providerConfig: {
+        ...effectiveConfig,
+        model: effectiveConfig.model || 'gemini-2.5-flash',
+      },
+    });
+
+    if (params.finishInterview && !res.scorecard) {
+      return {
+        scorecard: buildDeterministicMockScorecard(params),
+        modelUsed: 'local-rubric-scorer',
+        retried: false,
+        offlineFallback: true,
+      };
+    }
+
+    if (!params.finishInterview && !res.reply) {
+      return {
+        reply: buildDeterministicMockTurnReply(params),
+        modelUsed: 'local-rubric-interviewer',
+        retried: false,
+        offlineFallback: true,
+      };
+    }
+
+    return res;
+  } catch {
+    if (params.finishInterview) {
+      return {
+        scorecard: buildDeterministicMockScorecard(params),
+        modelUsed: 'local-rubric-scorer',
+        retried: false,
+        offlineFallback: true,
+      };
+    }
+    return {
+      reply: buildDeterministicMockTurnReply(params),
+      modelUsed: 'local-rubric-interviewer',
+      retried: false,
+      offlineFallback: true,
+    };
+  }
 }
 
 export async function transcribeAudioBlob(

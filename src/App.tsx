@@ -20,6 +20,7 @@ import {
   Sm2ReviewItem,
   StudyNote,
   ThemeId,
+  ThemeSchedulerConfig,
   TrackId,
   UserProgressState,
 } from './types/platform';
@@ -31,10 +32,12 @@ import {
   deleteCarlStory,
   deleteStudyNote,
   FONT_PRESETS,
+  getScheduledThemeForHour,
   loadFontPreset,
   loadProgress,
   loadProviderSettings,
   loadTheme,
+  loadThemeScheduler,
   markMcqBriefingRead,
   markQuestBriefingRead,
   recordMcqAnswer,
@@ -45,6 +48,7 @@ import {
   saveFontPreset,
   saveProviderSettings,
   saveTheme,
+  saveThemeScheduler,
   THEME_OPTIONS,
   updateTargetInterviewDate,
 } from './utils/storage';
@@ -59,19 +63,31 @@ import { PatternMasterclassDrawer } from './components/PatternMasterclassDrawer'
 import { StudyCopilotDrawer, CopilotContextSnapshot } from './components/StudyCopilotDrawer';
 import { AssessmentHubView } from './components/AssessmentHubView';
 import { ThemeSwitcherPopover } from './components/ThemeSwitcherPopover';
+import { ThemeStudioModal } from './components/ThemeStudioModal';
 import { IdeWorkspace } from './components/workspaces/IdeWorkspace';
 import { ArchitectureWorkspace } from './components/workspaces/ArchitectureWorkspace';
 import { ModelingWorkspace } from './components/workspaces/ModelingWorkspace';
 import { ConceptualWorkspace } from './components/workspaces/ConceptualWorkspace';
 import { AnimeCharacterAvatar } from './components/visuals/AnimeCharacterAvatar';
-import { ArrowLeft, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Sparkles, Type } from 'lucide-react';
+import { SatinBowSvg } from './components/visuals/SatinBowSvg';
+import { ArrowLeft, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Palette, Settings, Sparkles, Type, X } from 'lucide-react';
 
 type AppTab = 'dashboard' | 'quests' | 'bank' | 'mcq' | 'workspace' | 'assessments';
 
 export default function App() {
-  const [theme, setTheme] = useState<ThemeId>(() => loadTheme());
+  const [schedulerConfig, setSchedulerConfig] = useState<ThemeSchedulerConfig>(() =>
+    loadThemeScheduler()
+  );
+  const [theme, setTheme] = useState<ThemeId>(() => {
+    const cfg = loadThemeScheduler();
+    if (cfg.enabled) {
+      return getScheduledThemeForHour(new Date().getHours(), cfg);
+    }
+    return loadTheme();
+  });
   const [previewTheme, setPreviewTheme] = useState<ThemeId | null>(null);
   const [showThemeMenu, setShowThemeMenu] = useState(false);
+  const [showSettingsMenu, setShowSettingsMenu] = useState(false);
   const [fontPreset, setFontPreset] = useState<FontPreset>(() => loadFontPreset());
   const [showFontMenu, setShowFontMenu] = useState(false);
 
@@ -105,6 +121,10 @@ export default function App() {
   const [queuedCopilotPrompt, setQueuedCopilotPrompt] = useState<string | null>(null);
 
   const effectiveTheme = previewTheme || theme;
+  const previewThemeMeta = useMemo(
+    () => (previewTheme ? THEME_OPTIONS.find((t) => t.id === previewTheme) || null : null),
+    [previewTheme]
+  );
 
   useEffect(() => {
     const root = document.documentElement;
@@ -120,6 +140,17 @@ export default function App() {
   useEffect(() => {
     saveTheme(theme);
   }, [theme]);
+
+  useEffect(() => {
+    saveThemeScheduler(schedulerConfig);
+    if (!schedulerConfig.enabled) return;
+    const checkSchedule = () => {
+      const target = getScheduledThemeForHour(new Date().getHours(), schedulerConfig);
+      setTheme((prev) => (prev === target ? prev : target));
+    };
+    const timer = window.setInterval(checkSchedule, 60000);
+    return () => window.clearInterval(timer);
+  }, [schedulerConfig]);
 
   const activeFontMeta = useMemo(
     () => FONT_PRESETS.find((f) => f.id === fontPreset) || FONT_PRESETS[0],
@@ -324,185 +355,245 @@ export default function App() {
   const solvedSet = useMemo(() => new Set(progress.solvedQuestionIds), [progress.solvedQuestionIds]);
 
   return (
-    <div className="min-h-screen bg-canvas text-primary flex flex-col">
-      {/* Top Navigation Bar */}
-      <header className="sticky top-0 z-30 border-b border-subtle bg-canvas/95 backdrop-blur-sm">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-6">
-          <button
-            onClick={() => setActiveTab('bank')}
-            className="text-base sm:text-lg font-display font-extrabold tracking-tight text-primary whitespace-nowrap shrink-0 flex items-center gap-2"
-          >
-            <span className="text-accent">⚡</span>
-            <span>DataForge DE</span>
-          </button>
+    <div className="min-h-screen bg-frame text-primary p-2 sm:p-4 lg:p-6 transition-colors duration-300">
+      <div className="max-w-[1440px] mx-auto rounded-[28px] bg-surface border border-subtle shadow-soft overflow-x-clip flex flex-col min-h-[calc(100vh-3rem)] transition-colors duration-300">
+        {/* Top Navigation Bar */}
+        <header className="sticky top-0 z-30 border-b border-subtle bg-surface/95 backdrop-blur-md rounded-t-[28px]">
+          <div className="px-4 sm:px-6 h-14 flex items-center justify-between gap-2.5 xl:gap-4">
+            <button
+              onClick={() => setActiveTab('bank')}
+              className="text-sm lg:text-base font-display font-extrabold tracking-tight text-primary whitespace-nowrap shrink-0 flex items-center gap-1.5"
+            >
+              {effectiveTheme === 'coquette-aesthetic' ? (
+                <SatinBowSvg className="w-5 h-5 text-accent shrink-0" />
+              ) : (
+                <span className="text-accent">⚡</span>
+              )}
+              <span>DataForge DE</span>
+            </button>
 
-          <nav className="flex items-center gap-4 sm:gap-6 text-xs sm:text-sm font-medium overflow-x-auto">
-            {(
-              [
-                { id: 'dashboard', label: '📊 Dashboard' },
-                { id: 'quests', label: '🗺️ Quest Roadmap' },
-                { id: 'bank', label: '📚 Question Bank' },
-                { id: 'mcq', label: '📝 MCQ Bank' },
-                { id: 'workspace', label: '⚡ Workspace' },
-                { id: 'assessments', label: '🎯 Assessments' },
-              ] as const
-            ).map((nav) => {
-              const active = activeTab === nav.id;
-              return (
+            <nav className="flex items-center gap-2 lg:gap-3 xl:gap-4 text-xs lg:text-[13px] font-medium overflow-x-auto min-w-0">
+              {(
+                [
+                  { id: 'dashboard', label: '📊 Dashboard' },
+                  { id: 'quests', label: '🗺️ Quest Roadmap' },
+                  { id: 'bank', label: '📚 Question Bank' },
+                  { id: 'mcq', label: '📝 MCQ Bank' },
+                  { id: 'workspace', label: '⚡ Workspace' },
+                  { id: 'assessments', label: '🎯 Assessments' },
+                ] as const
+              ).map((nav) => {
+                const active = activeTab === nav.id;
+                return (
+                  <button
+                    key={nav.id}
+                    onClick={() => setActiveTab(nav.id)}
+                    className={`py-1.5 px-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
+                      active
+                        ? 'border-accent text-primary font-semibold'
+                        : 'border-transparent text-muted hover:text-primary'
+                    }`}
+                  >
+                    {nav.label}
+                  </button>
+                );
+              })}
+            </nav>
+
+            <div className="flex items-center gap-1.5 shrink-0 relative">
+              {(showFontMenu || showSettingsMenu) && (
+                <div
+                  aria-hidden="true"
+                  onClick={() => {
+                    setShowFontMenu(false);
+                    setShowSettingsMenu(false);
+                  }}
+                  className="fixed inset-0 z-40"
+                />
+              )}
+
+              {/* Aa 13-Preset Typography Switcher */}
+              <div className="relative">
                 <button
-                  key={nav.id}
-                  onClick={() => setActiveTab(nav.id)}
-                  className={`py-1.5 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
-                    active
-                      ? 'border-accent text-primary font-semibold'
-                      : 'border-transparent text-muted hover:text-primary'
-                  }`}
+                  onClick={() => {
+                    setShowSettingsMenu(false);
+                    setShowFontMenu((v) => !v);
+                  }}
+                  aria-label="Switch Typography Preset"
+                  aria-expanded={showFontMenu}
+                  title={`Typography: ${activeFontMeta.label}`}
+                  className="btn-tactile px-2 py-1.5 rounded-xl border border-subtle bg-card hover:border-accent text-xs font-bold flex items-center gap-1 text-primary whitespace-nowrap"
                 >
-                  {nav.label}
+                  <Type className="w-3.5 h-3.5 text-accent" />
+                  <span>Aa</span>
+                  <ChevronDown className="w-3 h-3 text-muted" />
                 </button>
-              );
-            })}
-          </nav>
-
-          <div className="flex items-center gap-2 shrink-0 relative">
-            {(showFontMenu || showThemeMenu) && (
-              <div
-                aria-hidden="true"
-                onClick={() => {
-                  setShowFontMenu(false);
-                  setShowThemeMenu(false);
-                  setPreviewTheme(null);
-                }}
-                className="fixed inset-0 z-40"
-              />
-            )}
-
-            {/* Aa 13-Preset Typography Switcher */}
-            <div className="relative">
-              <button
-                onClick={() => {
-                  setShowThemeMenu(false);
-                  setPreviewTheme(null);
-                  setShowFontMenu((v) => !v);
-                }}
-                aria-label="Switch Typography Preset"
-                aria-expanded={showFontMenu}
-                title={`Typography: ${activeFontMeta.label}`}
-                className="btn-tactile px-2.5 py-2 rounded-lg border border-subtle bg-card hover:border-accent text-xs font-bold flex items-center gap-1.5 text-primary whitespace-nowrap"
-              >
-                <Type className="w-3.5 h-3.5 text-accent" />
-                <span>Aa</span>
-                <ChevronDown className="w-3 h-3 text-muted" />
-              </button>
-              {showFontMenu && (
-                <div className="absolute right-0 mt-2 w-80 sm:w-96 max-h-[72vh] flex flex-col rounded-xl border border-subtle bg-canvas shadow-2xl z-50 overflow-hidden">
-                  <div className="px-3.5 py-2.5 border-b border-subtle bg-card/80 flex items-center justify-between gap-2 shrink-0">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-muted">
-                      Typography Presets ({FONT_PRESETS.length})
-                    </span>
-                    <span className="text-[11px] font-semibold text-accent truncate">
-                      {activeFontMeta.label}
-                    </span>
-                  </div>
-                  <div className="overflow-y-auto p-2 space-y-1.5">
-                    {FONT_PRESETS.map((fp) => {
-                      const selected = fontPreset === fp.id;
-                      return (
-                        <button
-                          key={fp.id}
-                          onClick={() => {
-                            setFontPreset(fp.id);
-                            setShowFontMenu(false);
-                          }}
-                          className={`w-full text-left px-3 py-2.5 rounded-lg border transition-colors ${
-                            selected
-                              ? 'bg-accent/15 border-accent/50 text-primary'
-                              : 'border-transparent hover:bg-card hover:border-subtle text-primary'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-card border border-subtle text-muted tabular-nums shrink-0">
-                                {String(fp.order).padStart(2, '0')}
-                              </span>
-                              <span
-                                className="text-sm font-bold truncate"
-                                style={{ fontFamily: fp.headingFont }}
-                              >
-                                {fp.label}
-                              </span>
-                            </div>
-                            {selected && <Check className="w-3.5 h-3.5 text-accent shrink-0" />}
-                          </div>
-                          <div
-                            className="mt-0.5 text-[10px] text-muted truncate"
-                            style={{ fontFamily: fp.bodyFont }}
+                {showFontMenu && (
+                  <div className="absolute right-0 mt-2 w-80 sm:w-96 max-h-[72vh] flex flex-col rounded-2xl border border-subtle bg-surface shadow-soft z-50 overflow-hidden">
+                    <div className="px-3.5 py-2.5 border-b border-subtle bg-secondary flex items-center justify-between gap-2 shrink-0">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-muted">
+                        Typography Presets ({FONT_PRESETS.length})
+                      </span>
+                      <span className="text-[11px] font-semibold text-accent truncate">
+                        {activeFontMeta.label}
+                      </span>
+                    </div>
+                    <div className="overflow-y-auto p-2 space-y-1.5">
+                      {FONT_PRESETS.map((fp) => {
+                        const selected = fontPreset === fp.id;
+                        return (
+                          <button
+                            key={fp.id}
+                            onClick={() => {
+                              setFontPreset(fp.id);
+                              setShowFontMenu(false);
+                            }}
+                            className={`w-full text-left px-3 py-2.5 rounded-xl border transition-colors ${
+                              selected
+                                ? 'bg-secondary border-accent text-primary'
+                                : 'border-transparent hover:bg-card hover:border-subtle text-primary'
+                            }`}
                           >
-                            {fp.desc}
-                          </div>
-                          <div className="mt-2 rounded-md border border-subtle bg-card/80 px-2.5 py-1.5 space-y-0.5">
                             <div className="flex items-center justify-between gap-2">
-                              <span
-                                className="text-[11px] font-semibold text-primary truncate"
-                                style={{ fontFamily: fp.headingFont }}
-                              >
-                                {fp.sampleHeadline}
-                              </span>
-                              <span
-                                className="text-[10px] text-muted shrink-0"
-                                style={{ fontFamily: fp.bodyFont }}
-                              >
-                                UI Prose
-                              </span>
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-card border border-subtle text-muted tabular-nums shrink-0">
+                                  {String(fp.order).padStart(2, '0')}
+                                </span>
+                                <span
+                                  className="text-sm font-bold truncate"
+                                  style={{ fontFamily: fp.headingFont }}
+                                >
+                                  {fp.label}
+                                </span>
+                              </div>
+                              {selected && <Check className="w-3.5 h-3.5 text-accent shrink-0" />}
                             </div>
                             <div
-                              className="text-[10px] text-accent truncate"
-                              style={{ fontFamily: fp.monoFont }}
+                              className="mt-0.5 text-[10px] text-muted truncate"
+                              style={{ fontFamily: fp.bodyFont }}
                             >
-                              {fp.sampleCode}
+                              {fp.desc}
                             </div>
-                          </div>
-                        </button>
-                      );
-                    })}
+                            <div className="mt-2 rounded-lg border border-subtle bg-card px-2.5 py-1.5 space-y-0.5">
+                              <div className="flex items-center justify-between gap-2">
+                                <span
+                                  className="text-[11px] font-semibold text-primary truncate"
+                                  style={{ fontFamily: fp.headingFont }}
+                                >
+                                  {fp.sampleHeadline}
+                                </span>
+                                <span
+                                  className="text-[10px] text-muted shrink-0"
+                                  style={{ fontFamily: fp.bodyFont }}
+                                >
+                                  UI Prose
+                                </span>
+                              </div>
+                              <div
+                                className="text-[10px] text-accent truncate"
+                                style={{ fontFamily: fp.monoFont }}
+                              >
+                                {fp.sampleCode}
+                              </div>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              )}
+                )}
+              </div>
+
+              {/* 🎨 Theme Pill -> Opens Theme Customisation Studio */}
+              <ThemeSwitcherPopover
+                isOpen={showThemeMenu}
+                onToggle={() => {
+                  setShowFontMenu(false);
+                  setShowSettingsMenu(false);
+                  setShowThemeMenu((v) => !v);
+                }}
+                activeTheme={theme}
+                previewTheme={previewTheme}
+              />
+
+              {/* ⚙️ Settings Menu (Settings -> Appearance / AI Provider) */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowFontMenu(false);
+                    setShowSettingsMenu((v) => !v);
+                  }}
+                  aria-label="Open Settings"
+                  aria-expanded={showSettingsMenu}
+                  title="Settings → Appearance & AI"
+                  className="btn-tactile p-1.5 rounded-xl border border-subtle bg-card hover:border-accent text-muted hover:text-primary flex items-center justify-center shrink-0"
+                >
+                  <Settings className="w-3.5 h-3.5" />
+                </button>
+                {showSettingsMenu && (
+                  <div className="absolute right-0 mt-2 w-60 rounded-2xl border border-subtle bg-surface shadow-soft z-50 overflow-hidden p-1.5 space-y-1 text-xs">
+                    <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted border-b border-subtle">
+                      Settings
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSettingsMenu(false);
+                        setShowThemeMenu(true);
+                      }}
+                      className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 font-semibold text-primary"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Palette className="w-3.5 h-3.5 text-accent" />
+                        Appearance (Theme Studio)
+                      </span>
+                      <span className="text-[10px] text-accent">12</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSettingsMenu(false);
+                        setShowFontMenu(true);
+                      }}
+                      className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 font-semibold text-primary"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Type className="w-3.5 h-3.5 text-accent" />
+                        Typography Pairing
+                      </span>
+                      <span className="text-[10px] text-muted">Aa</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSettingsMenu(false);
+                        setCopilotOpen(true);
+                      }}
+                      className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 font-semibold text-primary"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Sparkles className="w-3.5 h-3.5 text-accent" />
+                        AI Provider &amp; Copilot
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <button
+                onClick={() => setCopilotOpen(true)}
+                className="btn-tactile px-3 py-1.5 rounded-xl bg-accent text-accent-contrast text-xs font-bold hover:bg-accent-hover flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Study AI</span>
+              </button>
             </div>
-
-            {/* 🎨 34-Theme Filterable Swatch Grid Popover */}
-            <ThemeSwitcherPopover
-              isOpen={showThemeMenu}
-              onToggle={() => {
-                setShowFontMenu(false);
-                setShowThemeMenu((v) => !v);
-              }}
-              onClose={() => {
-                setShowThemeMenu(false);
-                setPreviewTheme(null);
-              }}
-              activeTheme={theme}
-              previewTheme={previewTheme}
-              onPreviewTheme={setPreviewTheme}
-              onSelectTheme={(id) => {
-                setTheme(id);
-                setPreviewTheme(null);
-              }}
-            />
-
-            <button
-              onClick={() => setCopilotOpen(true)}
-              className="btn-tactile px-3.5 py-2 rounded-lg bg-accent text-accent-contrast text-xs font-bold hover:bg-accent-hover flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">✨ Study AI</span>
-            </button>
           </div>
-        </div>
-      </header>
+        </header>
 
-      {/* Main Content Container */}
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6">
+        {/* Main Content Container */}
+        <main className="flex-1 w-full px-4 sm:px-6 py-6">
         <AnimatePresence mode="wait">
           <motion.div
             key={activeTab}
@@ -665,7 +756,7 @@ export default function App() {
                           <BookOpen className="w-3.5 h-3.5" />
                           <span>📖 Study Briefing</span>
                           {isBriefingRead && workspaceSubView !== 'briefing' && (
-                            <Check className="w-3 h-3 text-[#10B981]" />
+                            <Check className="w-3 h-3 text-success" />
                           )}
                         </button>
                       </div>
@@ -778,10 +869,11 @@ export default function App() {
             )}
           </motion.div>
         </AnimatePresence>
-      </main>
+        </main>
+      </div>
 
       {/* Persistent Bottom-Right Floating Study AI Copilot Button */}
-      {!copilotOpen && (
+      {!copilotOpen && !previewTheme && (
         <motion.button
           initial={{ scale: 0.9, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
@@ -791,12 +883,79 @@ export default function App() {
           aria-label="Open Study AI Copilot"
           className="fixed bottom-5 right-5 z-40 pl-1.5 pr-4 py-1.5 rounded-full bg-accent text-accent-contrast font-bold text-xs shadow-[0_8px_24px_var(--accent-glow)] flex items-center gap-2"
         >
-          <span className="rounded-full bg-elevated p-0.5 border border-subtle">
+          <span className="rounded-full bg-secondary p-0.5 border border-subtle">
             <AnimeCharacterAvatar variant="copilot" size="sm" />
           </span>
           <span>✨ Study AI Copilot</span>
         </motion.button>
       )}
+
+      {/* Theme Customisation Studio Modal */}
+      <ThemeStudioModal
+        isOpen={showThemeMenu}
+        onClose={() => setShowThemeMenu(false)}
+        activeTheme={theme}
+        previewTheme={previewTheme}
+        onPreviewTheme={setPreviewTheme}
+        onApplyTheme={(id) => {
+          setTheme(id);
+          setPreviewTheme(null);
+        }}
+        schedulerConfig={schedulerConfig}
+        onUpdateScheduler={setSchedulerConfig}
+      />
+
+      {/* Sleek Floating Bottom Confirmation Bar for Live Theme Preview */}
+      <AnimatePresence>
+        {previewThemeMeta && previewThemeMeta.id !== theme && (
+          <motion.div
+            initial={{ opacity: 0, y: 24, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 18, scale: 0.97 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[70] max-w-[calc(100vw-24px)] rounded-2xl border border-accent/60 bg-card text-primary shadow-soft px-4 py-2.5 flex flex-wrap items-center gap-3 text-xs"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center -space-x-1 shrink-0">
+                {previewThemeMeta.palette.slice(0, 3).map((hex, i) => (
+                  <span
+                    key={`bar-dot-${i}`}
+                    className="w-3 h-3 rounded-full border border-black/15"
+                    style={{ backgroundColor: hex }}
+                  />
+                ))}
+              </div>
+              <span className="text-muted whitespace-nowrap">Live Preview:</span>
+              <span className="font-bold text-primary truncate max-w-[180px]">
+                {previewThemeMeta.name}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setTheme(previewThemeMeta.id);
+                  setPreviewTheme(null);
+                  setShowThemeMenu(false);
+                }}
+                className="btn-tactile px-3.5 py-1.5 rounded-xl bg-accent text-accent-contrast hover:bg-accent-hover font-bold flex items-center gap-1 whitespace-nowrap"
+              >
+                <Check className="w-3.5 h-3.5" />
+                Apply Theme
+              </button>
+              <button
+                type="button"
+                onClick={() => setPreviewTheme(null)}
+                className="btn-tactile px-3 py-1.5 rounded-xl border border-subtle bg-secondary text-primary hover:border-accent font-semibold flex items-center gap-1 whitespace-nowrap"
+              >
+                <X className="w-3.5 h-3.5" />
+                Cancel
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* Concept Deep-Dive Study Drawer */}
       <ConceptDrawer
@@ -830,6 +989,7 @@ export default function App() {
           const safe = saveProviderSettings(settings);
           setProviderSettings(safe);
         }}
+        onOpenAppearanceStudio={() => setShowThemeMenu(true)}
       />
     </div>
   );

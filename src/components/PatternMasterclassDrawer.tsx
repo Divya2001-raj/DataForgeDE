@@ -176,14 +176,14 @@ export const PatternMasterclassDrawer: React.FC<PatternMasterclassDrawerProps> =
                   {guide.dataEngTieIn}
                 </p>
                 <div className="pt-2 border-t border-subtle">
-                  <div className="text-xs font-semibold text-[#EF4444] mb-1.5 flex items-center gap-1.5">
+                  <div className="text-xs font-semibold text-danger mb-1.5 flex items-center gap-1.5">
                     <AlertTriangle className="w-3.5 h-3.5" />
                     Common Interview Pitfalls
                   </div>
                   <ul className="space-y-1">
                     {guide.pitfalls.map((p, i) => (
                       <li key={i} className="text-xs text-primary/90 flex gap-2">
-                        <span className="text-[#EF4444]">•</span>
+                        <span className="text-danger">•</span>
                         <span>{p}</span>
                       </li>
                     ))}
@@ -221,7 +221,7 @@ export const PatternMasterclassDrawer: React.FC<PatternMasterclassDrawerProps> =
                             </span>
                             <span>{q.company}</span>
                             {solved && (
-                              <span className="inline-flex items-center gap-1 text-[#10B981] font-semibold">
+                              <span className="inline-flex items-center gap-1 text-success font-semibold">
                                 <CheckCircle2 className="w-3 h-3" /> Solved
                               </span>
                             )}
@@ -231,12 +231,12 @@ export const PatternMasterclassDrawer: React.FC<PatternMasterclassDrawerProps> =
                           </div>
                         </div>
                         <span
-                          className={`px-2 py-0.5 rounded-full border text-[11px] font-semibold shrink-0 ${
+                          className={`px-2 py-0.5 rounded-full text-[11px] font-semibold shrink-0 ${
                             q.difficulty === 'Easy'
-                              ? 'bg-[#10B981]/15 text-emerald-700 dark:text-[#10B981] border-emerald-600/40 dark:border-[#10B981]/40'
+                              ? 'badge-easy'
                               : q.difficulty === 'Medium'
-                              ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-600/40 dark:border-amber-500/40'
-                              : 'bg-[#EF4444]/15 text-red-700 dark:text-[#EF4444] border-red-600/40 dark:border-[#EF4444]/40'
+                              ? 'badge-medium'
+                              : 'badge-hard'
                           }`}
                         >
                           {q.difficulty === 'Easy' ? '🟢' : q.difficulty === 'Medium' ? '🟡' : '🔴'}{' '}

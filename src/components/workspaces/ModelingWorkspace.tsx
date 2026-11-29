@@ -218,12 +218,12 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
               #{String(question.number).padStart(3, '0')} · {question.company}
             </span>
             <span
-              className={`px-2 py-0.5 rounded-full border font-semibold ${
+              className={`px-2 py-0.5 rounded-full font-semibold ${
                 question.difficulty === 'Easy'
-                  ? 'bg-[#10B981]/15 text-emerald-700 dark:text-[#10B981] border-emerald-600/40 dark:border-[#10B981]/40'
+                  ? 'badge-easy'
                   : question.difficulty === 'Medium'
-                  ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border-amber-600/40 dark:border-amber-500/40'
-                  : 'bg-[#EF4444]/15 text-red-700 dark:text-[#EF4444] border-red-600/40 dark:border-[#EF4444]/40'
+                  ? 'badge-medium'
+                  : 'badge-hard'
               }`}
             >
               {question.difficulty === 'Easy' ? '🟢' : question.difficulty === 'Medium' ? '🟡' : '🔴'}{' '}

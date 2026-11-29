@@ -89,7 +89,7 @@ export const QuestStudyBriefingView: React.FC<QuestStudyBriefingViewProps> = ({
             aria-pressed={isRead}
             className={`btn-tactile px-3 py-2 rounded-lg border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
               isRead
-                ? 'bg-[#10B981]/15 border-[#10B981]/50 text-emerald-700 dark:text-[#10B981]'
+                ? 'badge-easy'
                 : 'bg-elevated border-subtle text-primary hover:border-accent'
             }`}
           >
@@ -182,7 +182,7 @@ export const QuestStudyBriefingView: React.FC<QuestStudyBriefingViewProps> = ({
             </div>
 
             <div className="rounded-xl border border-subtle bg-editor p-3.5 flex flex-col gap-2">
-              <span className="text-[11px] font-semibold text-emerald-600 dark:text-[#10B981]">
+              <span className="text-[11px] font-semibold text-success">
                 Expected Output / Pipeline Effect
               </span>
               <pre className="text-[11px] sm:text-xs font-mono text-primary whitespace-pre-wrap leading-relaxed overflow-x-auto">
@@ -282,14 +282,14 @@ export const QuestStudyBriefingView: React.FC<QuestStudyBriefingViewProps> = ({
 
             {/* Common Traps & Edge Cases */}
             <div className="lg:col-span-4 rounded-xl border border-subtle bg-card p-4 space-y-2.5">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-red-600 dark:text-[#EF4444]">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-danger">
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                 <span>Common Traps &amp; Edge Cases</span>
               </div>
               <ul className="space-y-2 text-xs text-primary/90 leading-relaxed">
                 {briefing.commonTraps.map((trap, idx) => (
                   <li key={idx} className="flex items-start gap-2">
-                    <span className="text-red-600 dark:text-[#EF4444] font-bold shrink-0">
+                    <span className="text-danger font-bold shrink-0">
                       ×
                     </span>
                     <span>{trap}</span>
@@ -309,14 +309,14 @@ export const QuestStudyBriefingView: React.FC<QuestStudyBriefingViewProps> = ({
             onClick={() => onToggleRead(!isRead)}
             className={`btn-tactile px-3 py-2 rounded-lg border text-xs font-semibold flex items-center gap-2 whitespace-nowrap shrink-0 transition-colors ${
               isRead
-                ? 'bg-[#10B981]/15 border-[#10B981]/50 text-emerald-700 dark:text-[#10B981]'
+                ? 'badge-easy'
                 : 'bg-canvas border-subtle text-muted hover:text-primary hover:border-accent'
             }`}
           >
             <span
               className={`w-4 h-4 rounded flex items-center justify-center border ${
                 isRead
-                  ? 'bg-[#10B981] border-[#10B981] text-[#04120B]'
+                  ? 'bg-success border-success text-white'
                   : 'border-subtle bg-card'
               }`}
             >

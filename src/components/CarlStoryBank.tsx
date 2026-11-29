@@ -167,7 +167,7 @@ export const CarlStoryBank: React.FC<CarlStoryBankProps> = ({
                 AI Bar-Raiser Curveball Grill: {grillingStory.title}
               </span>
             </div>
-            <button onClick={() => setGrillingStory(null)} className="text-muted hover:text-[#EF4444]">
+            <button onClick={() => setGrillingStory(null)} className="text-muted hover:text-danger">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -220,7 +220,7 @@ export const CarlStoryBank: React.FC<CarlStoryBankProps> = ({
             <span className="font-bold text-sm text-primary">
               {stories.some((s) => s.id === editingStory.id) ? 'Edit CARL Story' : 'New CARL Story'}
             </span>
-            <button type="button" onClick={() => setEditingStory(null)} className="text-muted hover:text-[#EF4444]">
+            <button type="button" onClick={() => setEditingStory(null)} className="text-muted hover:text-danger">
               <X className="w-4 h-4" />
             </button>
           </div>
@@ -279,7 +279,7 @@ export const CarlStoryBank: React.FC<CarlStoryBankProps> = ({
             </button>
             <button
               type="submit"
-              className="btn-tactile px-4 py-1.5 rounded-lg bg-[#10B981] text-[#09090B] font-bold flex items-center gap-1"
+              className="btn-tactile px-4 py-1.5 rounded-lg bg-accent text-accent-contrast font-bold flex items-center gap-1 hover:bg-accent-hover"
             >
               <Save className="w-3.5 h-3.5" />
               Save Story
@@ -314,7 +314,7 @@ export const CarlStoryBank: React.FC<CarlStoryBankProps> = ({
                 </button>
                 <button
                   onClick={() => onDeleteStory(story.id)}
-                  className="p-1.5 rounded border border-subtle text-muted hover:border-[#EF4444] hover:text-[#EF4444]"
+                  className="p-1.5 rounded border border-subtle text-muted hover:border-danger hover:text-danger"
                   title="Delete story"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -325,7 +325,7 @@ export const CarlStoryBank: React.FC<CarlStoryBankProps> = ({
             <div className="space-y-1.5 text-primary/90 leading-relaxed">
               <div><strong className="text-accent">Context:</strong> {story.context}</div>
               <div><strong className="text-accent">Action:</strong> {story.action}</div>
-              <div><strong className="text-[#10B981]">Result:</strong> {story.result}</div>
+              <div><strong className="text-success">Result:</strong> {story.result}</div>
               <div className="p-2 rounded-lg bg-canvas border border-accent/30">
                 <strong className="text-amber-500">Reflection:</strong> {story.reflection}
               </div>

@@ -8,13 +8,16 @@ import {
   QuestionSubmissionRecord,
   Sm2ReviewItem,
   StudyNote,
+  ThemeCollection,
   ThemeId,
+  ThemeSchedulerConfig,
   TrackId,
   UserProgressState,
 } from '../types/platform';
 
 const PROGRESS_KEY = 'dataforge_progress_v1';
 const THEME_KEY = 'dataforge_theme_v1';
+const THEME_SCHEDULER_KEY = 'dataforge_theme_scheduler_v1';
 const FONT_PRESET_KEY = 'dataforge_font_preset_v1';
 const PROVIDER_KEY = 'dataforge_ai_provider_v1';
 
@@ -595,436 +598,304 @@ export function markMcqBriefingRead(
 export interface ThemeOptionMeta {
   id: ThemeId;
   name: string;
+  collection: ThemeCollection;
+  collectionLabel: string;
   tag: string;
   isDark: boolean;
-  canvas: string;
+  frame: string;
+  surface: string;
   card: string;
+  secondary: string;
   border: string;
   text: string;
   accent: string;
-  secondary: string;
+  secondaryAccent: string;
+  canvas: string;
+  palette: [string, string, string, string, string];
 }
 
+export const DEFAULT_THEME_ID: ThemeId = 'coquette-aesthetic';
+
 export const THEME_OPTIONS: ThemeOptionMeta[] = [
+  // 🌸 Soft Mode
   {
-    id: 'obsidian-lavender',
-    name: 'Obsidian Lavender',
-    tag: 'Default',
-    isDark: true,
-    canvas: '#09090B',
-    card: '#121216',
-    border: '#27272A',
-    text: '#FAFAFA',
-    accent: '#9D7FEA',
-    secondary: '#F472B6',
+    id: 'coquette-aesthetic',
+    name: 'Coquette Aesthetic 🎀',
+    collection: 'soft',
+    collectionLabel: '🌸 Soft Mode',
+    tag: 'Default · Pastel Blush & Satin Rose',
+    isDark: false,
+    frame: '#F8C8DC',
+    surface: '#FFF9FB',
+    card: '#FFFFFF',
+    secondary: '#FFF0F5',
+    border: '#F2D7E3',
+    text: '#2D1822',
+    accent: '#D8799D',
+    secondaryAccent: '#F4AFC5',
+    canvas: '#FFF9FB',
+    palette: ['#F8C8DC', '#F4AFC5', '#D8799D', '#FFFFFF', '#FFF0F5'],
   },
   {
-    id: 'alabaster-lavender',
-    name: 'Alabaster Lavender',
-    tag: 'Crisp Daylight',
+    id: 'lavender-dream',
+    name: 'Lavender Dream 💜',
+    collection: 'soft',
+    collectionLabel: '🌸 Soft Mode',
+    tag: 'Periwinkle Mist & Soft Violet',
     isDark: false,
+    frame: '#B9A7E8',
+    surface: '#FCFBFF',
+    card: '#FFFFFF',
+    secondary: '#F6F3FC',
+    border: '#E5DDF5',
+    text: '#211A38',
+    accent: '#8170B5',
+    secondaryAccent: '#D8C9F0',
+    canvas: '#FCFBFF',
+    palette: ['#B9A7E8', '#D8C9F0', '#8170B5', '#FFFFFF', '#F6F3FC'],
+  },
+  {
+    id: 'clean-girl',
+    name: 'Clean Girl 🤍',
+    collection: 'soft',
+    collectionLabel: '🌸 Soft Mode',
+    tag: 'Warm Linen & Minimalist Taupe',
+    isDark: false,
+    frame: '#F8F5EF',
+    surface: '#FFFFFF',
+    card: '#FFFFFF',
+    secondary: '#FCFBF8',
+    border: '#EAE3D7',
+    text: '#1F1B17',
+    accent: '#A99A8A',
+    secondaryAccent: '#E8DED0',
     canvas: '#FFFFFF',
-    card: '#F8F7FC',
+    palette: ['#F8F5EF', '#E8DED0', '#A99A8A', '#FFFFFF', '#FCFBF8'],
+  },
+
+  // 🖤 Dark Mode
+  {
+    id: 'dark-cherry',
+    name: 'Dark Cherry 🍒',
+    collection: 'dark',
+    collectionLabel: '🖤 Dark Mode',
+    tag: 'Velvet Burgundy & Rose Quartz',
+    isDark: true,
+    frame: '#4A001F',
+    surface: '#14050D',
+    card: '#190811',
+    secondary: '#260D1A',
+    border: '#3D1729',
+    text: '#FFF1E8',
+    accent: '#8F1238',
+    secondaryAccent: '#E9A5B5',
+    canvas: '#14050D',
+    palette: ['#4A001F', '#8F1238', '#190811', '#E9A5B5', '#FFF1E8'],
+  },
+  {
+    id: 'midnight-luxury',
+    name: 'Midnight Luxury 🖤',
+    collection: 'dark',
+    collectionLabel: '🖤 Dark Mode',
+    tag: 'Obsidian Noir & Champagne Gold',
+    isDark: true,
+    frame: '#090909',
+    surface: '#0E0E0E',
+    card: '#121212',
+    secondary: '#191919',
+    border: '#282520',
+    text: '#F5F5F5',
+    accent: '#C5A46D',
+    secondaryAccent: '#E5CFA0',
+    canvas: '#0E0E0E',
+    palette: ['#090909', '#191919', '#C5A46D', '#121212', '#F5F5F5'],
+  },
+  {
+    id: 'cyber-neon',
+    name: 'Cyber Neon 💿',
+    collection: 'dark',
+    collectionLabel: '🖤 Dark Mode',
+    tag: 'Electric Violet & Hyper Cyan',
+    isDark: true,
+    frame: '#080810',
+    surface: '#0D0D18',
+    card: '#11111E',
+    secondary: '#18182B',
+    border: '#252542',
+    text: '#F0F4FF',
+    accent: '#8B5CF6',
+    secondaryAccent: '#00D9FF',
+    canvas: '#0D0D18',
+    palette: ['#080810', '#8B5CF6', '#00D9FF', '#11111E', '#F0F4FF'],
+  },
+  {
+    id: 'chocolate-cream',
+    name: 'Chocolate & Cream 🍫',
+    collection: 'dark',
+    collectionLabel: '🖤 Dark Mode',
+    tag: 'Espresso Frame & Warm Cream Cards',
+    isDark: false,
+    frame: '#35221B',
+    surface: '#FBF4EA',
+    card: '#F5EBDD',
+    secondary: '#EDE0CE',
+    border: '#DFCEBA',
+    text: '#2A1A14',
+    accent: '#96715D',
+    secondaryAccent: '#593A2E',
+    canvas: '#FBF4EA',
+    palette: ['#35221B', '#593A2E', '#96715D', '#F5EBDD', '#2A1A14'],
+  },
+
+  // ⚡ Energy Mode
+  {
+    id: 'retro-sporty',
+    name: 'Retro Sporty ⚡',
+    collection: 'energy',
+    collectionLabel: '⚡ Energy Mode',
+    tag: 'Varsity Tangerine & Cobalt Ink',
+    isDark: false,
+    frame: '#F47B35',
+    surface: '#FFFDF9',
+    card: '#FFFFFF',
+    secondary: '#FFF0D5',
+    border: '#F2DEC0',
+    text: '#1C2541',
+    accent: '#2455D6',
+    secondaryAccent: '#F47B35',
+    canvas: '#FFFDF9',
+    palette: ['#F47B35', '#2455D6', '#FFF0D5', '#FFFFFF', '#1C2541'],
+  },
+  {
+    id: 'sporty-minimalist',
+    name: 'Sporty Minimalist 🏃‍♀️',
+    collection: 'energy',
+    collectionLabel: '⚡ Energy Mode',
+    tag: 'Carbon Track & Volt Lime',
+    isDark: false,
+    frame: '#111111',
+    surface: '#FAFAFA',
+    card: '#FFFFFF',
+    secondary: '#F4F4F5',
     border: '#E4E4E7',
-    text: '#09090B',
-    accent: '#9D7FEA',
-    secondary: '#6D28D9',
+    text: '#111111',
+    accent: '#C5F542',
+    secondaryAccent: '#111111',
+    canvas: '#FAFAFA',
+    palette: ['#111111', '#FFFFFF', '#C5F542', '#F4F4F5', '#111111'],
   },
   {
-    id: 'crimson-noir',
-    name: 'Crimson Noir',
-    tag: 'Red & Black',
-    isDark: true,
-    canvas: '#070709',
-    card: '#120D0F',
-    border: '#2E1A21',
-    text: '#FAFAFA',
-    accent: '#EF4444',
-    secondary: '#FB7185',
-  },
-  {
-    id: 'scarlet-ivory',
-    name: 'Scarlet Ivory',
-    tag: 'Red & White',
+    id: 'sunset-energy',
+    name: 'Sunset Energy 🌅',
+    collection: 'energy',
+    collectionLabel: '⚡ Energy Mode',
+    tag: 'Peach Horizon & Tangerine Coral',
     isDark: false,
-    canvas: '#FFFFFF',
-    card: '#FDF8F8',
-    border: '#E8DCDC',
-    text: '#111115',
-    accent: '#DC2626',
-    secondary: '#F97316',
-  },
-  {
-    id: 'cyber-emerald',
-    name: 'Cyber Emerald',
-    tag: 'Matrix Slate',
-    isDark: true,
-    canvas: '#060B09',
-    card: '#0D1613',
-    border: '#1E332B',
-    text: '#F4FBF8',
-    accent: '#10B981',
-    secondary: '#38BDF8',
-  },
-  {
-    id: 'tokyo-midnight',
-    name: 'Tokyo Midnight',
-    tag: 'Sky Slate',
-    isDark: true,
-    canvas: '#0B0E17',
-    card: '#131826',
-    border: '#232B42',
-    text: '#F8FAFC',
-    accent: '#38BDF8',
-    secondary: '#818CF8',
-  },
-  {
-    id: 'amber-terminal',
-    name: 'Amber Terminal',
-    tag: 'Retro Phosphor',
-    isDark: true,
-    canvas: '#0A0806',
-    card: '#14100C',
-    border: '#2D231A',
-    text: '#FAFAF9',
-    accent: '#F59E0B',
-    secondary: '#FB7185',
-  },
-  {
-    id: 'sakura-velvet',
-    name: 'Sakura Velvet',
-    tag: 'Blossom Noir',
-    isDark: true,
-    canvas: '#0C080B',
-    card: '#171015',
-    border: '#30202B',
-    text: '#FDF2F8',
-    accent: '#F472B6',
-    secondary: '#C084FC',
-  },
-  {
-    id: 'nordic-frost',
-    name: 'Nordic Frost',
-    tag: 'Ice Slate',
-    isDark: false,
-    canvas: '#F8FAFC',
+    frame: '#FFC6A5',
+    surface: '#FFFCFA',
     card: '#FFFFFF',
-    border: '#CBD5E1',
-    text: '#0F172A',
-    accent: '#0284C7',
-    secondary: '#0D9488',
+    secondary: '#FFF6F0',
+    border: '#F7DEC9',
+    text: '#2B1710',
+    accent: '#F26B38',
+    secondaryAccent: '#FF8066',
+    canvas: '#FFFCFA',
+    palette: ['#FFC6A5', '#FF8066', '#F26B38', '#FFFFFF', '#FFF6F0'],
   },
   {
-    id: 'matcha-cream',
-    name: 'Matcha Cream',
-    tag: 'Botanical Sage',
+    id: 'ocean-blue',
+    name: 'Ocean Blue 🌊',
+    collection: 'energy',
+    collectionLabel: '⚡ Energy Mode',
+    tag: 'Deep Atlantic Frame & Crisp Seafoam',
     isDark: false,
-    canvas: '#FAFBF7',
-    card: '#F2F5EC',
-    border: '#D7E0CC',
-    text: '#142317',
-    accent: '#16A34A',
-    secondary: '#0D9488',
-  },
-  {
-    id: 'cyberpunk-synth',
-    name: 'Cyberpunk Synth',
-    tag: 'Orchid Violet',
-    isDark: true,
-    canvas: '#090512',
-    card: '#130B24',
-    border: '#2C1A4D',
-    text: '#FAF5FF',
-    accent: '#E879F9',
-    secondary: '#22D3EE',
-  },
-  {
-    id: 'espresso-parchment',
-    name: 'Espresso Parchment',
-    tag: 'Warm Editorial',
-    isDark: false,
-    canvas: '#FDFBF7',
-    card: '#F5EFE6',
-    border: '#E2D6C5',
-    text: '#1C1917',
-    accent: '#B45309',
-    secondary: '#0F766E',
-  },
-  {
-    id: 'velvet-maroon',
-    name: 'Velvet Maroon',
-    tag: 'Maroon-Rose',
-    isDark: true,
-    canvas: '#0A0507',
-    card: '#140A0E',
-    border: '#331621',
-    text: '#FDF2F5',
-    accent: '#BE123C',
-    secondary: '#F472B6',
-  },
-  {
-    id: 'bordeaux-cream',
-    name: 'Bordeaux Cream',
-    tag: 'Burgundy Maroon',
-    isDark: false,
-    canvas: '#FDF9FA',
-    card: '#F7EEF0',
-    border: '#E3CCD2',
-    text: '#1F0B11',
-    accent: '#881337',
-    secondary: '#BE123C',
-  },
-  {
-    id: 'royal-gold-onyx',
-    name: 'Royal Gold & Onyx',
-    tag: 'Burnished Gold',
-    isDark: true,
-    canvas: '#08080A',
-    card: '#121116',
-    border: '#2B2633',
-    text: '#FAF8F5',
-    accent: '#D97706',
-    secondary: '#FBBF24',
-  },
-  {
-    id: 'cobalt-slate',
-    name: 'Cobalt Slate',
-    tag: 'Electric Cobalt',
-    isDark: true,
-    canvas: '#060A12',
-    card: '#0E1626',
-    border: '#1E2E4D',
-    text: '#F8FAFC',
-    accent: '#3B82F6',
-    secondary: '#22D3EE',
-  },
-  {
-    id: 'teal-graphite',
-    name: 'Teal Graphite',
-    tag: 'Deep Cyan-Teal',
-    isDark: true,
-    canvas: '#060D0E',
-    card: '#0D191B',
-    border: '#1B3438',
-    text: '#F0FDFA',
-    accent: '#14B8A6',
-    secondary: '#38BDF8',
-  },
-  {
-    id: 'rosewood-linen',
-    name: 'Rosewood Linen',
-    tag: 'Warm Rosewood',
-    isDark: false,
-    canvas: '#FAF6F5',
-    card: '#F2EAE8',
-    border: '#DDD0CD',
-    text: '#1C1413',
-    accent: '#9F1239',
-    secondary: '#D97706',
-  },
-  {
-    id: 'nord-polar',
-    name: 'Nord Polar Night',
-    tag: 'Arctic Frost',
-    isDark: true,
-    canvas: '#141821',
-    card: '#1D2330',
-    border: '#2E374A',
-    text: '#ECEFF4',
-    accent: '#88C0D0',
-    secondary: '#81A1C1',
-  },
-  {
-    id: 'gruvbox-carbon',
-    name: 'Gruvbox Carbon',
-    tag: 'Warm Retro',
-    isDark: true,
-    canvas: '#141210',
-    card: '#1E1B18',
-    border: '#38322B',
-    text: '#FBF1C7',
-    accent: '#FE8019',
-    secondary: '#FABD2F',
-  },
-  {
-    id: 'monokai-obsidian',
-    name: 'Monokai Obsidian',
-    tag: 'Acid Lime',
-    isDark: true,
-    canvas: '#121114',
-    card: '#1C1B20',
-    border: '#33303B',
-    text: '#F8F8F2',
-    accent: '#A6E22E',
-    secondary: '#66D9EF',
-  },
-  {
-    id: 'one-dark-slate',
-    name: 'One Dark Slate',
-    tag: 'Studio Blue',
-    isDark: true,
-    canvas: '#13161C',
-    card: '#1C212B',
-    border: '#2D3545',
-    text: '#EEF1F6',
-    accent: '#61AFEF',
-    secondary: '#C678DD',
-  },
-  {
-    id: 'midnight-indigo',
-    name: 'Midnight Indigo',
-    tag: 'Deep Sapphire',
-    isDark: true,
-    canvas: '#070914',
-    card: '#0E1329',
-    border: '#1E2852',
-    text: '#EEF2FF',
-    accent: '#6366F1',
-    secondary: '#38BDF8',
-  },
-  {
-    id: 'rose-pine-moon',
-    name: 'Rosé Pine Moon',
-    tag: 'Twilight Rose',
-    isDark: true,
-    canvas: '#161422',
-    card: '#211E33',
-    border: '#393552',
-    text: '#E0DEF4',
-    accent: '#EB6F92',
-    secondary: '#9CCFD8',
-  },
-  {
-    id: 'deep-crimson',
-    name: 'Crimson Noir (Deep)',
-    tag: 'Deep Crimson',
-    isDark: true,
-    canvas: '#070506',
-    card: '#120A0D',
-    border: '#2B141B',
-    text: '#FFF1F3',
-    accent: '#E11D48',
-    secondary: '#FB7185',
-  },
-  {
-    id: 'emerald-forest',
-    name: 'Emerald Forest',
-    tag: 'Rich Emerald',
-    isDark: true,
-    canvas: '#040B08',
-    card: '#0A1711',
-    border: '#163326',
-    text: '#ECFDF5',
-    accent: '#10B981',
-    secondary: '#34D399',
-  },
-  {
-    id: 'amethyst-velvet',
-    name: 'Amethyst Velvet',
-    tag: 'Royal Amethyst',
-    isDark: true,
-    canvas: '#0A0610',
-    card: '#140D21',
-    border: '#2B1D47',
-    text: '#F5F3FF',
-    accent: '#A855F7',
-    secondary: '#E879F9',
-  },
-  {
-    id: 'solarized-midnight',
-    name: 'Solarized Midnight',
-    tag: 'Solarized Cyan',
-    isDark: true,
-    canvas: '#002B36',
-    card: '#073642',
-    border: '#134E5E',
-    text: '#FDF6E3',
-    accent: '#2AA198',
-    secondary: '#268BD2',
-  },
-  {
-    id: 'dracula-nocturne',
-    name: 'Dracula Nocturne',
-    tag: 'Pink-Violet',
-    isDark: true,
-    canvas: '#191A21',
-    card: '#282A36',
-    border: '#44475A',
-    text: '#F8F8F2',
-    accent: '#FF79C6',
-    secondary: '#BD93F9',
-  },
-  {
-    id: 'catppuccin-mocha',
-    name: 'Catppuccin Mocha',
-    tag: 'Pastel Mauve',
-    isDark: true,
-    canvas: '#11111B',
-    card: '#1E1E2E',
-    border: '#313244',
-    text: '#CDD6F4',
-    accent: '#CBA6F7',
-    secondary: '#89B4FA',
-  },
-  {
-    id: 'matcha-latte',
-    name: 'Matcha Latte',
-    tag: 'Organic Matcha',
-    isDark: false,
-    canvas: '#F6F9F4',
-    card: '#EBF2E6',
-    border: '#D2E0C8',
-    text: '#162413',
-    accent: '#4D7C0F',
-    secondary: '#15803D',
-  },
-  {
-    id: 'sandstone-editorial',
-    name: 'Sandstone Editorial',
-    tag: 'Warm Amber Ink',
-    isDark: false,
-    canvas: '#FAF7F2',
-    card: '#F2ECE1',
-    border: '#DFD5C5',
-    text: '#241E16',
-    accent: '#B45309',
-    secondary: '#0F766E',
-  },
-  {
-    id: 'lavender-cloud',
-    name: 'Lavender Cloud',
-    tag: 'Soft Violet',
-    isDark: false,
-    canvas: '#F9F7FD',
-    card: '#F0EBF9',
-    border: '#DDD3F0',
-    text: '#1E1533',
-    accent: '#7C3AED',
-    secondary: '#DB2777',
-  },
-  {
-    id: 'arctic-alabaster',
-    name: 'Arctic Alabaster',
-    tag: 'Ocean Blue',
-    isDark: false,
-    canvas: '#F8FAFC',
+    frame: '#142B4A',
+    surface: '#F9FCFE',
     card: '#FFFFFF',
-    border: '#E2E8F0',
-    text: '#0F172A',
-    accent: '#0284C7',
-    secondary: '#2563EB',
+    secondary: '#F4FAFC',
+    border: '#D8EAF2',
+    text: '#0F223D',
+    accent: '#2878A5',
+    secondaryAccent: '#56A8D4',
+    canvas: '#F9FCFE',
+    palette: ['#142B4A', '#2878A5', '#F4FAFC', '#FFFFFF', '#0F223D'],
+  },
+  {
+    id: 'matcha-girl',
+    name: 'Matcha Girl 🍵',
+    collection: 'energy',
+    collectionLabel: '⚡ Energy Mode',
+    tag: 'Botanical Sage & Ceremonial Matcha',
+    isDark: false,
+    frame: '#A3B18A',
+    surface: '#FCFBF7',
+    card: '#FFFFFF',
+    secondary: '#F6F5EA',
+    border: '#DDE3D5',
+    text: '#1B2920',
+    accent: '#344E41',
+    secondaryAccent: '#CAD2C5',
+    canvas: '#FCFBF7',
+    palette: ['#A3B18A', '#CAD2C5', '#344E41', '#F6F5EA', '#FFFFFF'],
   },
 ];
+
+export const DEFAULT_THEME_SCHEDULER: ThemeSchedulerConfig = {
+  enabled: false,
+  morningTheme: 'coquette-aesthetic',
+  afternoonTheme: 'matcha-girl',
+  eveningTheme: 'dark-cherry',
+};
+
+export function getTimeBucketForHour(hour: number): 'morning' | 'afternoon' | 'evening' {
+  if (hour >= 6 && hour < 12) return 'morning';
+  if (hour >= 12 && hour < 18) return 'afternoon';
+  return 'evening';
+}
+
+export function getScheduledThemeForHour(
+  hour: number,
+  config: ThemeSchedulerConfig
+): ThemeId {
+  const bucket = getTimeBucketForHour(hour);
+  if (bucket === 'morning') return config.morningTheme;
+  if (bucket === 'afternoon') return config.afternoonTheme;
+  return config.eveningTheme;
+}
+
+export function loadThemeScheduler(): ThemeSchedulerConfig {
+  try {
+    const raw = localStorage.getItem(THEME_SCHEDULER_KEY);
+    if (!raw) return DEFAULT_THEME_SCHEDULER;
+    const parsed = JSON.parse(raw) as Partial<ThemeSchedulerConfig>;
+    const valid = (id: unknown, fallback: ThemeId): ThemeId =>
+      THEME_OPTIONS.some((t) => t.id === id) ? (id as ThemeId) : fallback;
+    return {
+      enabled: Boolean(parsed.enabled),
+      morningTheme: valid(parsed.morningTheme, DEFAULT_THEME_SCHEDULER.morningTheme),
+      afternoonTheme: valid(parsed.afternoonTheme, DEFAULT_THEME_SCHEDULER.afternoonTheme),
+      eveningTheme: valid(parsed.eveningTheme, DEFAULT_THEME_SCHEDULER.eveningTheme),
+    };
+  } catch {
+    return DEFAULT_THEME_SCHEDULER;
+  }
+}
+
+export function saveThemeScheduler(config: ThemeSchedulerConfig): void {
+  try {
+    localStorage.setItem(THEME_SCHEDULER_KEY, JSON.stringify(config));
+  } catch {
+    // ignore
+  }
+}
 
 export function loadTheme(): ThemeId {
   try {
     const val = localStorage.getItem(THEME_KEY);
-    if (val === 'light') return 'alabaster-lavender';
-    if (val === 'dark') return 'obsidian-lavender';
     if (THEME_OPTIONS.some((t) => t.id === val)) return val as ThemeId;
-    return 'obsidian-lavender';
+    return DEFAULT_THEME_ID;
   } catch {
-    return 'obsidian-lavender';
+    return DEFAULT_THEME_ID;
   }
 }
 
@@ -1200,9 +1071,9 @@ export function loadFontPreset(): FontPreset {
     if (FONT_PRESETS.some((p) => p.id === val)) {
       return val as FontPreset;
     }
-    return 'modern';
+    return 'executive-serif';
   } catch {
-    return 'modern';
+    return 'executive-serif';
   }
 }
 
