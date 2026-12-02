@@ -3,6 +3,8 @@ import { BEHAVIORAL_SETS_2_3 } from './behavioral_2_3';
 import { CLOUD_SETS_1_2 } from './cloud_1_2';
 import { CLOUD_SETS_3_4 } from './cloud_3_4';
 import { CONCEPTS_SETS_1_2 } from './concepts_1_2';
+import { CONCEPTS_SETS_3_4 } from './concepts_3_4';
+import { CONCEPTS_SETS_5_6 } from './concepts_5_6';
 import { CONCEPTS_3_DSA_1_SETS } from './concepts_3_dsa_1';
 import { DATABRICKS_SETS_2_3 } from './databricks_2_3';
 import { DATAOPS_SETS_1_2 } from './dataops_1_2';
@@ -37,6 +39,8 @@ export const ALL_MCQ_SETS: McqSet[] = [
   ...SYSDESIGN_SETS_1_2,
   ...SYSDESIGN_SETS_3_4,
   ...CONCEPTS_SETS_1_2,
+  ...CONCEPTS_SETS_3_4,
+  ...CONCEPTS_SETS_5_6,
   ...CONCEPTS_3_DSA_1_SETS,
   ...DSA_SETS_2_3,
   ...SNOWFLAKE_SETS_1_2,

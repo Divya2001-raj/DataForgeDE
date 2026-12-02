@@ -93,6 +93,7 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<AppTab>('bank');
   const [selectedTrackId, setSelectedTrackId] = useState<TrackId>('sql');
+  const [mcqTrackId, setMcqTrackId] = useState<TrackId>('concepts');
   const [activeQuestion, setActiveQuestion] = useState<Question>(QUESTIONS_BY_TRACK.sql[0]);
   const [activeMockNumber, setActiveMockNumber] = useState<number | null>(null);
   const [customMockOverride, setCustomMockOverride] = useState<MockInterviewRound | null>(null);
@@ -282,7 +283,8 @@ export default function App() {
   );
 
   const copilotContext: CopilotContextSnapshot = useMemo(() => {
-    const trackMeta = TRACKS.find((t) => t.id === selectedTrackId);
+    const effectiveTrackId = activeTab === 'mcq' ? mcqTrackId : selectedTrackId;
+    const trackMeta = TRACKS.find((t) => t.id === effectiveTrackId);
     const dataset = activeQuestion.datasetId ? DATASETS[activeQuestion.datasetId] : undefined;
     const isWorkspace = activeTab === 'workspace';
     const isMcq = activeTab === 'mcq' && activeMcqQuestion && activeMcqSet;
@@ -339,6 +341,7 @@ export default function App() {
   }, [
     activeTab,
     selectedTrackId,
+    mcqTrackId,
     activeQuestion,
     activeMcqQuestion,
     activeMcqSet,
@@ -672,8 +675,8 @@ export default function App() {
             {activeTab === 'mcq' && (
               <McqBankView
                 progress={progress}
-                selectedTrackId={selectedTrackId}
-                onSelectTrack={setSelectedTrackId}
+                selectedTrackId={mcqTrackId}
+                onSelectTrack={setMcqTrackId}
                 onRecordMcqAnswer={(questionId, selectedIndex, correct) =>
                   setProgress((prev) =>
                     recordMcqAnswer(prev, questionId, selectedIndex, correct)

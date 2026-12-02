@@ -109,7 +109,7 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [difficultyFilter, setDifficultyFilter] =
     useState<DifficultyFilter>('All');
-  const [briefingOpen, setBriefingOpen] = useState(false);
+  const [briefingOpen, setBriefingOpen] = useState(true);
   const [heatmapOpen, setHeatmapOpen] = useState(true);
   const [hoveredHeatmapSetId, setHoveredHeatmapSetId] = useState<string | null>(
     null
@@ -513,19 +513,19 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
         </div>
       </section>
 
-      {/* 50-Set Mastery Progress Heatmap */}
+      {/* Dynamic-Count Mastery Progress Heatmap */}
       <section className="rounded-xl border border-subtle bg-card p-4 sm:p-5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums min-w-0">
             <LayoutGrid className="w-4 h-4 text-accent shrink-0" />
             <h2 className="font-display text-sm font-bold text-primary">
-              50-Set Mastery Heatmap
+              {ALL_MCQ_SETS.length}-Set Mastery Heatmap
             </h2>
             <span className="text-muted" aria-hidden="true">
               ·
             </span>
             <span className="font-mono font-semibold text-primary">
-              {heatmapSummary.completedSets}/50 completed
+              {heatmapSummary.completedSets}/{ALL_MCQ_SETS.length} completed
             </span>
             <span className="text-muted" aria-hidden="true">
               ·
@@ -591,7 +591,7 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
 
         {heatmapOpen && (
           <div className="space-y-2.5">
-            <div className="grid grid-cols-5 sm:grid-cols-10 xl:grid-cols-25 gap-1.5">
+            <div className="grid grid-cols-5 sm:grid-cols-10 xl:grid-cols-[repeat(18,minmax(0,1fr))] gap-1.5">
               {heatmapSets.map((item) => {
                 const isSelected = item.set.id === activeSet.id;
                 let tileCls =
@@ -698,8 +698,8 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
         {/* Left Sidebar: 15 Tracks */}
         <aside className="w-full lg:w-[270px] shrink-0 rounded-xl border border-subtle bg-card p-3 space-y-1.5">
           <div className="px-2 py-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-muted">
-            <span>15 Tier-1 Tracks</span>
-            <span className="font-mono tabular-nums">50 Sets</span>
+            <span>{TRACKS.length} Tier-1 Tracks</span>
+            <span className="font-mono tabular-nums">{ALL_MCQ_SETS.length} Sets</span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1.5">
             {TRACKS.map((track) => {
@@ -718,6 +718,7 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
               }
               const pct = totalQs > 0 ? Math.round((answeredQs / totalQs) * 100) : 0;
               const isSelected = track.id === selectedTrackId;
+              const isConcepts = track.id === 'concepts';
 
               return (
                 <button
@@ -731,6 +732,8 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
                   className={`w-full text-left rounded-lg border px-3 py-2.5 transition-colors space-y-1.5 ${
                     isSelected
                       ? 'bg-accent/12 border-accent text-primary'
+                      : isConcepts
+                      ? 'bg-elevated/80 border-accent/40 text-primary hover:border-accent'
                       : 'bg-canvas/70 border-subtle/80 text-primary hover:border-accent/50'
                   }`}
                 >
@@ -744,7 +747,14 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2 text-[10px] text-muted tabular-nums">
-                    <span>{sets.length} Sets</span>
+                    <span className="flex items-center gap-1.5">
+                      <span>{sets.length} Sets</span>
+                      {isConcepts && (
+                        <span className="text-accent font-semibold">
+                          · Core 6 Areas
+                        </span>
+                      )}
+                    </span>
                     <span>
                       {answeredQs > 0 ? `${correctQs} correct` : `${totalQs} Qs`}
                     </span>
@@ -761,10 +771,48 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
           </div>
         </aside>
 
-        {/* Main Panel: Set Tabs + Collapsible Briefing + Q1-Q20 Grid + Active Question */}
+        {/* Main Panel: Track Banner + Set Tabs + Collapsible Briefing + Q1-Q20 Grid + Active Question */}
         <div className="flex-1 min-w-0 w-full space-y-4">
+          {/* Dedicated Data Engineering Concepts Banner / Quick Selector */}
+          {selectedTrackId === 'concepts' ? (
+            <div className="rounded-xl border border-accent/40 bg-elevated/80 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="space-y-0.5 min-w-0">
+                <div className="text-xs font-bold text-primary flex items-center gap-2">
+                  <span>📖 Data Engineering Concepts — 6 Core Areas</span>
+                  <span className="font-mono text-[11px] text-accent">
+                    6 × 20 = 120 Qs
+                  </span>
+                </div>
+                <p className="text-xs text-muted">
+                  Select any of the 6 core concept sets below, review the Read Before Attempting briefing, and drill interviewer scenarios with full option debriefs.
+                </p>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-subtle bg-elevated/60 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-xs text-muted">
+                Viewing <strong className="text-primary">{activeTrackMeta.emoji} {activeTrackMeta.name}</strong>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectTrack('concepts');
+                  setActiveQuestionIndex(0);
+                  setConfirmResetSetId(null);
+                }}
+                className="btn-tactile px-3 py-1 rounded-lg border border-accent/45 bg-accent/12 text-accent hover:bg-accent hover:text-accent-contrast text-xs font-semibold whitespace-nowrap shrink-0"
+              >
+                📖 Open Data Engineering Concepts (6 Areas · 120 Qs)
+              </button>
+            </div>
+          )}
+
           {/* Set Switcher Tabs */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5">
+          <div
+            className={`grid grid-cols-1 sm:grid-cols-2 gap-2.5 ${
+              trackSets.length >= 6 ? 'xl:grid-cols-3' : 'xl:grid-cols-4'
+            }`}
+          >
             {trackSets.map((set) => {
               const isActive = set.id === activeSet.id;
               const answered = set.questions.filter((q) => mcqAnswers[q.id]).length;
