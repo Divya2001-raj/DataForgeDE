@@ -24,12 +24,19 @@ import {
 } from '../services/geminiAiService';
 import {
   AudioRecordingHandle,
-  base64Pcm16ToAudioBuffer,
-  computeOutputBufferRms,
-  computeRmsLevel,
-  float32ToPcm16Base64,
   startMicRecording,
 } from '../utils/liveAudio';
+import {
+  cleanTextForSpeech,
+  getSortedBrowserVoices,
+  getSpeechRecognitionConstructor,
+  isLikelyTtsEcho,
+  loadVoicePrefs,
+  pickNaturalEnglishVoice,
+  saveVoicePrefs,
+  SpeechRecognitionLike,
+  VoicePrefs,
+} from '../utils/speechVoice';
 import { AnimeCharacterAvatar } from './visuals/AnimeCharacterAvatar';
 import { CelebrationBurst } from './visuals/CelebrationAndBadges';
 import { findQuestContextByMockNumber } from '../data/questBriefings';
@@ -44,19 +51,16 @@ import {
   ChevronRight,
   Clock,
   Lock,
-  MessageSquare,
   Mic,
-  MicOff,
+  PhoneCall,
   PhoneOff,
   Play,
-  Radio,
   Send,
   ShieldCheck,
   Sparkles,
   Square,
   Unlock,
   Volume2,
-  VolumeX,
 } from 'lucide-react';
 
 interface AssessmentHubViewProps {
@@ -133,23 +137,22 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
   const [candidateInput, setCandidateInput] = useState('');
   const [scratchpad, setScratchpad] = useState('');
   const [sqlPreviewOutput, setSqlPreviewOutput] = useState<string | null>(null);
-  const [isAiSpeaking, setIsAiSpeaking] = useState(false);
   const [nodTrigger, setNodTrigger] = useState(0);
 
-  // Gemini Live Voice & Technical Audio Transcription states
-  const [voiceMode, setVoiceMode] = useState<'live' | 'text'>('text');
-  const [liveStatus, setLiveStatus] = useState<'idle' | 'connecting' | 'connected' | 'error'>('idle');
-  const [liveMicMuted, setLiveMicMuted] = useState(false);
-  const [liveSpeakerMuted, setLiveSpeakerMuted] = useState(false);
-  const [aiAudioLevel, setAiAudioLevel] = useState(0);
-  const [micAudioLevel, setMicAudioLevel] = useState(0);
-  const [liveInputDraft, setLiveInputDraft] = useState('');
-  const [liveOutputDraft, setLiveOutputDraft] = useState('');
+  // Technical Audio Transcription & Turn-Based Voice Conversation states
   const [recordingTarget, setRecordingTarget] = useState<'turn' | 'clarify' | null>(null);
   const [transcribingTarget, setTranscribingTarget] = useState<'turn' | 'clarify' | null>(null);
+  const [voiceCallActive, setVoiceCallActive] = useState(false);
+  const [voicePhase, setVoicePhase] = useState<'idle' | 'listening' | 'speaking' | 'thinking'>('idle');
+  const [isInterviewerSpeaking, setIsInterviewerSpeaking] = useState(false);
+  const [liveVoiceDraft, setLiveVoiceDraft] = useState('');
+  const [speakingWaveTick, setSpeakingWaveTick] = useState(0);
+  const [voicePrefs, setVoicePrefs] = useState<VoicePrefs>(() => loadVoicePrefs());
+  const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
+  const [speechBlockedNote, setSpeechBlockedNote] = useState<string | null>(null);
+  const speechRecognitionSupported = Boolean(getSpeechRecognitionConstructor());
 
   const [aiThinking, setAiThinking] = useState(false);
-  const [liveFallbackActive, setLiveFallbackActive] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [lastCandidateActivitySec, setLastCandidateActivitySec] = useState(0);
   const [thinkAloudNudgeDismissed, setThinkAloudNudgeDismissed] = useState(false);
@@ -158,21 +161,25 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
 
   const transcriptEndRef = useRef<HTMLDivElement>(null);
   const transcriptRef = useRef<TranscriptTurn[]>([]);
-  const wsRef = useRef<WebSocket | null>(null);
-  const inputCtxRef = useRef<AudioContext | null>(null);
-  const outputCtxRef = useRef<AudioContext | null>(null);
-  const micStreamRef = useRef<MediaStream | null>(null);
-  const processorRef = useRef<ScriptProcessorNode | null>(null);
-  const nextStartTimeRef = useRef<number>(0);
-  const activeSourcesRef = useRef<AudioBufferSourceNode[]>([]);
-  const liveSessionActiveRef = useRef<boolean>(false);
-  const liveMicMutedRef = useRef<boolean>(false);
-  const liveSpeakerMutedRef = useRef<boolean>(false);
-  const liveInputBufferRef = useRef<string>('');
-  const liveOutputBufferRef = useRef<string>('');
-  const lastLevelUpdateRef = useRef<number>(0);
   const elapsedSecRef = useRef<number>(0);
   const audioRecRef = useRef<AudioRecordingHandle | null>(null);
+
+  const voiceCallActiveRef = useRef(false);
+  const isInterviewerSpeakingRef = useRef(false);
+  const aiThinkingRef = useRef(false);
+  const gcaGateUnlockedRef = useRef(false);
+  const clarifyingNotesRef = useRef('');
+  const activeSev1IncidentRef = useRef<string | null>(null);
+  const scratchpadRef = useRef('');
+  const targetLevelRef = useRef<'L3/L4' | 'L5'>('L3/L4');
+  const voicePrefsRef = useRef<VoicePrefs>(voicePrefs);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const silenceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const ttsSafetyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const restartListeningTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const voiceBufferRef = useRef('');
+  const currentSpokenTextRef = useRef('');
+  const submitVoiceTurnRef = useRef<(spokenText: string) => void>(() => {});
 
   const activeRoundStep = activeMock?.sixRounds[currentRoundIdx] || activeMock?.sixRounds[0];
   const currentInterviewer: InterviewerProfile | undefined = activeRoundStep?.interviewer || activeMock?.interviewerProfile;
@@ -186,332 +193,351 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
   }, [elapsedSec]);
 
   useEffect(() => {
-    liveMicMutedRef.current = liveMicMuted;
-    if (liveMicMuted) {
-      setMicAudioLevel(0);
-    }
-  }, [liveMicMuted]);
+    aiThinkingRef.current = aiThinking;
+  }, [aiThinking]);
 
   useEffect(() => {
-    liveSpeakerMutedRef.current = liveSpeakerMuted;
-    if (liveSpeakerMuted) {
-      activeSourcesRef.current.forEach((s) => {
-        try {
-          s.stop();
-        } catch {
-          // ignore
-        }
-      });
-      activeSourcesRef.current = [];
-      nextStartTimeRef.current = 0;
-      setIsAiSpeaking(false);
-      setAiAudioLevel(0);
-    }
-  }, [liveSpeakerMuted]);
+    gcaGateUnlockedRef.current = gcaGateUnlocked;
+  }, [gcaGateUnlocked]);
 
-  const stopAllAiAudioPlayback = () => {
-    activeSourcesRef.current.forEach((src) => {
+  useEffect(() => {
+    clarifyingNotesRef.current = clarifyingNotes;
+  }, [clarifyingNotes]);
+
+  useEffect(() => {
+    activeSev1IncidentRef.current = activeSev1Incident;
+  }, [activeSev1Incident]);
+
+  useEffect(() => {
+    scratchpadRef.current = scratchpad;
+  }, [scratchpad]);
+
+  useEffect(() => {
+    targetLevelRef.current = targetLevel;
+  }, [targetLevel]);
+
+  useEffect(() => {
+    voicePrefsRef.current = voicePrefs;
+    saveVoicePrefs(voicePrefs);
+  }, [voicePrefs]);
+
+  // Load & refresh SpeechSynthesis voices (including on voiceschanged event)
+  useEffect(() => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    const syncVoices = () => {
+      const sorted = getSortedBrowserVoices(currentInterviewer?.voiceGender || 'female');
+      setAvailableVoices(sorted);
+    };
+    syncVoices();
+    window.speechSynthesis.addEventListener?.('voiceschanged', syncVoices);
+    return () => {
+      window.speechSynthesis.removeEventListener?.('voiceschanged', syncVoices);
+    };
+  }, [currentInterviewer?.voiceGender]);
+
+  // Subtle animated waveform bar cadence while interviewer is speaking
+  useEffect(() => {
+    if (!isInterviewerSpeaking) {
+      setSpeakingWaveTick(0);
+      return;
+    }
+    const id = setInterval(() => {
+      setSpeakingWaveTick((t) => (t + 1) % 6);
+    }, 150);
+    return () => clearInterval(id);
+  }, [isInterviewerSpeaking]);
+
+  const clearVoiceTimers = () => {
+    if (silenceTimerRef.current) {
+      clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+    if (ttsSafetyTimerRef.current) {
+      clearTimeout(ttsSafetyTimerRef.current);
+      ttsSafetyTimerRef.current = null;
+    }
+    if (restartListeningTimerRef.current) {
+      clearTimeout(restartListeningTimerRef.current);
+      restartListeningTimerRef.current = null;
+    }
+  };
+
+  const stopSpeechRecognition = () => {
+    if (silenceTimerRef.current) {
+      clearTimeout(silenceTimerRef.current);
+      silenceTimerRef.current = null;
+    }
+    if (restartListeningTimerRef.current) {
+      clearTimeout(restartListeningTimerRef.current);
+      restartListeningTimerRef.current = null;
+    }
+    if (recognitionRef.current) {
       try {
-        src.stop();
+        recognitionRef.current.onresult = null;
+        recognitionRef.current.onend = null;
+        recognitionRef.current.onerror = null;
+        recognitionRef.current.onspeechstart = null;
+        recognitionRef.current.abort();
       } catch {
-        // ignore already-stopped nodes
+        // ignore abort errors
       }
-    });
-    activeSourcesRef.current = [];
-    nextStartTimeRef.current = 0;
-    setIsAiSpeaking(false);
-    setAiAudioLevel(0);
+      recognitionRef.current = null;
+    }
   };
 
-  const commitLiveSpeakerBuffer = (speaker: 'candidate' | 'interviewer') => {
-    if (speaker === 'candidate') {
-      const text = liveInputBufferRef.current.trim();
-      liveInputBufferRef.current = '';
-      setLiveInputDraft('');
-      if (text) {
-        setTranscript((prev) => [...prev, { speaker: 'candidate', text }]);
-      }
-      return text;
+  const cancelInterviewerSpeech = () => {
+    if (ttsSafetyTimerRef.current) {
+      clearTimeout(ttsSafetyTimerRef.current);
+      ttsSafetyTimerRef.current = null;
     }
-    const text = liveOutputBufferRef.current.trim();
-    liveOutputBufferRef.current = '';
-    setLiveOutputDraft('');
-    if (text) {
-      setTranscript((prev) => [...prev, { speaker: 'interviewer', text }]);
-    }
-    return text;
-  };
-
-  const getFlushedTranscriptSnapshot = (): TranscriptTurn[] => {
-    const flushed: TranscriptTurn[] = [...transcriptRef.current];
-    const inText = liveInputBufferRef.current.trim();
-    const outText = liveOutputBufferRef.current.trim();
-    if (inText) {
-      flushed.push({ speaker: 'candidate', text: inText });
-      liveInputBufferRef.current = '';
-      setLiveInputDraft('');
-    }
-    if (outText) {
-      flushed.push({ speaker: 'interviewer', text: outText });
-      liveOutputBufferRef.current = '';
-      setLiveOutputDraft('');
-    }
-    setTranscript(flushed);
-    return flushed;
-  };
-
-  const stopLiveVoiceSession = (switchToTextMode = true, preserveFallbackFlag = false) => {
-    liveSessionActiveRef.current = false;
-    getFlushedTranscriptSnapshot();
-
-    if (wsRef.current) {
+    currentSpokenTextRef.current = '';
+    isInterviewerSpeakingRef.current = false;
+    setIsInterviewerSpeaking(false);
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
-        if (wsRef.current.readyState === WebSocket.OPEN) {
-          wsRef.current.send(JSON.stringify({ type: 'stop' }));
-        }
-        wsRef.current.close();
+        window.speechSynthesis.cancel();
       } catch {
         // ignore
       }
-      wsRef.current = null;
-    }
-
-    if (processorRef.current) {
-      try {
-        processorRef.current.disconnect();
-      } catch {
-        // ignore
-      }
-      processorRef.current = null;
-    }
-
-    if (micStreamRef.current) {
-      micStreamRef.current.getTracks().forEach((t) => t.stop());
-      micStreamRef.current = null;
-    }
-
-    if (inputCtxRef.current) {
-      inputCtxRef.current.close().catch(() => undefined);
-      inputCtxRef.current = null;
-    }
-
-    if (outputCtxRef.current) {
-      outputCtxRef.current.close().catch(() => undefined);
-      outputCtxRef.current = null;
-    }
-
-    stopAllAiAudioPlayback();
-    setMicAudioLevel(0);
-    setLiveStatus('idle');
-    if (switchToTextMode) {
-      setVoiceMode('text');
-      if (!preserveFallbackFlag) {
-        setLiveFallbackActive(false);
-      }
     }
   };
 
-  const startLiveVoiceSession = async () => {
-    if (!activeMock || !activeRoundStep) return;
+  const speechSessionBaseIdxRef = useRef(0);
 
+  const startListeningCycle = () => {
+    if (!voiceCallActiveRef.current) return;
+    const SpeechRecCtor = getSpeechRecognitionConstructor();
+    if (!SpeechRecCtor) {
+      setVoicePhase('listening');
+      return;
+    }
+
+    stopSpeechRecognition();
+    voiceBufferRef.current = '';
+    speechSessionBaseIdxRef.current = 0;
+    setLiveVoiceDraft('');
+
+    try {
+      const recognition = new SpeechRecCtor();
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.lang = 'en-US';
+      recognitionRef.current = recognition;
+
+      if (!isInterviewerSpeakingRef.current && !aiThinkingRef.current) {
+        setVoicePhase('listening');
+      }
+
+      recognition.onresult = (event) => {
+        if (!voiceCallActiveRef.current) return;
+
+        // Check only the newest segment first when interviewer is speaking to distinguish user barge-in vs speaker echo
+        if (isInterviewerSpeakingRef.current) {
+          let latestSegment = '';
+          for (let i = speechSessionBaseIdxRef.current; i < event.results.length; i++) {
+            const item = event.results[i];
+            if (item && item[0]?.transcript) {
+              latestSegment += `${item[0].transcript} `;
+            }
+          }
+          const cleanLatest = latestSegment.replace(/\s+/g, ' ').trim();
+          if (!cleanLatest || cleanLatest.length < 3 || isLikelyTtsEcho(cleanLatest, currentSpokenTextRef.current)) {
+            speechSessionBaseIdxRef.current = event.results.length;
+            return;
+          }
+          // Genuine user speech detected while interviewer is talking -> immediate barge-in
+          cancelInterviewerSpeech();
+          setVoicePhase('listening');
+        }
+
+        let combined = '';
+        for (let i = speechSessionBaseIdxRef.current; i < event.results.length; i++) {
+          const item = event.results[i];
+          if (item && item[0]?.transcript) {
+            combined += `${item[0].transcript} `;
+          }
+        }
+        const normalized = combined.replace(/\s+/g, ' ').trim();
+        if (!normalized || aiThinkingRef.current) return;
+
+        voiceBufferRef.current = normalized;
+        setLiveVoiceDraft(normalized);
+        setLastCandidateActivitySec(elapsedSecRef.current);
+        setThinkAloudNudgeDismissed(false);
+
+        if (silenceTimerRef.current) {
+          clearTimeout(silenceTimerRef.current);
+        }
+        silenceTimerRef.current = setTimeout(() => {
+          const pending = voiceBufferRef.current.trim();
+          if (
+            pending &&
+            voiceCallActiveRef.current &&
+            !aiThinkingRef.current &&
+            !isInterviewerSpeakingRef.current
+          ) {
+            voiceBufferRef.current = '';
+            setLiveVoiceDraft('');
+            stopSpeechRecognition();
+            submitVoiceTurnRef.current(pending);
+          }
+        }, 1600);
+      };
+
+      recognition.onerror = (err) => {
+        if (err?.error === 'not-allowed' || err?.error === 'service-not-allowed' || err?.error === 'audio-capture') {
+          setSpeechBlockedNote(
+            'Mic access is blocked or unavailable in this browser frame—type in the chat box below and still hear voice replies.'
+          );
+          stopSpeechRecognition();
+          return;
+        }
+      };
+
+      recognition.onend = () => {
+        if (recognitionRef.current === recognition) {
+          recognitionRef.current = null;
+        }
+        const pending = voiceBufferRef.current.trim();
+        if (
+          pending &&
+          voiceCallActiveRef.current &&
+          !aiThinkingRef.current &&
+          !isInterviewerSpeakingRef.current
+        ) {
+          if (silenceTimerRef.current) {
+            clearTimeout(silenceTimerRef.current);
+            silenceTimerRef.current = null;
+          }
+          voiceBufferRef.current = '';
+          setLiveVoiceDraft('');
+          submitVoiceTurnRef.current(pending);
+          return;
+        }
+        if (voiceCallActiveRef.current && !aiThinkingRef.current && !speechBlockedNote) {
+          restartListeningTimerRef.current = setTimeout(() => {
+            if (voiceCallActiveRef.current && !aiThinkingRef.current) {
+              startListeningCycle();
+            }
+          }, 240);
+        }
+      };
+
+      recognition.start();
+    } catch {
+      setSpeechBlockedNote(
+        'Speech recognition could not start here—type in the chat box below and still hear voice replies.'
+      );
+      setVoicePhase('listening');
+    }
+  };
+
+  const speakInterviewerReply = (rawText: string) => {
+    if (!voiceCallActiveRef.current) return;
+    const cleaned = cleanTextForSpeech(rawText);
+    if (!cleaned || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      if (voiceCallActiveRef.current) {
+        startListeningCycle();
+      }
+      return;
+    }
+
+    cancelInterviewerSpeech();
+    stopSpeechRecognition();
+
+    const utterance = new SpeechSynthesisUtterance(cleaned);
+    const prefs = voicePrefsRef.current;
+    const preferredVoice = pickNaturalEnglishVoice(
+      currentInterviewer?.voiceGender || 'female',
+      prefs.voiceUri
+    );
+    if (preferredVoice) {
+      utterance.voice = preferredVoice;
+    }
+    utterance.lang = preferredVoice?.lang || 'en-US';
+    utterance.rate = prefs.rate;
+    utterance.pitch = prefs.pitch;
+
+    currentSpokenTextRef.current = cleaned;
+    isInterviewerSpeakingRef.current = true;
+    setIsInterviewerSpeaking(true);
+    setVoicePhase('speaking');
+
+    const finishSpeaking = () => {
+      if (ttsSafetyTimerRef.current) {
+        clearTimeout(ttsSafetyTimerRef.current);
+        ttsSafetyTimerRef.current = null;
+      }
+      if (!isInterviewerSpeakingRef.current) return;
+      currentSpokenTextRef.current = '';
+      isInterviewerSpeakingRef.current = false;
+      setIsInterviewerSpeaking(false);
+      if (voiceCallActiveRef.current && !aiThinkingRef.current) {
+        setVoicePhase('listening');
+        if (!voiceBufferRef.current.trim()) {
+          startListeningCycle();
+        }
+      } else if (!voiceCallActiveRef.current) {
+        setVoicePhase('idle');
+      }
+    };
+
+    utterance.onend = finishSpeaking;
+    utterance.onerror = finishSpeaking;
+
+    const estimatedMs = Math.min(32000, Math.max(9000, cleaned.length * 95));
+    ttsSafetyTimerRef.current = setTimeout(finishSpeaking, estimatedMs);
+
+    try {
+      window.speechSynthesis.speak(utterance);
+      // Keep mic listening softly during TTS so user can barge in by speaking naturally
+      startListeningCycle();
+    } catch {
+      finishSpeaking();
+    }
+  };
+
+  const handleBargeInMicClick = () => {
+    if (!voiceCallActiveRef.current) return;
+    setSpeechBlockedNote(null);
+    cancelInterviewerSpeech();
+    setVoicePhase('listening');
+    startListeningCycle();
+  };
+
+  const endVoiceConversation = () => {
+    voiceCallActiveRef.current = false;
+    setVoiceCallActive(false);
+    setVoicePhase('idle');
+    setSpeechBlockedNote(null);
+    voiceBufferRef.current = '';
+    setLiveVoiceDraft('');
+    clearVoiceTimers();
+    stopSpeechRecognition();
+    cancelInterviewerSpeech();
+  };
+
+  const startVoiceConversation = () => {
+    if (!activeMock || !activeRoundStep || !currentInterviewer) return;
     if (audioRecRef.current) {
       audioRecRef.current.cancel();
       audioRecRef.current = null;
       setRecordingTarget(null);
     }
 
-    stopLiveVoiceSession(false);
-    setVoiceMode('live');
-    setLiveStatus('connecting');
-    setLiveFallbackActive(false);
+    setSpeechBlockedNote(null);
+    voiceCallActiveRef.current = true;
+    setVoiceCallActive(true);
+    voiceBufferRef.current = '';
+    setLiveVoiceDraft('');
 
-    try {
-      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-        throw new Error('Microphone access is unavailable in this browser. Switched to Text Mode.');
-      }
+    const firstName = currentInterviewer.name.split(' ')[0];
+    const hasCandidateSpoken = transcriptRef.current.some((t) => t.speaker === 'candidate');
+    const opener = hasCandidateSpoken
+      ? `Hey, I'm back on voice—pick up right where you left off whenever you're ready.`
+      : `Hey! Good to meet you—I'm ${firstName}. Take a quick moment to ask any clarifying questions about this scenario before we jump into the shared pad.`;
 
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-        },
-      });
-      micStreamRef.current = stream;
-
-      const inputCtx = new AudioContext({ sampleRate: 16000 });
-      if (inputCtx.state === 'suspended') {
-        await inputCtx.resume();
-      }
-      inputCtxRef.current = inputCtx;
-
-      const outputCtx = new AudioContext({ sampleRate: 24000 });
-      if (outputCtx.state === 'suspended') {
-        await outputCtx.resume();
-      }
-      outputCtxRef.current = outputCtx;
-      nextStartTimeRef.current = 0;
-
-      const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-      const ws = new WebSocket(`${wsProtocol}//${window.location.host}/ws/live-interview`);
-      wsRef.current = ws;
-
-      ws.onopen = () => {
-        ws.send(
-          JSON.stringify({
-            type: 'setup',
-            payload: {
-              mockTitle: activeMock.title,
-              mockCode: activeMock.code,
-              roundLabel: activeRoundStep.roundLabel,
-              roundType: activeRoundStep.roundType,
-              roundNumber: activeRoundStep.roundNumber,
-              interviewerName: activeRoundStep.interviewer.name,
-              interviewerRole: `${activeRoundStep.interviewer.role} (${activeRoundStep.interviewer.team})`,
-              voiceGender: activeRoundStep.interviewer.voiceGender,
-              questionPrompt: activeRoundStep.questionPrompt,
-              expectedSignals: activeRoundStep.expectedSignals,
-              clarifyingNotes,
-              targetLevel,
-              sev1Incident: activeSev1Incident || undefined,
-              scratchpad,
-              transcript: transcriptRef.current,
-            },
-          })
-        );
-
-        const source = inputCtx.createMediaStreamSource(stream);
-        const processor = inputCtx.createScriptProcessor(4096, 1, 1);
-        const zeroGain = inputCtx.createGain();
-        zeroGain.gain.value = 0;
-
-        processor.onaudioprocess = (event) => {
-          if (
-            !liveSessionActiveRef.current ||
-            liveMicMutedRef.current ||
-            wsRef.current?.readyState !== WebSocket.OPEN
-          ) {
-            return;
-          }
-
-          const float32 = event.inputBuffer.getChannelData(0);
-          const rms = computeRmsLevel(float32);
-          const now = Date.now();
-          if (now - lastLevelUpdateRef.current > 65) {
-            lastLevelUpdateRef.current = now;
-            setMicAudioLevel(rms);
-            if (rms > 0.09) {
-              setLastCandidateActivitySec(elapsedSecRef.current);
-              setThinkAloudNudgeDismissed(false);
-            }
-          }
-
-          const base64Audio = float32ToPcm16Base64(float32);
-          wsRef.current.send(JSON.stringify({ type: 'audio', audio: base64Audio }));
-        };
-
-        source.connect(processor);
-        processor.connect(zeroGain);
-        zeroGain.connect(inputCtx.destination);
-        processorRef.current = processor;
-      };
-
-      ws.onmessage = (event) => {
-        let msg: {
-          type?: string;
-          data?: string;
-          text?: string;
-          message?: string;
-        };
-        try {
-          msg = JSON.parse(event.data as string) as typeof msg;
-        } catch {
-          return;
-        }
-
-        if (msg.type === 'ready') {
-          liveSessionActiveRef.current = true;
-          setLiveStatus('connected');
-          return;
-        }
-
-        if (msg.type === 'audio' && msg.data && outputCtxRef.current && !liveSpeakerMutedRef.current) {
-          const ctx = outputCtxRef.current;
-          const buffer = base64Pcm16ToAudioBuffer(ctx, msg.data);
-          const startTime = Math.max(ctx.currentTime, nextStartTimeRef.current);
-          const srcNode = ctx.createBufferSource();
-          srcNode.buffer = buffer;
-          srcNode.connect(ctx.destination);
-          srcNode.start(startTime);
-          nextStartTimeRef.current = startTime + buffer.duration;
-          activeSourcesRef.current.push(srcNode);
-
-          setIsAiSpeaking(true);
-          setAiAudioLevel(computeOutputBufferRms(buffer));
-
-          srcNode.onended = () => {
-            activeSourcesRef.current = activeSourcesRef.current.filter((n) => n !== srcNode);
-            if (activeSourcesRef.current.length === 0) {
-              setIsAiSpeaking(false);
-              setAiAudioLevel(0);
-            }
-          };
-          return;
-        }
-
-        if (msg.type === 'interrupted') {
-          stopAllAiAudioPlayback();
-          commitLiveSpeakerBuffer('interviewer');
-          return;
-        }
-
-        if (msg.type === 'inputTranscript' && msg.text) {
-          if (liveOutputBufferRef.current.trim()) {
-            commitLiveSpeakerBuffer('interviewer');
-          }
-          liveInputBufferRef.current += msg.text;
-          setLiveInputDraft(liveInputBufferRef.current);
-          setLastCandidateActivitySec(elapsedSecRef.current);
-          return;
-        }
-
-        if (msg.type === 'outputTranscript' && msg.text) {
-          if (liveInputBufferRef.current.trim()) {
-            commitLiveSpeakerBuffer('candidate');
-          }
-          liveOutputBufferRef.current += msg.text;
-          setLiveOutputDraft(liveOutputBufferRef.current);
-          return;
-        }
-
-        if (msg.type === 'turnComplete') {
-          commitLiveSpeakerBuffer('candidate');
-          commitLiveSpeakerBuffer('interviewer');
-          setNodTrigger((n) => n + 1);
-          return;
-        }
-
-        if (msg.type === 'error') {
-          stopLiveVoiceSession(true, true);
-          setLiveFallbackActive(true);
-          return;
-        }
-
-        if (msg.type === 'closed') {
-          if (liveSessionActiveRef.current) {
-            stopLiveVoiceSession(true);
-          }
-        }
-      };
-
-      ws.onerror = () => {
-        stopLiveVoiceSession(true, true);
-        setLiveFallbackActive(true);
-      };
-    } catch {
-      stopLiveVoiceSession(true, true);
-      setLiveFallbackActive(true);
-    }
+    speakInterviewerReply(opener);
   };
 
   useEffect(() => {
@@ -522,7 +548,7 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
   // Initialize state whenever the active round step changes (1 -> 6)
   useEffect(() => {
     if (!activeMock || !activeRoundStep) return;
-    stopLiveVoiceSession(true);
+    endVoiceConversation();
     if (audioRecRef.current) {
       audioRecRef.current.cancel();
       audioRecRef.current = null;
@@ -530,10 +556,13 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
     }
 
     setGcaGateUnlocked(false);
+    gcaGateUnlockedRef.current = false;
     setRoundBriefingOpen(true);
     setClarifyingInput('');
     setClarifyingNotes('');
+    clarifyingNotesRef.current = '';
     setActiveSev1Incident(null);
+    activeSev1IncidentRef.current = null;
     setScratchpad(activeRoundStep.starterCode || '');
     setSqlPreviewOutput(null);
     setFinalScorecard(null);
@@ -541,11 +570,6 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
     setElapsedSec(0);
     setLastCandidateActivitySec(0);
     setThinkAloudNudgeDismissed(false);
-    setLiveFallbackActive(false);
-    liveInputBufferRef.current = '';
-    liveOutputBufferRef.current = '';
-    setLiveInputDraft('');
-    setLiveOutputDraft('');
 
     const intro = `Hi, I am ${activeRoundStep.interviewer.name}, ${activeRoundStep.interviewer.role} on ${activeRoundStep.interviewer.team}. Welcome to ${activeRoundStep.roundLabel} of ${activeMock.code}. Before writing code or drawing diagrams, take up to 2 minutes to ask clarifying questions: ${activeRoundStep.questionPrompt}`;
     setTranscript([{ speaker: 'interviewer', text: intro }]);
@@ -553,7 +577,7 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
     const timer = setInterval(() => setElapsedSec((s) => s + 1), 1000);
     return () => {
       clearInterval(timer);
-      stopLiveVoiceSession(true);
+      endVoiceConversation();
       if (audioRecRef.current) {
         audioRecRef.current.cancel();
         audioRecRef.current = null;
@@ -563,7 +587,7 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
 
   useEffect(() => {
     transcriptEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [transcript, liveInputDraft, liveOutputDraft, aiThinking]);
+  }, [transcript, liveVoiceDraft, aiThinking]);
 
   const showThinkAloudNudge =
     gcaGateUnlocked &&
@@ -595,7 +619,7 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
           setLastCandidateActivitySec(elapsedSecRef.current);
         }
       } catch {
-        setLiveFallbackActive(true);
+        // Silently ignore transcription failures and keep text input available
       } finally {
         setTranscribingTarget(null);
       }
@@ -607,12 +631,17 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
       audioRecRef.current = null;
     }
 
+    if (isInterviewerSpeakingRef.current) {
+      cancelInterviewerSpeech();
+    }
+    stopSpeechRecognition();
+
     try {
       const handle = await startMicRecording();
       audioRecRef.current = handle;
       setRecordingTarget(target);
     } catch {
-      setLiveFallbackActive(true);
+      // Silently ignore mic errors and keep text input available
     }
   };
 
@@ -623,6 +652,10 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
   ) => {
     if (!activeMock || !activeRoundStep) return;
     setAiThinking(true);
+    aiThinkingRef.current = true;
+    if (voiceCallActiveRef.current) {
+      setVoicePhase('thinking');
+    }
 
     const turnParams = {
       mockTitle: activeMock.title,
@@ -635,39 +668,111 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
       followUps: activeRoundStep.followUps,
       clarifyingNotes: clarifyText,
       transcript: turnTranscript,
-      candidateCodeOrNotes: scratchpad,
-      targetLevel,
+      candidateCodeOrNotes: scratchpadRef.current,
+      targetLevel: targetLevelRef.current,
       sev1Incident: incidentText,
       finishInterview: false,
     };
 
+    let replyText = '';
     try {
       const data = await runMockInterviewTurn(turnParams);
-      if (data.offlineFallback) {
-        setLiveFallbackActive(true);
-      }
-      const replyText =
-        data.reply || buildDeterministicMockTurnReply(turnParams);
+      replyText = data.reply || buildDeterministicMockTurnReply(turnParams);
       setTranscript((prev) => [...prev, { speaker: 'interviewer', text: replyText }]);
       setNodTrigger((n) => n + 1);
     } catch {
-      setLiveFallbackActive(true);
-      const fallbackReply = buildDeterministicMockTurnReply(turnParams);
-      setTranscript((prev) => [...prev, { speaker: 'interviewer', text: fallbackReply }]);
+      replyText = buildDeterministicMockTurnReply(turnParams);
+      setTranscript((prev) => [...prev, { speaker: 'interviewer', text: replyText }]);
       setNodTrigger((n) => n + 1);
     } finally {
       setAiThinking(false);
+      aiThinkingRef.current = false;
     }
+
+    if (voiceCallActiveRef.current && replyText) {
+      speakInterviewerReply(replyText);
+    }
+  };
+
+  const processCandidateUtteranceOrTurn = async (rawText: string) => {
+    if (!activeMock || !activeRoundStep || aiThinkingRef.current) return;
+    const text = rawText.trim();
+    if (!text) return;
+
+    setLastCandidateActivitySec(elapsedSecRef.current);
+    setThinkAloudNudgeDismissed(false);
+
+    // Auto-sync Step 1 (2-Min GCA Gate) & Shared Interview Pad when clarifying questions are asked first
+    if (!gcaGateUnlockedRef.current) {
+      setClarifyingNotes(text);
+      clarifyingNotesRef.current = text;
+      setClarifyingInput('');
+      setGcaGateUnlocked(true);
+      gcaGateUnlockedRef.current = true;
+      setRoundBriefingOpen(false);
+
+      const nextTranscript: TranscriptTurn[] = [
+        ...transcriptRef.current,
+        { speaker: 'candidate', text: `[GCA Clarifying Questions] ${text}` },
+      ];
+      transcriptRef.current = nextTranscript;
+      setTranscript(nextTranscript);
+
+      await sendInterviewTurnRequest(
+        nextTranscript,
+        text,
+        activeSev1IncidentRef.current || undefined
+      );
+      return;
+    }
+
+    const candidateTurnsCount = transcriptRef.current.filter((t) => t.speaker === 'candidate').length;
+    let incidentForTurn = activeSev1IncidentRef.current;
+    const autoDropSev1 =
+      targetLevelRef.current === 'L5' &&
+      gcaGateUnlockedRef.current &&
+      !incidentForTurn &&
+      candidateTurnsCount >= 1;
+    if (autoDropSev1) {
+      incidentForTurn = SEV1_INCIDENTS[Math.floor(Math.random() * SEV1_INCIDENTS.length)];
+      setActiveSev1Incident(incidentForTurn);
+      activeSev1IncidentRef.current = incidentForTurn;
+    }
+
+    const nextTranscript: TranscriptTurn[] = [
+      ...transcriptRef.current,
+      { speaker: 'candidate', text },
+      ...(autoDropSev1 && incidentForTurn
+        ? [{ speaker: 'interviewer' as const, text: `🚨 [LIVE SEV-1 PRODUCTION ALERT] ${incidentForTurn}` }]
+        : []),
+    ];
+    transcriptRef.current = nextTranscript;
+    setTranscript(nextTranscript);
+
+    await sendInterviewTurnRequest(
+      nextTranscript,
+      clarifyingNotesRef.current,
+      incidentForTurn || undefined
+    );
+  };
+
+  submitVoiceTurnRef.current = (spokenText: string) => {
+    void processCandidateUtteranceOrTurn(spokenText);
   };
 
   const handleSubmitClarifyingGate = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!activeMock || !activeRoundStep || aiThinking) return;
+    if (isInterviewerSpeakingRef.current) {
+      cancelInterviewerSpeech();
+    }
     const msgText =
       clarifyingInput.trim() ||
       'Clarifying Qs: Checking scale SLA, out-of-order late arrival bounds, and key cardinality/skew assumptions before coding.';
     setClarifyingNotes(msgText);
+    clarifyingNotesRef.current = msgText;
     setGcaGateUnlocked(true);
+    gcaGateUnlockedRef.current = true;
     setRoundBriefingOpen(false);
     setLastCandidateActivitySec(elapsedSec);
 
@@ -675,18 +780,9 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
       ...transcript,
       { speaker: 'candidate', text: `[GCA Clarifying Questions] ${msgText}` },
     ];
+    transcriptRef.current = nextTranscript;
     setTranscript(nextTranscript);
     setClarifyingInput('');
-
-    if (voiceMode === 'live' && liveSessionActiveRef.current && wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(
-        JSON.stringify({
-          type: 'text',
-          text: `The candidate submitted their GCA Clarifying Questions and unlocked the shared editor: "${msgText}". Briefly answer these constraints and invite them to start walking through their solution.`,
-        })
-      );
-      return;
-    }
 
     await sendInterviewTurnRequest(nextTranscript, msgText, activeSev1Incident || undefined);
   };
@@ -696,57 +792,22 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
     const candidates = SEV1_INCIDENTS.filter((inc) => inc !== activeSev1Incident);
     const chosen = candidates[Math.floor(Math.random() * candidates.length)] || SEV1_INCIDENTS[0];
     setActiveSev1Incident(chosen);
+    activeSev1IncidentRef.current = chosen;
     setTranscript((prev) => [...prev, { speaker: 'interviewer', text: `🚨 [LIVE SEV-1 PRODUCTION ALERT] ${chosen}` }]);
-
-    if (voiceMode === 'live' && liveSessionActiveRef.current && wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(
-        JSON.stringify({
-          type: 'text',
-          text: `URGENT SEV-1 INCIDENT CURVEBALL TRIGGERED: "${chosen}". Deliver this alert to the candidate right now and ask for their first 15 minutes of triage.`,
-        })
-      );
+    if (voiceCallActiveRef.current) {
+      speakInterviewerReply(`Heads up, we just got paged on a live Sev-1 incident. ${chosen}`);
     }
   };
 
   const handleSendTurn = async (e?: React.FormEvent) => {
     e?.preventDefault();
     if (!activeMock || !activeRoundStep || !candidateInput.trim() || aiThinking) return;
-
-    setLastCandidateActivitySec(elapsedSec);
-    setThinkAloudNudgeDismissed(false);
-
-    const candidateTurnsCount = transcript.filter((t) => t.speaker === 'candidate').length;
-    let incidentForTurn = activeSev1Incident;
-    const autoDropSev1 = targetLevel === 'L5' && gcaGateUnlocked && !activeSev1Incident && candidateTurnsCount >= 1;
-    if (autoDropSev1) {
-      incidentForTurn = SEV1_INCIDENTS[Math.floor(Math.random() * SEV1_INCIDENTS.length)];
-      setActiveSev1Incident(incidentForTurn);
+    if (isInterviewerSpeakingRef.current) {
+      cancelInterviewerSpeech();
     }
-
     const userText = candidateInput.trim();
-    const nextTranscript: TranscriptTurn[] = [
-      ...transcript,
-      { speaker: 'candidate', text: userText },
-      ...(autoDropSev1 && incidentForTurn
-        ? [{ speaker: 'interviewer' as const, text: `🚨 [LIVE SEV-1 PRODUCTION ALERT] ${incidentForTurn}` }]
-        : []),
-    ];
-    setTranscript(nextTranscript);
     setCandidateInput('');
-
-    if (voiceMode === 'live' && liveSessionActiveRef.current && wsRef.current?.readyState === WebSocket.OPEN) {
-      wsRef.current.send(
-        JSON.stringify({
-          type: 'text',
-          text: autoDropSev1 && incidentForTurn
-            ? `Candidate response: "${userText}". Current editor buffer:\n${scratchpad || '(empty)'}\n\nRespond briefly, then immediately pivot to this SEV-1 alert: ${incidentForTurn}`
-            : `Candidate typed: "${userText}". Current editor buffer:\n${scratchpad || '(empty)'}\n\nRespond concisely by voice and ask one sharp follow-up.`,
-        })
-      );
-      return;
-    }
-
-    await sendInterviewTurnRequest(nextTranscript, clarifyingNotes, incidentForTurn || undefined);
+    await processCandidateUtteranceOrTurn(userText);
   };
 
   const triggerVerdictBurst = (verdict: string) => {
@@ -759,10 +820,8 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
 
   const handleFinishAndGrade = async () => {
     if (!activeMock || !activeRoundStep || aiThinking) return;
-    const fullTranscript = getFlushedTranscriptSnapshot();
-    if (voiceMode === 'live') {
-      stopLiveVoiceSession(true);
-    }
+    endVoiceConversation();
+    const fullTranscript = transcriptRef.current;
 
     setAiThinking(true);
 
@@ -803,13 +862,9 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
 
     try {
       const data = await runMockInterviewTurn(evalParams);
-      if (data.offlineFallback) {
-        setLiveFallbackActive(true);
-      }
       const card: ScorecardData = data.scorecard || buildDeterministicMockScorecard(evalParams);
       commitScorecard(card);
     } catch {
-      setLiveFallbackActive(true);
       commitScorecard(buildDeterministicMockScorecard(evalParams));
     } finally {
       setAiThinking(false);
@@ -921,49 +976,10 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
                 {activeSev1Incident ? '🚨 Drop Another Sev-1' : '🚨 Drop Live Sev-1 Alert'}
               </button>
             )}
-            {/* Live Voice Mode vs Text Mode Toggle */}
-            <div className="flex items-center p-0.5 rounded-lg border border-subtle bg-canvas text-[11px] font-semibold shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  if (voiceMode !== 'live') startLiveVoiceSession();
-                }}
-                className={`px-2.5 py-1 rounded-md transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 ${
-                  voiceMode === 'live'
-                    ? 'bg-accent text-accent-contrast'
-                    : 'text-muted hover:text-primary'
-                }`}
-              >
-                <Radio className="w-3 h-3" />
-                🎙️ Live Voice Mode (Gemini Live API)
-              </button>
-              <button
-                type="button"
-                onClick={() => stopLiveVoiceSession(true)}
-                className={`px-2.5 py-1 rounded-md transition-colors flex items-center gap-1 whitespace-nowrap shrink-0 ${
-                  voiceMode === 'text'
-                    ? 'bg-card border border-subtle text-primary shadow-sm'
-                    : 'text-muted hover:text-primary'
-                }`}
-              >
-                <MessageSquare className="w-3 h-3" />
-                💬 Text Mode
-              </button>
-            </div>
             <span className="px-3 py-1.5 rounded-lg border border-subtle bg-canvas font-mono text-xs tabular-nums flex items-center gap-1.5 text-primary whitespace-nowrap shrink-0">
               <Clock className="w-3.5 h-3.5 text-accent" />
               {formatTimer(elapsedSec)}
             </span>
-            {voiceMode === 'live' && (
-              <button
-                type="button"
-                onClick={() => setLiveSpeakerMuted((v) => !v)}
-                title={liveSpeakerMuted ? 'Unmute Interviewer Audio' : 'Mute Interviewer Audio'}
-                className="btn-tactile p-2 rounded-lg border border-subtle bg-canvas text-muted hover:text-primary hover:border-accent shrink-0"
-              >
-                {liveSpeakerMuted ? <VolumeX className="w-4 h-4 text-danger" /> : <Volume2 className="w-4 h-4 text-accent" />}
-              </button>
-            )}
             <button
               disabled={aiThinking}
               onClick={handleFinishAndGrade}
@@ -973,8 +989,8 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
             </button>
             <button
               onClick={() => {
+                endVoiceConversation();
                 setMockSubView('studio');
-                stopLiveVoiceSession(true);
                 onClearCustomMock?.();
                 onSelectMockNumber(null);
               }}
@@ -1112,154 +1128,213 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           {/* Left: Distinct Specialist Interviewer Video + Live Waveform Ring + Transcript */}
           <div className="lg:col-span-5 rounded-xl border border-subtle bg-card flex flex-col h-[640px] lg:h-[700px] lg:sticky lg:top-20 overflow-hidden">
-            <div className="relative p-4 bg-editor border-b border-subtle flex flex-col items-center gap-2.5">
-              {/* Outer Real-Time Audio Waveform Ring Container */}
-              {(() => {
-                const isLiveConnected = voiceMode === 'live' && liveStatus === 'connected';
-                const isLiveListening = isLiveConnected && !liveMicMuted && !isAiSpeaking;
-                const activeLevel = isAiSpeaking ? aiAudioLevel : isLiveListening ? micAudioLevel : 0;
-                const ringGlowPx = Math.round(14 + activeLevel * 28);
-                return (
-                  <div className="relative w-full max-w-[340px] flex items-center justify-center">
-                    {(isAiSpeaking || isLiveListening) && (
-                      <div
-                        className="absolute -inset-1.5 rounded-2xl pointer-events-none transition-all duration-75"
-                        style={{
-                          border: isAiSpeaking
-                            ? '2px solid rgba(var(--accent-rgb), 0.78)'
-                            : '2px solid rgba(16, 185, 129, 0.72)',
-                          boxShadow: isAiSpeaking
-                            ? `0 0 ${ringGlowPx}px rgba(var(--accent-rgb), ${0.28 + activeLevel * 0.52})`
-                            : `0 0 ${ringGlowPx}px rgba(16, 185, 129, ${0.22 + activeLevel * 0.45})`,
-                          transform: `scale(${1 + activeLevel * 0.028})`,
-                        }}
-                      />
-                    )}
-                    <div
-                      className={`relative w-full aspect-[4/3] rounded-xl overflow-hidden border-2 transition-all duration-150 ${
-                        isAiSpeaking
-                          ? 'border-accent'
-                          : isLiveListening
-                          ? 'border-[#10B981]/80'
-                          : 'border-subtle'
+            <div className="relative p-4 bg-editor border-b border-subtle flex flex-col items-center gap-3">
+              <div className="relative w-full max-w-[340px] flex items-center justify-center">
+                <div
+                  className={`relative w-full aspect-[4/3] rounded-xl overflow-hidden border-2 transition-all duration-150 ${
+                    isInterviewerSpeaking || aiThinking
+                      ? 'border-accent'
+                      : voiceCallActive && voicePhase === 'listening'
+                      ? 'border-[#10B981]/80'
+                      : 'border-subtle'
+                  }`}
+                >
+                  <AnimeCharacterAvatar
+                    profile={currentInterviewer}
+                    isSpeaking={isInterviewerSpeaking || aiThinking}
+                    isLiveListening={voiceCallActive && voicePhase === 'listening' && !isInterviewerSpeaking}
+                    audioLevel={isInterviewerSpeaking ? 0.68 : voiceCallActive && voicePhase === 'listening' ? 0.36 : aiThinking ? 0.35 : 0}
+                    nodTrigger={nodTrigger}
+                    size="studio"
+                  />
+
+                  {/* Voice Call / Interactive Mode Status Pill */}
+                  <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 z-20">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold backdrop-blur-md border flex items-center gap-1.5 ${
+                        voiceCallActive
+                          ? isInterviewerSpeaking
+                            ? 'bg-accent/25 border-accent/65 text-white'
+                            : aiThinking
+                            ? 'bg-amber-500/20 border-amber-400/60 text-amber-100'
+                            : 'bg-[#10B981]/25 border-[#10B981]/60 text-emerald-100'
+                          : 'bg-black/70 border-[#10B981]/50 text-emerald-100'
                       }`}
                     >
-                      <AnimeCharacterAvatar
-                        profile={currentInterviewer}
-                        isSpeaking={isAiSpeaking}
-                        isLiveListening={isLiveListening}
-                        audioLevel={activeLevel}
-                        nodTrigger={nodTrigger}
-                        size="studio"
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          voiceCallActive
+                            ? isInterviewerSpeaking
+                              ? 'bg-accent animate-pulse'
+                              : aiThinking
+                              ? 'bg-amber-400 animate-pulse'
+                              : 'bg-[#10B981] animate-pulse'
+                            : 'bg-[#10B981]'
+                        }`}
+                        aria-hidden="true"
                       />
+                      <span>
+                        {voiceCallActive
+                          ? isInterviewerSpeaking
+                            ? 'VOICE CALL · SPEAKING'
+                            : aiThinking
+                            ? 'VOICE CALL · THINKING'
+                            : 'VOICE CALL · LISTENING'
+                          : 'INTERACTIVE TEXT MODE'}
+                      </span>
+                    </span>
 
-                      {/* Live Mode Status Pill */}
-                      <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-2 z-20">
-                        <span
-                          className={`px-2 py-0.5 rounded-md text-[10px] font-mono font-bold backdrop-blur-md border flex items-center gap-1.5 ${
-                            voiceMode === 'live'
-                              ? liveStatus === 'connected'
-                                ? isAiSpeaking
-                                  ? 'bg-accent/25 border-accent/60 text-white'
-                                  : 'bg-[#10B981]/20 border-[#10B981]/60 text-emerald-200'
-                                : 'bg-amber-500/20 border-amber-500/50 text-amber-200'
-                              : 'bg-black/65 border-white/15 text-zinc-300'
-                          }`}
-                        >
-                          <span
-                            className={`w-1.5 h-1.5 rounded-full ${
-                              voiceMode === 'live'
-                                ? liveStatus === 'connected'
-                                  ? isAiSpeaking
-                                    ? 'bg-accent animate-pulse'
-                                    : 'bg-[#10B981] animate-pulse'
-                                  : 'bg-amber-400 animate-pulse'
-                                : 'bg-zinc-400'
-                            }`}
-                          />
-                          {voiceMode === 'live'
-                            ? liveStatus === 'connecting'
-                              ? 'CONNECTING GEMINI LIVE...'
-                              : isAiSpeaking
-                              ? 'LIVE VOICE · SPEAKING'
-                              : liveMicMuted
-                              ? 'LIVE VOICE · MIC MUTED'
-                              : 'LIVE VOICE · LISTENING'
-                            : liveFallbackActive
-                            ? 'TEXT MODE · OFFLINE FALLBACK READY'
-                            : 'TEXT MODE'}
-                        </span>
+                    {voiceCallActive && voicePhase === 'listening' && !isInterviewerSpeaking && (
+                      <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-[#10B981]/25 border border-[#10B981]/60 text-emerald-100 backdrop-blur-md flex items-center gap-1">
+                        <Mic className="w-3 h-3 text-[#10B981] animate-pulse" />
+                        Mic Live
+                      </span>
+                    )}
+                  </div>
 
-                        {voiceMode === 'live' && liveStatus === 'connected' && (
-                          <button
-                            type="button"
-                            onClick={() => setLiveMicMuted((m) => !m)}
-                            className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border backdrop-blur-md flex items-center gap-1 ${
-                              liveMicMuted
-                                ? 'bg-[#EF4444]/85 border-[#EF4444] text-white'
-                                : 'bg-black/60 border-white/20 text-zinc-100 hover:border-accent'
-                            }`}
-                          >
-                            {liveMicMuted ? <MicOff className="w-3 h-3" /> : <Mic className="w-3 h-3 text-[#10B981]" />}
-                            {liveMicMuted ? 'Muted' : 'Mic On'}
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent p-3 flex items-end justify-between z-20">
-                        <div>
-                          <div className="text-xs font-bold text-white">{currentInterviewer.name}</div>
-                          <div className="text-[10px] text-zinc-300">
-                            {currentInterviewer.role} · {currentInterviewer.team}
-                          </div>
-                        </div>
-                        {/* Real-Time Waveform Bars */}
-                        <div className="flex items-end gap-0.5 h-5" aria-hidden="true">
-                          {[0.42, 0.88, 0.62, 1, 0.72, 0.5, 0.84].map((weight, idx) => {
-                            const barLevel = isAiSpeaking || isLiveListening ? Math.max(0.18, activeLevel) : 0;
-                            const px =
-                              barLevel > 0 ? Math.max(4, Math.round(weight * barLevel * 20)) : 4;
-                            return (
-                              <span
-                                key={idx}
-                                className={`w-1 rounded-full transition-all duration-75 ${
-                                  isAiSpeaking
-                                    ? 'bg-accent opacity-100'
-                                    : isLiveListening
-                                    ? 'bg-[#10B981] opacity-95'
-                                    : 'bg-accent opacity-30'
-                                }`}
-                                style={{ height: `${px}px` }}
-                              />
-                            );
-                          })}
-                        </div>
+                  <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent p-3 flex items-end justify-between z-20">
+                    <div>
+                      <div className="text-xs font-bold text-white">{currentInterviewer.name}</div>
+                      <div className="text-[10px] text-zinc-300">
+                        {currentInterviewer.role} · {currentInterviewer.team}
                       </div>
                     </div>
+                    {/* Animated Audio Bars */}
+                    <div className="flex items-end gap-0.5 h-5" aria-hidden="true">
+                      {[0.42, 0.88, 0.62, 1, 0.72, 0.5, 0.84].map((weight, idx) => {
+                        const waveMod = isInterviewerSpeaking
+                          ? 0.45 + 0.55 * Math.abs(Math.sin((speakingWaveTick + idx) * 1.15))
+                          : aiThinking
+                          ? 0.65
+                          : voiceCallActive && voicePhase === 'listening'
+                          ? 0.42
+                          : 0;
+                        const px = waveMod > 0 ? Math.max(4, Math.round(weight * waveMod * 20)) : 4;
+                        return (
+                          <span
+                            key={idx}
+                            className={`w-1 rounded-full transition-all duration-150 ${
+                              isInterviewerSpeaking || aiThinking
+                                ? 'bg-accent opacity-100'
+                                : voiceCallActive && voicePhase === 'listening'
+                                ? 'bg-[#10B981] opacity-90'
+                                : 'bg-accent opacity-30'
+                            }`}
+                            style={{ height: `${px}px` }}
+                          />
+                        );
+                      })}
+                    </div>
                   </div>
-                );
-              })()}
+                </div>
+              </div>
 
-              {/* Quick Live Call CTA inside Video Stage when in Text Mode */}
-              <div className="w-full max-w-[340px] flex items-center justify-between gap-2 text-[11px]">
-                {voiceMode === 'text' ? (
+              {/* Start / Stop Two-Way Voice Conversation + Natural Voice & Pacing Controls */}
+              <div className="w-full max-w-[340px] flex flex-col gap-2">
+                {!voiceCallActive ? (
                   <button
                     type="button"
-                    onClick={startLiveVoiceSession}
-                    className="btn-tactile w-full py-1.5 px-3 rounded-lg bg-accent/15 border border-accent/45 text-accent font-semibold hover:bg-accent/25 flex items-center justify-center gap-1.5"
+                    onClick={startVoiceConversation}
+                    className="btn-tactile w-full py-2 px-3 rounded-lg bg-accent text-accent-contrast text-xs font-bold hover:bg-accent-hover flex items-center justify-center gap-2 shadow-sm"
                   >
-                    <Radio className="w-3.5 h-3.5" />
-                    🎙️ Switch to Real-Time Voice Call (Gemini Live API)
+                    <PhoneCall className="w-3.5 h-3.5" />
+                    <span>🎙️ Talk to Interviewer</span>
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() => stopLiveVoiceSession(true)}
-                    className="btn-tactile w-full py-1.5 px-3 rounded-lg bg-elevated border border-subtle text-primary font-semibold hover:border-accent hover:text-accent flex items-center justify-center gap-1.5"
-                  >
-                    <MessageSquare className="w-3.5 h-3.5" />
-                    💬 Switch to Quiet Text Mode
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleBargeInMicClick}
+                      className={`btn-tactile flex-1 py-2 px-3 rounded-lg border text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                        isInterviewerSpeaking
+                          ? 'bg-accent/20 border-accent text-accent hover:bg-accent/30'
+                          : 'bg-[#10B981]/15 border-[#10B981]/50 text-[#10B981]'
+                      }`}
+                    >
+                      <Mic className={`w-3.5 h-3.5 ${!isInterviewerSpeaking && !aiThinking ? 'animate-pulse' : ''}`} />
+                      <span>
+                        {isInterviewerSpeaking
+                          ? 'Interrupt & Speak'
+                          : aiThinking
+                          ? 'Thinking...'
+                          : 'Listening (Speak)'}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={endVoiceConversation}
+                      className="btn-tactile py-2 px-3 rounded-lg border border-danger/50 bg-danger/10 text-danger text-xs font-bold hover:bg-danger/20 flex items-center justify-center gap-1.5 shrink-0"
+                    >
+                      <Square className="w-3 h-3 fill-current" />
+                      <span>⏹️ Stop Voice</span>
+                    </button>
+                  </div>
+                )}
+
+                {/* Compact Voice Dropdown + Rate & Pitch Controls */}
+                <div className="rounded-lg border border-subtle bg-card/85 px-2.5 py-2 space-y-1.5 text-[10px]">
+                  <div className="flex items-center gap-2">
+                    <Volume2 className="w-3.5 h-3.5 text-accent shrink-0" />
+                    <label htmlFor="mock-voice-select" className="text-muted font-semibold shrink-0">
+                      Voice
+                    </label>
+                    <select
+                      id="mock-voice-select"
+                      value={voicePrefs.voiceUri}
+                      onChange={(e) => setVoicePrefs((prev) => ({ ...prev, voiceUri: e.target.value }))}
+                      className="flex-1 min-w-0 rounded border border-subtle bg-canvas text-primary px-1.5 py-0.5 text-[10px] focus:outline-none focus:border-accent truncate"
+                    >
+                      <option value="auto">Auto Natural (Best English Voice)</option>
+                      {availableVoices.map((v) => (
+                        <option key={`${v.voiceURI}-${v.name}`} value={v.voiceURI}>
+                          {v.name} ({v.lang})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5 pt-0.5">
+                    <label className="flex items-center gap-1.5 text-muted">
+                      <span className="font-semibold shrink-0">Pace</span>
+                      <input
+                        type="range"
+                        min={0.95}
+                        max={1.15}
+                        step={0.01}
+                        value={voicePrefs.rate}
+                        onChange={(e) =>
+                          setVoicePrefs((prev) => ({ ...prev, rate: parseFloat(e.target.value) }))
+                        }
+                        className="w-full accent-[var(--accent-primary)] h-1 cursor-pointer"
+                      />
+                      <span className="font-mono text-primary tabular-nums shrink-0">
+                        {voicePrefs.rate.toFixed(2)}x
+                      </span>
+                    </label>
+                    <label className="flex items-center gap-1.5 text-muted">
+                      <span className="font-semibold shrink-0">Pitch</span>
+                      <input
+                        type="range"
+                        min={0.95}
+                        max={1.06}
+                        step={0.01}
+                        value={voicePrefs.pitch}
+                        onChange={(e) =>
+                          setVoicePrefs((prev) => ({ ...prev, pitch: parseFloat(e.target.value) }))
+                        }
+                        className="w-full accent-[var(--accent-primary)] h-1 cursor-pointer"
+                      />
+                      <span className="font-mono text-primary tabular-nums shrink-0">
+                        {voicePrefs.pitch.toFixed(2)}
+                      </span>
+                    </label>
+                  </div>
+                </div>
+
+                {voiceCallActive && (!speechRecognitionSupported || speechBlockedNote) && (
+                  <p className="text-[10px] text-muted text-center leading-snug">
+                    {speechBlockedNote ||
+                      'Live browser speech recognition is unavailable here—type in the input box below and still hear natural voice replies.'}
+                  </p>
                 )}
               </div>
             </div>
@@ -1282,25 +1357,34 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
                   <p className="text-primary/90 leading-relaxed">{t.text}</p>
                 </motion.div>
               ))}
-              {liveInputDraft && (
-                <div className="ml-6 p-3 rounded-lg bg-accent/10 border border-dashed border-accent/45">
-                  <div className="font-semibold text-[11px] text-success mb-1">
-                    🎙️ You (Speaking live...)
+              {voiceCallActive && liveVoiceDraft && (
+                <div className="ml-6 p-3 rounded-lg bg-accent/10 border border-dashed border-[#10B981]/60 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-[11px] text-[#10B981] flex items-center gap-1.5">
+                      <Mic className="w-3 h-3 animate-pulse" />
+                      You (Speaking live...)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const pending = voiceBufferRef.current.trim();
+                        if (!pending) return;
+                        voiceBufferRef.current = '';
+                        setLiveVoiceDraft('');
+                        stopSpeechRecognition();
+                        void processCandidateUtteranceOrTurn(pending);
+                      }}
+                      className="px-2 py-0.5 rounded bg-accent text-accent-contrast text-[10px] font-bold hover:bg-accent-hover"
+                    >
+                      Send Now
+                    </button>
                   </div>
-                  <p className="text-primary/90 leading-relaxed">{liveInputDraft}</p>
-                </div>
-              )}
-              {liveOutputDraft && (
-                <div className="p-3 rounded-lg bg-canvas border border-dashed border-accent/45">
-                  <div className="font-semibold text-[11px] text-accent mb-1">
-                    🔊 {currentInterviewer.name} (Speaking live...)
-                  </div>
-                  <p className="text-primary/90 leading-relaxed">{liveOutputDraft}</p>
+                  <p className="text-primary/90 leading-relaxed">{liveVoiceDraft}</p>
                 </div>
               )}
               {aiThinking && (
                 <div className="text-xs text-accent px-2">
-                  ✨ {currentInterviewer.name} is evaluating your response &amp; buffer...
+                  ✨ {currentInterviewer.name} is thinking...
                 </div>
               )}
               <div ref={transcriptEndRef} />
@@ -1310,39 +1394,37 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
               onSubmit={handleSendTurn}
               className="p-3 border-t border-subtle flex items-center gap-2"
             >
-              {voiceMode === 'text' && (
-                <button
-                  type="button"
-                  disabled={transcribingTarget !== null}
-                  onClick={() => toggleAudioTranscription('turn')}
-                  title={
-                    recordingTarget === 'turn'
-                      ? 'Stop & Transcribe with Gemini Audio'
-                      : 'Record Technical Answer (Gemini Audio Transcription)'
-                  }
-                  className={`btn-tactile px-2.5 py-2 rounded-lg border transition-colors flex items-center gap-1 text-[11px] font-semibold shrink-0 ${
-                    recordingTarget === 'turn'
-                      ? 'bg-danger text-white border-danger'
-                      : transcribingTarget === 'turn'
-                      ? 'bg-accent/20 text-accent border-accent/50'
-                      : 'border-subtle text-muted hover:border-accent hover:text-primary'
-                  }`}
-                >
-                  {recordingTarget === 'turn' ? (
-                    <>
-                      <Square className="w-3.5 h-3.5 fill-current" />
-                      Stop
-                    </>
-                  ) : transcribingTarget === 'turn' ? (
-                    'Transcribing...'
-                  ) : (
-                    <>
-                      <Mic className="w-3.5 h-3.5" />
-                      Dictate
-                    </>
-                  )}
-                </button>
-              )}
+              <button
+                type="button"
+                disabled={transcribingTarget !== null}
+                onClick={() => toggleAudioTranscription('turn')}
+                title={
+                  recordingTarget === 'turn'
+                    ? 'Stop & Transcribe with Gemini Audio'
+                    : 'Record Technical Answer (Gemini Audio Transcription)'
+                }
+                className={`btn-tactile px-2.5 py-2 rounded-lg border transition-colors flex items-center gap-1 text-[11px] font-semibold shrink-0 ${
+                  recordingTarget === 'turn'
+                    ? 'bg-danger text-white border-danger'
+                    : transcribingTarget === 'turn'
+                    ? 'bg-accent/20 text-accent border-accent/50'
+                    : 'border-subtle text-muted hover:border-accent hover:text-primary'
+                }`}
+              >
+                {recordingTarget === 'turn' ? (
+                  <>
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                    Stop
+                  </>
+                ) : transcribingTarget === 'turn' ? (
+                  'Transcribing...'
+                ) : (
+                  <>
+                    <Mic className="w-3.5 h-3.5" />
+                    Dictate
+                  </>
+                )}
+              </button>
               <input
                 type="text"
                 value={candidateInput}
@@ -1350,8 +1432,8 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
                 placeholder={
                   recordingTarget === 'turn'
                     ? 'Recording... click Stop to transcribe DE terms'
-                    : voiceMode === 'live'
-                    ? 'Speak aloud or send a quick text note...'
+                    : voiceCallActive
+                    ? 'Speak aloud or type a quick note...'
                     : 'Type or click Dictate (Gemini Transcribe)...'
                 }
                 className="flex-1 px-3 py-2 text-xs rounded-lg border border-subtle bg-canvas text-primary focus:outline-none focus:border-accent"
@@ -1378,12 +1460,15 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
                 Shared Interview Pad ({currentInterviewer.name} inspects live)
               </span>
               <div className="flex flex-wrap items-center gap-2.5">
-                {voiceMode === 'text' && liveStatus !== 'connected' && (
-                  <span className="px-2.5 py-0.5 rounded-full bg-secondary border border-subtle text-[11px] font-medium text-muted flex items-center gap-1.5 whitespace-nowrap">
-                    <span className="w-1.5 h-1.5 rounded-full bg-success shrink-0" aria-hidden="true" />
-                    <span>Text Mode · Offline Fallback Ready</span>
-                  </span>
-                )}
+                <span className="px-2.5 py-0.5 rounded-full bg-secondary border border-subtle text-[10px] font-mono font-semibold text-primary flex items-center gap-1.5 whitespace-nowrap">
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                      voiceCallActive ? 'bg-[#10B981] animate-pulse' : 'bg-[#10B981]'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span>{voiceCallActive ? 'VOICE CONVERSATION ACTIVE' : 'INTERACTIVE TEXT MODE'}</span>
+                </span>
                 {gcaGateUnlocked && activeRoundStep.datasetId && activeRoundStep.workspaceMode === 'ide' && (
                   <button
                     onClick={handleRunScratchpadSql}
@@ -1484,6 +1569,13 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
 
               return (
                 <div className="flex flex-col">
+                  {clarifyingNotes && (
+                    <div className="px-4 py-2 bg-secondary border-b border-subtle flex items-center gap-2 text-[11px] text-primary">
+                      <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0" />
+                      <span className="font-semibold text-success shrink-0">GCA Clarifications Logged:</span>
+                      <span className="text-muted truncate">{clarifyingNotes}</span>
+                    </div>
+                  )}
                   <div className="p-3 bg-canvas border-b border-subtle shrink-0">
                     <MockRoundBriefingCard
                       briefing={roundBriefing}

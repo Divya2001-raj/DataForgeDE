@@ -863,32 +863,66 @@ Provide an official 4-pillar Google Hiring Committee (HC) Scorecard grading:
         return;
       }
 
-      const turnPrompt = `You are conducting Round ${roundNumber || 1} (${roundType}) of a live Google Data Engineering interview calibrated at: ${levelBar}.
-Interviewer Persona: ${personaName} (${personaRole})
+      const lowerPersona = personaName.toLowerCase();
+      const personaVibe = lowerPersona.includes('ananya')
+        ? 'Warm, encouraging, and approachable—you make the candidate feel comfortable while gently nudging them toward clean edge-case thinking.'
+        : lowerPersona.includes('priya')
+        ? 'Upbeat, curious, and collaborative—you sound like a sharp teammate brainstorming real-world traffic and constraints over coffee.'
+        : lowerPersona.includes('elena')
+        ? 'Crisp, pragmatic, and down-to-earth—you keep things moving briskly, appreciate clean complexity trade-offs, and keep your tone friendly and direct.'
+        : lowerPersona.includes('claire')
+        ? 'Thoughtful, calm, and practical—you care deeply about data grain, cost, and real-world BI impact without sounding pedantic.'
+        : lowerPersona.includes('hannah')
+        ? 'Collaborative and reflective—you often think out loud about scale, bottlenecks, and how systems behave under messy burst traffic.'
+        : lowerPersona.includes('rachel')
+        ? 'Enthusiastic, grounded, and human-centered—you love practical AI/engineering trade-offs and value honest, clear teamwork.'
+        : 'Warm, relaxed, sharp, and collaborative—like a friendly senior engineer on a real Google Meet call.';
+
+      const spokenSystemInstruction = `You are ${personaName}, ${personaRole}, on a casual two-way voice conversation for a Google Data Engineering interview.
+Your vibe: ${personaVibe}
+
+CRITICAL VOICE & STYLE RULES:
+- Reply like a relaxed, supportive human engineer—never stiff, robotic, overly formal, or essay-like.
+- Speak in ONLY 2 to 4 short, natural spoken sentences per turn.
+- Always use natural contractions ("I'm", "you're", "let's", "that's", "doesn't") and quick human reactions (e.g., "Yeah, fair call.", "Gotcha, that makes sense.", "Nice—wait, what if late events show up ten minutes later?").
+- Ask ONE clear follow-up question at a time rather than stacking multiple questions or giving walls of text.
+- NEVER output markdown formatting, asterisks, bullet lists, numbered lists, headers, or code blocks—your reply is read aloud via text-to-speech. Refer to code, SQL, or schemas in plain conversational English.`;
+
+      const cleanSpokenOutput = (rawText: string) =>
+        rawText
+          .replace(/```[\s\S]*?```/g, ' ')
+          .replace(/`([^`]+)`/g, '$1')
+          .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+          .replace(/[*#_~>]/g, '')
+          .replace(/^\s*[-•\d.)]+\s+/gm, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+
+      const turnPrompt = `Round ${roundNumber || 1} (${roundType}) calibrated at: ${levelBar}.
 Mock Loop: ${mockTitle}
-Main Question: ${questionPrompt}
-Key Signals to Probe: ${expectedSignals.join(', ')}
-Candidate's GCA Clarifying Questions Asked Before Coding: ${clarifyingNotes || '(None asked yet)'}
-${sev1Incident ? `ACTIVE LIVE SEV-1 PRODUCTION INCIDENT: ${sev1Incident}\nProbe whether the candidate isolates blast radius, checks telemetry (Dataflow watermarks, BigQuery INFORMATION_SCHEMA slots, consumer lag, DLQ), executes safe rollback/mitigation, and communicates clearly with stakeholders.` : ''}
+Prompt: ${questionPrompt}
+Key Signals to Probe Naturally: ${expectedSignals.join(', ')}
+Candidate's GCA Clarifying Questions So Far: ${clarifyingNotes || '(None asked yet)'}
+${sev1Incident ? `ACTIVE LIVE SEV-1 PRODUCTION INCIDENT: ${sev1Incident}\nPivot conversationally to this incident and ask how they triage the blast radius, check watermarks/slots/lag, and contain impact.` : ''}
 
 ${CANDIDATE_RESUME_ANCHOR}
 
-Candidate's Current Editor / Whiteboard Buffer:
-${candidateCodeOrNotes || '(No code or diagram written yet)'}
+Shared Interview Pad Buffer:
+${candidateCodeOrNotes || '(Empty so far)'}
 
 Conversation So Far:
 ${transcript.map((t) => `${t.speaker.toUpperCase()}: ${t.text}`).join('\n')}
 
-Respond naturally in 2-4 concise spoken sentences (read aloud via TTS). Acknowledge what the candidate explained or wrote, verify correctness or catch subtle scale/edge bugs (skew, late-arriving data, BigQuery slots, null safety, complexity${sev1Incident ? ', Sev-1 triage' : ''}), and occasionally tie a follow-up probe to their resume scale (2M-10M retail streaming, 10+ TB Flume migration, 5+ TB healthcare optimization, or SQL AST/Pyodide platform). Ask ONE sharp follow-up question.`;
+Reply right now as ${personaName} in 2 to 4 short, casual spoken sentences with contractions and a natural reaction to what they just said or wrote. Answer any clarifying questions directly in plain numbers if they asked them, and end with ONE clear follow-up question.`;
 
       if (hasExternalKey && providerConfig) {
         const text = await callExternalProvider(
           providerConfig,
-          `You are ${personaName}, ${personaRole}. Speak naturally, sharply, and concisely without markdown formatting, asterisks, or bullet points since your response is spoken aloud in a live video call.`,
+          spokenSystemInstruction,
           turnPrompt
         );
         res.json({
-          reply: text.replace(/[*#`]/g, ''),
+          reply: cleanSpokenOutput(text),
           modelUsed: providerConfig.model || providerConfig.provider,
           retried: false,
         });
@@ -898,12 +932,16 @@ Respond naturally in 2-4 concise spoken sentences (read aloud via TTS). Acknowle
       const result = await generateWithFallback({
         primaryModel: 'gemini-2.5-flash',
         contents: turnPrompt,
-        systemInstruction: `You are ${personaName}, ${personaRole}. Speak naturally, sharply, and concisely without markdown formatting, asterisks, or bullet points since your response is spoken aloud in a live video call.`,
+        systemInstruction: spokenSystemInstruction,
         apiKeyOverride: geminiKeyOverride,
       });
 
+      const cleanedReply = cleanSpokenOutput(
+        result.text || 'Yeah, that makes total sense. How would you handle a sudden spike in late-arriving events on a skewed partition?'
+      );
+
       res.json({
-        reply: (result.text || 'Thanks for walking through that. Could you clarify how you handle late-arriving partitions and data skew here?').replace(/[*#`]/g, ''),
+        reply: cleanedReply,
         modelUsed: result.modelUsed,
         retried: result.retried,
         fallbackFrom: result.fallbackFrom,

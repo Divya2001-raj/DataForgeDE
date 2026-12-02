@@ -367,20 +367,31 @@ function analyzeCandidateSignals(params: MockInterviewTurnParams) {
 function getRoundClarifyingAnswer(roundType: string): string {
   switch (roundType) {
     case 'OA / GHA':
-      return 'Good clarifying instincts. Assume 2M to 10M daily events with up to 15-minute late arrivals, skewed hot keys across top merchant or city partitions, and strict deduplication keyed by event_id.';
+      return "Yeah, totally fair questions! Let's assume roughly two to ten million events a day, late arrivals up to five or fifteen minutes, and definitely some hot keys on top metro stores.";
     case 'Phone Screen':
-      return 'Helpful constraints to pin down upfront. Target sub-5-minute freshness for operational SLAs, assume 10 TB/day peak volume with mixed flat-rate BigQuery Reservations, and prioritize zero-downtime shadow parity before cutover.';
+      return 'Good call checking those upfront. Aim for under five-minute freshness on about ten terabytes a day, and we want zero-downtime shadow parity before cutting over.';
     case 'Python & DSA':
-      return 'Clear bounds. Assume K can scale up to 10,000 sorted GCS partition streams, timestamps may tie across partitions so break ties deterministically by partition_id, and memory must stay strictly O(K) without materializing full arrays.';
+      return 'Totally fair to pin down bounds first. Let K go up to ten thousand sorted partition streams, break timestamp ties by partition ID, and keep memory strictly bounded at O of K.';
     case 'SQL & Modeling':
-      return 'Spot-on grain check. Keep the atomic fact grain at one row per deduplicated event or tile batch, store additive numerators and denominators for ratios in Looker, and model slowly changing attributes with [effective_from, effective_to) intervals.';
+      return 'Nice catch checking the grain right away. Keep one row per deduplicated event in the fact table, store raw numerators and denominators for Looker, and model slowly changing attributes with half-open intervals.';
     case 'Geospatial & System Design':
-      return 'Strong capacity framing. Design for 100k to 500k peak events/sec, <5s p99 streaming freshness, S2/H3 spatial salting to avoid hotspotting, and a sub-15-minute Authorized View rollback gate.';
+      return 'Great capacity check. Plan for around a hundred thousand to five hundred thousand events a second at peak, sub-five-second freshness, and spatial salting so one busy neighborhood does not hotspot.';
     case 'GenAI & RAG':
-      return 'Right security boundary. Enforce tenant and IAM ACL pre-filtering at vector retrieval time before prompting, ground quantitative responses in LookML/BigQuery, and gate releases with automated faithfulness evals.';
+      return 'Glad you asked about security boundaries first. Enforce tenant and IAM permissions before vector retrieval, ground metrics in BigQuery, and gate launches with automated faithfulness checks.';
     default:
-      return 'Great stakeholder discovery questions. Balance executive latency expectations against TCO and reliability, anchor decisions in measurable SLAs, and plan a phased rollout with clear Day-2 ownership.';
+      return 'Great discovery questions. We want to balance fast exec visibility against cloud cost and reliability, with clear SLAs and simple Day-2 ownership.';
   }
+}
+
+function getPersonaOpeningAck(interviewerName?: string): string {
+  const lower = (interviewerName || '').toLowerCase();
+  if (lower.includes('ananya')) return 'Nice, I like where your head is at.';
+  if (lower.includes('priya')) return 'Oh nice, that makes a ton of sense.';
+  if (lower.includes('elena')) return 'Right, that is super clean and practical.';
+  if (lower.includes('claire')) return 'Got it, that keeps both grain and cost tidy.';
+  if (lower.includes('hannah')) return 'Yeah, thinking about that scale angle early really helps.';
+  if (lower.includes('rachel')) return 'Love that—super grounded way to look at it.';
+  return 'Yeah, that makes total sense.';
 }
 
 function detectCodeArtifactNote(roundType: string, buffer: string): string | null {
@@ -399,22 +410,22 @@ function detectCodeArtifactNote(roundType: string, buffer: string): string | nul
   const lower = clean.toLowerCase();
   if (roundType === 'SQL & Modeling' || roundType === 'OA / GHA') {
     if (lower.includes('qualify') || lower.includes('row_number')) {
-      return 'I see you are using window-based deduplication cleanly in SQL.';
+      return 'Nice, using window deduplication right there keeps the query super clean.';
     }
     if (lower.includes('partition') || lower.includes('cluster') || lower.includes('materialized')) {
-      return 'Good inclusion of storage layout and pruning controls in your SQL.';
+      return 'Good call adding partitioning and clustering right into the SQL.';
     }
   }
   if (roundType === 'Python & DSA') {
     if (lower.includes('heapq') || lower.includes('heappush')) {
-      return 'Nice choice reaching for a min-heap for bounded K-way merging.';
+      return 'Nice, reaching for a min-heap handles memory cleanly.';
     }
     if (lower.includes('yield')) {
-      return 'Using a streaming generator keeps memory bounded at O(K).';
+      return 'Streaming with a generator keeps memory bounded at O of K, which is great.';
     }
   }
   if (clean.length >= 60) {
-    return 'I reviewed the notes you drafted in the shared pad.';
+    return 'I took a look at what you sketched in the shared pad, and it flows nicely.';
   }
   return null;
 }
@@ -428,8 +439,8 @@ export function buildDeterministicMockTurnReply(params: MockInterviewTurnParams)
 
   if (isClarifyingGateTurn) {
     const clarAns = getRoundClarifyingAnswer(params.roundType);
-    const firstFocus = uncoveredSignals[0] || params.expectedSignals[0] || 'your core end-to-end design';
-    return `${clarAns} Go ahead and start sketching your approach in the shared pad, paying close attention to ${firstFocus}.`;
+    const firstFocus = uncoveredSignals[0] || params.expectedSignals[0] || 'your end-to-end approach';
+    return `${clarAns} Go ahead and start walking me through your plan in the shared pad whenever you're ready, especially around ${firstFocus}.`;
   }
 
   if (params.sev1Incident) {
@@ -438,33 +449,33 @@ export function buildDeterministicMockTurnReply(params: MockInterviewTurnParams)
       lowerTurn.includes(k)
     );
     if (!mentionsTriage) {
-      return `Before optimizing features, remember we have an active Sev-1 production alert. How would you isolate the blast radius in the first 15 minutes using telemetry, DLQ containment, or safe rollback?`;
+      return 'Quick pause on features—we actually have a live Sev-1 alert firing right now. What are you checking first in the next fifteen minutes to contain the blast radius and stop bad data from spreading?';
     }
-    return `Solid triage instinct on containing the Sev-1 impact and protecting downstream SLAs. Once stabilized, what automated guardrail or parity check would you add so this cannot silently recur?`;
+    return 'Solid triage instinct on isolating the blast radius first. Once the pipeline settles down, what guardrail would you put in place so this cannot silently happen again?';
   }
 
   const artifactNote = detectCodeArtifactNote(params.roundType, params.candidateCodeOrNotes || '');
   const ackPrefix = artifactNote
     ? artifactNote
     : matchedSignals.length > 0
-    ? `Good point covering ${matchedSignals[matchedSignals.length - 1]}.`
-    : 'Thanks for talking through your reasoning clearly.';
+    ? `${getPersonaOpeningAck(params.interviewerName)} You nailed the ${matchedSignals[matchedSignals.length - 1]} piece.`
+    : getPersonaOpeningAck(params.interviewerName);
 
   const padMissingNotice =
     !artifactNote && params.roundType !== 'Googleyness' && params.roundType !== 'Phone Screen' && candidateTurns.length <= 2
-      ? ' Feel free to flesh out concrete code, SQL, or architecture components in the shared pad as we go.'
+      ? ' Feel free to jot a rough sketch or snippet into the shared pad as we talk.'
       : '';
 
   const followUpIdx = Math.max(0, interviewerTurnCount - 2);
   if (followUps.length > 0 && followUpIdx < followUps.length) {
-    return `${ackPrefix}${padMissingNotice} Next probe: ${followUps[followUpIdx]}`;
+    return `${ackPrefix}${padMissingNotice} Quick follow-up though: ${followUps[followUpIdx]}`;
   }
 
   if (uncoveredSignals.length > 0) {
-    return `${ackPrefix}${padMissingNotice} To calibrate deeper on our rubric, how would you address ${uncoveredSignals[0]} under 10x burst traffic?`;
+    return `${ackPrefix}${padMissingNotice} Now what happens if one retail store or partition suddenly sends ten times normal traffic—how would you handle ${uncoveredSignals[0]}?`;
   }
 
-  return `${ackPrefix} Everything in your core path looks cohesive—what is the primary failure mode, cost bottleneck, or rollback trade-off you would monitor in production?`;
+  return `${ackPrefix} Everything in your main path hangs together nicely—if this ran in production at 3 a.m., what failure mode or cost spike would you watch closest?`;
 }
 
 export function buildDeterministicMockScorecard(params: MockInterviewTurnParams): MockScorecardPayload {
