@@ -12,6 +12,7 @@ import {
   SqlExecutionResult,
   SqlExplainStep,
 } from '../../utils/sqlRunner';
+import { extractDatasetPreviewFromSql } from '../../utils/datasetPreviewExtractor';
 import { PythonExecutionResult, runPythonInBrowser } from '../../utils/pythonRunner';
 import { transcribeAudioBlob } from '../../services/geminiAiService';
 import { AudioRecordingHandle, startMicRecording } from '../../utils/liveAudio';
@@ -53,29 +54,9 @@ interface IdeWorkspaceProps {
   discussions?: Array<{ id: string; author: string; text: string; createdAt: string }>;
   onAddDiscussion?: (text: string) => void;
   initialPlainTextDocMode?: boolean;
-}
-
-function parseDdlColumns(ddl: string): Array<{ tableName: string; columns: Array<{ name: string; type: string }> }> {
-  const results: Array<{ tableName: string; columns: Array<{ name: string; type: string }> }> = [];
-  const regex = /CREATE\s+TABLE\s+(\w+)\s*\(([\s\S]*?)\);/gi;
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(ddl)) !== null) {
-    const tableName = match[1];
-    const body = match[2];
-    const cols = body
-      .split(',')
-      .map((line) => line.trim())
-      .filter((line) => line && !line.toUpperCase().startsWith('PRIMARY KEY'))
-      .map((line) => {
-        const parts = line.split(/\s+/);
-        return {
-          name: parts[0] || '',
-          type: parts.slice(1).join(' ').replace(/\bPRIMARY\s+KEY\b/i, 'PK').trim() || 'TEXT',
-        };
-      });
-    results.push({ tableName, columns: cols });
-  }
-  return results;
+  externalTab?: 'question' | 'solution' | 'submissions' | 'discuss';
+  onExternalTabChange?: (tab: 'question' | 'solution' | 'submissions' | 'discuss') => void;
+  focusEditorMode?: boolean;
 }
 
 export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
@@ -91,6 +72,9 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
   discussions = [],
   onAddDiscussion,
   initialPlainTextDocMode = false,
+  externalTab,
+  onExternalTabChange,
+  focusEditorMode = false,
 }) => {
   const defaultLang: 'sql' | 'python' | 'pyspark' =
     question.language === 'pyspark'
@@ -103,10 +87,16 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
 
   const [selectedLang, setSelectedLang] = useState<'sql' | 'python' | 'pyspark'>(defaultLang);
   const isSql = selectedLang === 'sql';
+  const hasSqlDataset = isSql || Boolean(question.datasetId || question.customDataset);
   const datasetId = question.datasetId || 'ecommerce_orders';
   const dataset = question.customDataset || DATASETS[datasetId] || DATASETS.ecommerce_orders;
 
-  const [leftTab, setLeftTab] = useState<'question' | 'solution' | 'submissions' | 'discuss'>('question');
+  const [internalLeftTab, setInternalLeftTab] = useState<'question' | 'solution' | 'submissions' | 'discuss'>('question');
+  const leftTab = externalTab ?? internalLeftTab;
+  const setLeftTab = (next: 'question' | 'solution' | 'submissions' | 'discuss') => {
+    setInternalLeftTab(next);
+    onExternalTabChange?.(next);
+  };
   const [solutionUnlocked, setSolutionUnlocked] = useState(false);
   const [selectedApproachIdx, setSelectedApproachIdx] = useState(0);
   const [debugMode, setDebugMode] = useState(false);
@@ -164,7 +154,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
     }
   };
 
-  const ddlTables = useMemo(() => parseDdlColumns(dataset.ddl), [dataset.ddl]);
+  const extractedTables = useMemo(() => extractDatasetPreviewFromSql(dataset), [dataset]);
 
   useEffect(() => {
     const lang: 'sql' | 'python' | 'pyspark' =
@@ -182,7 +172,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
     setExplainError(null);
     setSubmitMessage(null);
     setShowCelebration(false);
-    setLeftTab('question');
+    setInternalLeftTab('question');
     setSolutionUnlocked(false);
     setSelectedApproachIdx(0);
     setDebugMode(false);
@@ -196,10 +186,12 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
       setIsRecordingNote(false);
     }
 
-    if (lang === 'sql') {
+    if (lang === 'sql' || Boolean(question.datasetId || question.customDataset)) {
       getDatasetPreview(datasetId, question.customDataset)
         .then(setTablePreviews)
         .catch(() => setTablePreviews([]));
+    } else {
+      setTablePreviews([]);
     }
   }, [question.id, datasetId, question.language, question.datasetId, question.customDataset, initialPlainTextDocMode]);
 
@@ -291,6 +283,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
       />
 
       {/* Left Pane: 📄 Question / 💡 Solution / 🕒 Submissions / 💬 Discuss */}
+      {!focusEditorMode && (
       <div className="lg:col-span-5 rounded-xl border border-subtle bg-card flex flex-col max-h-[820px]">
         <div className="p-4 border-b border-subtle">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -398,40 +391,104 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                 {question.prompt}
               </p>
 
-              {/* Inline SQL Schemas + Live Rows */}
-              {isSql && ddlTables.length > 0 && (
-                <div className="space-y-2.5">
-                  <h3 className="font-bold text-primary">
-                    🗄️ Table Schemas ({dataset.name})
-                  </h3>
-                  {ddlTables.map((tbl) => (
-                    <div
-                      key={tbl.tableName}
-                      className="rounded-lg border border-subtle bg-canvas overflow-hidden"
-                    >
-                      <div className="px-3 py-1.5 bg-card font-mono font-bold text-accent border-b border-subtle">
-                        Table: {tbl.tableName}
-                      </div>
-                      <div className="overflow-x-auto">
-                        <table className="w-full text-left font-mono text-[11px] leading-snug">
-                          <thead>
-                            <tr className="border-b border-subtle text-muted">
-                              <th className="px-3 py-1.5 font-semibold whitespace-nowrap">Column Name</th>
-                              <th className="px-3 py-1.5 font-semibold whitespace-nowrap">Type</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-subtle">
-                            {tbl.columns.map((col) => (
-                              <tr key={col.name}>
-                                <td className="px-3 py-1.5 text-primary whitespace-nowrap">{col.name}</td>
-                                <td className="px-3 py-1.5 text-muted whitespace-nowrap">{col.type}</td>
+              {/* Inline SQL Schemas + Column Definitions + Sample Seed Rows */}
+              {hasSqlDataset && extractedTables.length > 0 && (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-bold text-primary">
+                      🗄️ Table Schemas &amp; Sample Data ({dataset.name})
+                    </h3>
+                    <span className="text-[11px] font-mono text-muted tabular-nums">
+                      {extractedTables.length} table{extractedTables.length > 1 ? 's' : ''}
+                    </span>
+                  </div>
+                  {extractedTables.map((tbl) => {
+                    const wasmMatch = tablePreviews.find(
+                      (p) => p.tableName.toLowerCase() === tbl.tableName.toLowerCase()
+                    );
+                    const sampleCols =
+                      wasmMatch && wasmMatch.columns.length > 0
+                        ? wasmMatch.columns
+                        : tbl.columns.map((c) => c.name);
+                    const sampleRows =
+                      wasmMatch && wasmMatch.rows.length > 0
+                        ? wasmMatch.rows
+                        : tbl.sampleRows;
+                    return (
+                      <div
+                        key={tbl.tableName}
+                        className="rounded-lg border border-subtle bg-canvas overflow-hidden"
+                      >
+                        <div className="px-3 py-1.5 bg-card font-mono font-bold text-accent border-b border-subtle flex items-center justify-between gap-2">
+                          <span>Table: {tbl.tableName}</span>
+                          <span className="text-[10px] font-normal text-muted tabular-nums">
+                            {tbl.columns.length} cols · {sampleRows.length} sample rows
+                          </span>
+                        </div>
+                        <div className="overflow-x-auto">
+                          <table className="w-full text-left font-mono text-[11px] leading-snug">
+                            <thead>
+                              <tr className="border-b border-subtle text-muted bg-secondary/40">
+                                <th className="px-3 py-1.5 font-semibold whitespace-nowrap">Column Name</th>
+                                <th className="px-3 py-1.5 font-semibold whitespace-nowrap">Type</th>
+                                <th className="px-3 py-1.5 font-semibold whitespace-nowrap">Key / Notes</th>
                               </tr>
-                            ))}
-                          </tbody>
-                        </table>
+                            </thead>
+                            <tbody className="divide-y divide-subtle">
+                              {tbl.columns.map((col) => (
+                                <tr key={col.name}>
+                                  <td className="px-3 py-1 text-primary whitespace-nowrap font-semibold">
+                                    {col.name}
+                                  </td>
+                                  <td className="px-3 py-1 text-muted whitespace-nowrap">{col.type}</td>
+                                  <td className="px-3 py-1 text-muted/90 whitespace-nowrap font-sans text-[10px]">
+                                    {col.notes}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {sampleRows.length > 0 && (
+                          <div className="border-t border-subtle bg-card/45">
+                            <div className="px-3 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted border-b border-subtle/60">
+                              Sample Rows (Example Data)
+                            </div>
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-left font-mono text-[11px] leading-snug">
+                                <thead>
+                                  <tr className="border-b border-subtle text-muted bg-secondary/35">
+                                    {sampleCols.map((colName) => (
+                                      <th key={colName} className="px-2.5 py-1 font-semibold whitespace-nowrap">
+                                        {colName}
+                                      </th>
+                                    ))}
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-subtle/70">
+                                  {sampleRows.slice(0, 8).map((row, rIdx) => (
+                                    <tr key={rIdx}>
+                                      {row.map((val, cIdx) => (
+                                        <td
+                                          key={cIdx}
+                                          className={`px-2.5 py-1 whitespace-nowrap ${
+                                            val === null ? 'text-muted italic' : 'text-primary/90'
+                                          }`}
+                                        >
+                                          {val === null ? 'NULL' : String(val)}
+                                        </td>
+                                      ))}
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </div>
+                        )}
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
 
@@ -758,9 +815,20 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
           )}
         </div>
       </div>
+      )}
 
       {/* Right Pane: Code/SQL Editor + Execution Tabs (Testcase / Test Result / Execution Plan) */}
-      <div className="lg:col-span-7 rounded-xl border border-subtle bg-card flex flex-col max-h-[820px]">
+      <div className={`${focusEditorMode ? 'lg:col-span-12' : 'lg:col-span-7'} rounded-xl border border-subtle bg-card flex flex-col max-h-[820px]`}>
+        {focusEditorMode && (
+          <div className="px-4 py-2 border-b border-subtle bg-secondary/50 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="font-semibold text-primary">
+              Focused Workspace — {question.title}
+            </span>
+            <span className="font-mono text-muted tabular-nums">
+              {question.concept} · {question.difficulty}
+            </span>
+          </div>
+        )}
         <div className="px-4 py-2.5 border-b border-subtle flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2 text-xs font-mono font-semibold text-primary">
             <Terminal className="w-4 h-4 text-accent" />

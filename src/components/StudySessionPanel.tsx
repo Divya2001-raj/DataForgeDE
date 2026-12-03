@@ -63,6 +63,7 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
   const traceCount = guide.workedExample.traceSteps.length;
   const [revealedSteps, setRevealedSteps] = useState<number>(1);
   const [showCleanOutput, setShowCleanOutput] = useState<boolean>(false);
+  const [defMcqAnswers, setDefMcqAnswers] = useState<Record<string, number>>({});
 
   // Browser SpeechSynthesis Voice Assist (zero WebSockets)
   const speechSupported =
@@ -91,11 +92,12 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
     setPlayingFullQueue(false);
   }, [speechSupported]);
 
-  // Reset stepper + cancel voice cleanly whenever question changes or unmounts
+  // Reset stepper, MCQs + cancel voice cleanly whenever question changes or unmounts
   useEffect(() => {
     setRevealedSteps(1);
     setShowCleanOutput(false);
     setRecapOnlyMode(false);
+    setDefMcqAnswers({});
     stopVoice();
     return () => {
       stopVoice();
@@ -596,7 +598,9 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
 
                         <dl className="space-y-1.5 text-[11px] sm:text-xs leading-relaxed flex-1">
                           <div>
-                            <dt className="inline font-bold text-primary">What Is It? </dt>
+                            <dt className="inline font-bold text-primary">
+                              What Is It? (Plain-English Definition):{' '}
+                            </dt>
                             <dd className="inline text-primary/90">{d.whatItIs}</dd>
                           </div>
                           <div>
@@ -625,6 +629,96 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
                     );
                   })}
                 </div>
+
+                {/* Quick Definition MCQs (Check Your Understanding) */}
+                {session.definitionMcqs.length > 0 && (
+                  <div className="rounded-xl border border-subtle bg-canvas p-4 space-y-3 mt-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <ListChecks className="w-4 h-4 text-accent shrink-0" />
+                        <span className="text-xs sm:text-[13px] font-bold text-primary">
+                          Quick Definition MCQs (Check Your Understanding)
+                        </span>
+                      </div>
+                      <span className="text-[11px] font-mono text-muted tabular-nums">
+                        {
+                          session.definitionMcqs.filter(
+                            (m) => defMcqAnswers[m.id] === m.correctIndex
+                          ).length
+                        }
+                        /{session.definitionMcqs.length} correct
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-stretch">
+                      {session.definitionMcqs.map((mcq, mIdx) => {
+                        const chosen = defMcqAnswers[mcq.id];
+                        const answered = chosen !== undefined;
+                        const isCorrect = answered && chosen === mcq.correctIndex;
+                        return (
+                          <div
+                            key={mcq.id}
+                            className="rounded-xl border border-subtle bg-card p-3.5 space-y-2.5 flex flex-col"
+                          >
+                            <div className="text-[11px] font-bold text-accent">
+                              Q{mIdx + 1} · {mcq.term}
+                            </div>
+                            <p className="text-xs font-semibold text-primary leading-snug">
+                              {mcq.question}
+                            </p>
+                            <div className="space-y-1.5 flex-1">
+                              {mcq.options.map((opt, optIdx) => {
+                                const isChosenOpt = chosen === optIdx;
+                                const isRightOpt = optIdx === mcq.correctIndex;
+                                let optStyle =
+                                  'border-subtle bg-canvas text-primary/90 hover:border-accent';
+                                if (answered) {
+                                  if (isRightOpt) {
+                                    optStyle = 'badge-easy font-semibold';
+                                  } else if (isChosenOpt) {
+                                    optStyle = 'badge-hard font-semibold';
+                                  } else {
+                                    optStyle = 'border-subtle/60 bg-canvas/50 text-muted';
+                                  }
+                                }
+                                return (
+                                  <button
+                                    key={optIdx}
+                                    type="button"
+                                    onClick={() =>
+                                      setDefMcqAnswers((prev) => ({
+                                        ...prev,
+                                        [mcq.id]: optIdx,
+                                      }))
+                                    }
+                                    className={`w-full text-left px-2.5 py-1.5 rounded-lg border text-[11px] leading-snug transition-colors flex items-start gap-2 ${optStyle}`}
+                                  >
+                                    <span className="font-mono font-bold shrink-0">
+                                      {String.fromCharCode(65 + optIdx)}.
+                                    </span>
+                                    <span>{opt}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            {answered && (
+                              <div
+                                className={`pt-2 border-t border-subtle/70 text-[11px] leading-relaxed ${
+                                  isCorrect ? 'text-success' : 'text-danger'
+                                }`}
+                              >
+                                <strong>{isCorrect ? '✓ Correct:' : '✕ Not quite:'}</strong>{' '}
+                                {isCorrect
+                                  ? mcq.explanation
+                                  : `${mcq.wrongExplanations[chosen]} ${mcq.explanation}`}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Section 2: What This Exact Question Is Asking */}

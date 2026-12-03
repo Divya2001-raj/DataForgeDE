@@ -1029,27 +1029,204 @@ export const STUDY_GUIDE_GLOSSARY: StudyGuideGlossaryEntry[] = [
     keywords: ['dynamic programming', 'dp', 'backtracking', 'bit', 'xor', 'greedy', 'kadane', 'jump', 'subsequence', 'coin', 'robber', 'stairs', 'paths', 'combination', 'word search', '1 bits'],
   },
 
-  // ================= STREAMING, GEOSPATIAL, GENAI, ML, DATAOPS, CONSULTING =================
+  // ================= STREAMING TIME AXES, SEMANTICS, DELTA MODE, PAGINATION, RELIABILITY =================
   {
-    id: 'watermark-lateness',
-    term: 'Event Time, Watermarks & Allowed Lateness',
+    id: 'data-semantics',
+    term: 'Data Semantics (At-Least-Once, At-Most-Once, Exactly-Once)',
+    category: 'Streaming & Pipeline Guarantees',
+    plainMeaning:
+      'Defines the delivery contract between a producer, broker, and sink: At-Most-Once drops duplicates and risks loss; At-Least-Once retries so zero events are lost but duplicates can happen; Exactly-Once ensures each logical event updates downstream state once.',
+    howToUse:
+      'Combine At-Least-Once broker delivery with deterministic `event_id` deduplication or atomic sink checkpoints / `MERGE INTO` to achieve end-to-end effective Exactly-Once.',
+    whatItIs:
+      'Reliability contract specifying how many times a message or mutation takes effect when networks fail, workers crash, or tasks retry.',
+    whyUsed:
+      'Without explicit Data Semantics, retries corrupt financial ledgers, ad billing counters, and cumulative KPIs—or silent drops lose compliance audit trails.',
+    whatIsUsed:
+      'Transactional broker commits (Kafka `enable.idempotence=true`, Pub/Sub exactly-once delivery) paired with checkpointed stateful operators and idempotent sink writes.',
+    howUsed:
+      'State the required SLA first: pick At-Least-Once + idempotent `MERGE`/`ROW_NUMBER()` dedup for analytical tables, reserving two-phase commit EOS for strict stateful sinks.',
+    whereUsed:
+      'Kafka/Pub/Sub ingestion, Flink/Dataflow streaming sinks, billing pipelines, and CDC replication.',
+    tradeOff:
+      'Strict distributed Exactly-Once two-phase commits add tail latency and lock contention—At-Least-Once + idempotent upsert is often faster and simpler.',
+    keywords: ['semantics', 'data semantics', 'exactly-once', 'at-least-once', 'at-most-once', 'eos', 'idempotent', 'kafka', 'pubsub', 'pub/sub', 'dataflow', 'flink', 'streaming'],
+  },
+  {
+    id: 'event-time',
+    term: 'Event Time',
+    category: 'Streaming Time Axes',
+    plainMeaning:
+      'The timestamp embedded in the payload recording when the user or sensor action actually occurred on the client device—not when Kafka or your database received it.',
+    howToUse:
+      'Always window business metrics (`tumbling`, `session`, `hourly revenue`) on `event_ts` from the JSON/Protobuf body so mobile offline bursts land in the correct business hour.',
+    whatItIs:
+      'The origin timestamp created at the event source (mobile app tap, checkout click, IoT sensor reading).',
+    whyUsed:
+      'Preserves true historical causality and accurate hourly/daily business reporting even when mobile networks stall or backfills replay old logs.',
+    whatIsUsed:
+      'Payload `event_ts` column assigned via `TimestampType` / Spark `.withWatermark("event_ts", ...)` / Beam `WithTimestamps`.',
+    howUsed:
+      'Extract `event_ts` immediately at ingress, clamp blatantly corrupt future device clocks, and attach a Watermark to close windows safely.',
+    whereUsed:
+      'Mobile analytics, e-commerce order timestamps, clickstream sessionization, and IoT telemetry.',
+    tradeOff:
+      'Client device clocks can drift—store both `event_ts` (origin) and `ingest_ts` (server truth) and compare against a sanity bound.',
+    keywords: ['event time', 'event_ts', 'late event', 'late arrival', 'watermark', 'window', 'session', 'streaming', 'dataflow', 'flink', 'kafka', 'pubsub'],
+  },
+  {
+    id: 'ingestion-time',
+    term: 'Ingestion Time',
+    category: 'Streaming Time Axes',
+    plainMeaning:
+      'The timestamp stamped by the message broker (Kafka broker / Pub/Sub publish time) the moment an event enters your cloud platform perimeter.',
+    howToUse:
+      'Use `ingest_ts` (like BigQuery `PUBLISH_TIME` or `_PARTITIONTIME`) for storage partitioning, SLA freshness monitoring, and incremental CDC catch-up sweeps—NOT as your business metric timestamp.',
+    whatItIs:
+      'Platform-boundary arrival timestamp recorded automatically by the ingestion broker or landing table.',
+    whyUsed:
+      'Unlike client device clocks, broker timestamps are monotonic, trusted, and immune to offline mobile delays—making incremental partition pruning deterministic.',
+    whatIsUsed:
+      'Pub/Sub `publish_time`, Kafka broker `LogAppendTime`, BigQuery ingestion-time `_PARTITIONTIME`, or Bronze `ingested_at`.',
+    howUsed:
+      'Partition raw Bronze tables by `DATE(ingest_ts)` so late arriving events still get scanned by incremental ETL runs, while grouping Silver KPIs by `event_ts`.',
+    whereUsed:
+      'Bronze ingestion layers, SLA freshness lag (`ingest_ts - event_ts`), and audit reconciliation.',
+    tradeOff:
+      'If a user makes an offline purchase on Tuesday that syncs on Wednesday, `ingest_ts` says Wednesday while `event_ts` says Tuesday.',
+    keywords: ['ingestion time', 'ingest_ts', 'ingested_at', 'publish_time', 'watermark', 'event time', 'processing time', 'streaming', 'kafka', 'pubsub', 'late'],
+  },
+  {
+    id: 'processing-time',
+    term: 'Processing Time',
+    category: 'Streaming Time Axes',
+    plainMeaning:
+      'The wall-clock time on the compute worker/executor (Dataflow, Spark, Flink) at the exact moment it transforms a record.',
+    howToUse:
+      'Use Processing Time for system operational metrics (worker throughput, batch audit `processed_at`), NEVER for deterministic historical aggregations that must reproduce identically during backfills.',
+    whatItIs:
+      'Local system clock timestamp (`CURRENT_TIMESTAMP()`) observed on the stream/batch worker when executing an operator.',
+    whyUsed:
+      'Zero coordination overhead—processing-time windows emit immediately without waiting for watermarks or out-of-order events.',
+    whatIsUsed:
+      'Worker `CURRENT_TIMESTAMP()` / Spark `F.current_timestamp()` / Beam `ProcessingTime` triggers.',
+    howUsed:
+      'Log `processed_at` for lineage auditing and trigger fast system health alerts, while keeping revenue/session logic strictly on Event Time.',
+    whereUsed:
+      'Real-time operational health counters, lineage `updated_at` audit columns, and low-latency spike alarms.',
+    tradeOff:
+      'Replaying yesterday’s Kafka topic today shifts every Processing Time window to today—making backfills completely non-deterministic.',
+    keywords: ['processing time', 'processed_at', 'watermark', 'event time', 'ingestion time', 'streaming', 'flink', 'dataflow', 'late'],
+  },
+  {
+    id: 'watermarks-allowed-lateness',
+    term: 'Watermarks & Allowed Lateness',
     category: 'Streaming Architecture',
     plainMeaning:
-      'Event Time is when the action occurred; a Watermark `W(t) = max_event_ts - delay` tells the engine when a time window can safely finalize.',
+      'A Watermark `W(t) = max_event_ts - bound` estimates how far Event Time has progressed so windows know when to emit; Allowed Lateness keeps closed window state briefly open for stragglers before routing ultra-late events to a Side Output.',
     howToUse:
-      'Route events past `watermark + allowed_lateness` to a Side Output / DLQ or batch reconciliation instead of holding window state forever.',
+      'Set Watermark delay to your empirical p99 mobile/network delay (e.g., 10 min) and route records arriving past `watermark + allowed_lateness` to a DLQ/Side Output for nightly reconciliation.',
     whatItIs:
-      'Streaming time-progress heuristic balancing result completeness against bounded RocksDB/state memory.',
+      'Bounded-completeness mechanism governing when event-time streaming windows fire, update, and evict RocksDB state.',
     whyUsed:
-      'Handles mobile offline delays and network jitter cleanly without dropping mildly late events or running out of state RAM.',
-    whatIsUsed: 'Apache Beam/Dataflow `withAllowedLateness`, Spark `.withWatermark("event_ts", "10 minutes")`, Flink WatermarkStrategy.',
+      'Bounds in-memory window state so streaming workers do not OOM holding open windows indefinitely while still tolerating realistic network jitter.',
+    whatIsUsed:
+      'Spark `.withWatermark("event_ts", "10 minutes")`, Beam/Dataflow `withAllowedLateness(...)`, and Flink `BoundedOutOfOrdernessWatermarks`.',
     howUsed:
-      'Assign timestamps from payload `event_ts` (never Kafka ingestion timestamp), set empirical p99 watermark delay, and sink via idempotent MERGE.',
+      'Measure p95/p99 `(ingest_ts - event_ts)` delay in production telemetry first, tune watermark + allowed lateness accordingly, and pair with an idempotent sink `MERGE`.',
     whereUsed:
-      'Real-time sessionization, windowed anomaly alerts, streaming ad-billing, and IoT/ride-share pipelines.',
+      'Stateful tumbling/sliding/session windows in Dataflow, Apache Flink, and Spark Structured Streaming.',
     tradeOff:
-      'Aggressive watermarks drop late data; overly wide `allowed_lateness` explodes stateful memory footprint.',
-    keywords: ['watermark', 'event time', 'processing time', 'late', 'allowed lateness', 'kafka', 'pubsub', 'dataflow', 'flink', 'exactly-once', 'eos'],
+      'Too tight a watermark drops valid slightly-late mobile traffic; too large an `allowed_lateness` balloons worker state memory.',
+    keywords: ['watermark', 'allowed lateness', 'late event', 'late arrival', 'side output', 'rocksdb', 'dataflow', 'flink', 'structured streaming'],
+  },
+  {
+    id: 'delta-processing-mode',
+    term: 'Delta Processing Mode (Incremental vs Full Refresh)',
+    category: 'Pipeline Execution & Incremental ETL',
+    plainMeaning:
+      'Processes only newly arrived or changed records since the last checkpoint/watermark (`is_incremental()`, CDC log tail, partition lookback) rather than rescanning and overwriting the entire multi-TB table every run.',
+    howToUse:
+      'Track a high-watermark boundary with a safe 2–3 day lookback window, deduplicate new delta rows per primary key, and commit via partition swap (`insert_overwrite`) or `MERGE INTO`.',
+    whatItIs:
+      'Incremental change-only execution strategy contrasting with destructive full-table recomputation.',
+    whyUsed:
+      'Cuts daily warehouse slot/compute costs by 80–99% and reduces batch SLAs from hours to minutes on growing multi-TB datasets.',
+    whatIsUsed:
+      'dbt `materialized="incremental"`, `is_incremental()`, `insert_overwrite`, `MERGE INTO`, Spark Auto Loader checkpoints, and CDC `op` logs.',
+    howUsed:
+      'Read only `(dt >= max_dt - lookback)`, aggregate or dedup within atomic grain, apply `incremental_predicates` on target `MERGE`, and support `--full-refresh` for schema changes.',
+    whereUsed:
+      'Medallion Bronze->Silver->Gold jobs, dbt Cloud/Core models, Lakehouse Auto Loader, and warehouse FinOps optimization.',
+    tradeOff:
+      'Pure append-only delta mode misses historical edits older than the lookback window unless coupled with CDC `MERGE` or periodic partition backfills.',
+    keywords: ['delta processing', 'incremental', 'full refresh', 'lookback', 'checkpoint', 'autoloader', 'cdc', 'high-watermark', 'is_incremental', 'delta'],
+  },
+  {
+    id: 'pagination',
+    term: 'Pagination (Offset vs Keyset / Cursor & API Pagination)',
+    category: 'APIs, SQL Extraction & Ingestion',
+    plainMeaning:
+      'Splits large query or REST API results into bounded pages. `OFFSET` counts and discards skipped rows (getting slower and shifting on inserts); Keyset / Cursor pagination seeks directly past the last seen `(sort_ts, id)` token in O(log N) with zero missed or duplicate rows.',
+    howToUse:
+      'In SQL, filter `WHERE (created_at, id) > (:last_ts, :last_id) ORDER BY created_at, id LIMIT 100`. In Python API extractors, follow `next_cursor` until `None` (saving checkpoints between pages).',
+    whatItIs:
+      'Stateful chunked retrieval pattern for bounded-memory extraction from REST/GraphQL endpoints and indexed SQL tables.',
+    whyUsed:
+      'Prevents API/DB timeouts, avoids OOM crashes from huge payloads, and prevents skipped/duplicated rows when live writes happen between page fetches.',
+    whatIsUsed:
+      'SQL Tuple Keyset seek `(col1, id) > (...)`, opaque API `cursor` / `page_token` parameters, and deterministic `ORDER BY col, unique_id`.',
+    howUsed:
+      'Always include a unique tie-breaker column in `ORDER BY` + cursor predicate, persist the latest cursor after sink commit, and guard empty/final page termination.',
+    whereUsed:
+      'SaaS REST API ingestion (Stripe/HubSpot/GitHub extractors), SQL UI feeds, and resumable backfill workers.',
+    tradeOff:
+      'Keyset/cursor pagination prevents random jumping straight to arbitrary "Page 47" without walking prior cursors, unlike `OFFSET`.',
+    keywords: ['pagination', 'paginate', 'cursor', 'offset', 'keyset', 'page_token', 'next_page', 'api', 'limit'],
+  },
+  {
+    id: 'idempotency-dedup',
+    term: 'Idempotency & Deterministic Deduplication',
+    category: 'Pipeline Reliability',
+    plainMeaning:
+      'Running the same pipeline, API retry, or backfill batch 1 time or 10 times produces the exact same final table state—zero duplicate rows and zero drifted sums.',
+    howToUse:
+      'Deduplicate staged events by stable primary/event key using `ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY ingested_at DESC, seq DESC) = 1` before `MERGE INTO` or atomic partition overwrite.',
+    whatItIs:
+      'Mathematical property (`f(f(x)) = f(x)`) applied to ingestion sinks, orchestrators, and partition writes.',
+    whyUsed:
+      'Airflow retries, Kafka rebalances, and mobile SDK bursts guarantee duplicate deliveries—non-idempotent pipelines double-count revenue on every retry.',
+    whatIsUsed:
+      'Deterministic surrogate keys, `ROW_NUMBER() = 1` staging dedup, `MERGE INTO`, `CREATE OR REPLACE TABLE`, and Airflow `ds` partition overwrites.',
+    howUsed:
+      'Never use bare `INSERT INTO target` in retryable tasks—partition-replace or deduplicate+`MERGE` deterministically.',
+    whereUsed:
+      'Every production ETL/ELT job, Airflow backfill task, CDC consumer, and billing table load.',
+    tradeOff:
+      'Requires maintaining unique keys and extra merge/dedup compute compared to blind append-only writes.',
+    keywords: ['idempotent', 'idempotency', 'dedup', 'duplicate', 'retry', 're-run', 'backfill', 'row_number', 'merge'],
+  },
+  {
+    id: 'backpressure-dlq',
+    term: 'Backpressure & Dead-Letter Queue (DLQ)',
+    category: 'Streaming Resilience',
+    plainMeaning:
+      'Backpressure slows upstream consumers/producers gracefully when downstream sinks fall behind instead of crashing with OOM; a Dead-Letter Queue isolates unparseable poison-pill records with error metadata so healthy traffic keeps flowing.',
+    howToUse:
+      'Set bounded consumer prefetch limits (`max_messages`), isolate parse/schema failures into a DLQ bucket/topic with raw payload + stack error, and alert on DLQ rate spikes.',
+    whatItIs:
+      'Flow-control feedback mechanism (Backpressure) paired with fault-isolation quarantine routing (DLQ).',
+    whyUsed:
+      'Stops a single corrupt JSON payload from looping forever in consumer retries and prevents sudden traffic bursts from crashing worker heaps.',
+    whatIsUsed:
+      'Kafka consumer `max.poll.records`, Pub/Sub dead-letter topics, Beam/Flink side-outputs, Spark `badRecordsPath`, and exponential backoff with jitter.',
+    howUsed:
+      'Decouple ingress rate from sink speed via a durable message bus, route schema-invalid rows to DLQ, fix/patch consumer, and replay DLQ safely through idempotent sinks.',
+    whereUsed:
+      'High-throughput telemetry ingestion, webhook consumers, Dataflow/Flink pipelines, and microservice buses.',
+    tradeOff:
+      'Unmonitored DLQs silently lose business data—always attach alerting thresholds (>0.1% bad rows) and a documented replay runbook.',
+    keywords: ['backpressure', 'dlq', 'dead-letter', 'dead letter', 'poison pill', 'throttle', 'rate limit', 'backoff', 'consumer lag'],
   },
   {
     id: 'h3-s2-geospatial',

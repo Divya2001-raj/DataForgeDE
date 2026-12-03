@@ -1,0 +1,1025 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  ArrowRight,
+  BookOpen,
+  CheckCircle2,
+  Code2,
+  Database,
+  Eye,
+  EyeOff,
+  Flag,
+  Layers,
+  ListChecks,
+  Pause,
+  Play,
+  RotateCcw,
+  Sparkles,
+  Square,
+  Terminal,
+  Volume2,
+} from 'lucide-react';
+import { DATASETS } from '../data/datasets';
+import {
+  QuestionStudySession,
+  StudySpeechSectionId,
+} from '../data/problemStudySessions';
+import { resolveFiveDimensions } from '../data/studyGuideGlossary';
+import { Question, StudyConfidenceTag } from '../types/platform';
+import { extractDatasetPreviewFromSql } from '../utils/datasetPreviewExtractor';
+import { pickNaturalEnglishVoice } from '../utils/speechVoice';
+
+interface IntegratedStudyPanelProps {
+  question: Question;
+  session: QuestionStudySession;
+  isRead: boolean;
+  onToggleRead: (read: boolean) => void;
+  confidence?: StudyConfidenceTag;
+  onSetConfidence: (tag: StudyConfidenceTag | null) => void;
+  onJumpToMode: (mode: 'question' | 'workspace') => void;
+}
+
+type VoicePlaybackMode = 'idle' | 'playing' | 'paused';
+const VOICE_SPEEDS = [0.9, 1.0, 1.15] as const;
+
+const CONFIDENCE_OPTIONS: Array<{ tag: StudyConfidenceTag; label: string }> = [
+  { tag: 'Confident', label: 'Confident' },
+  { tag: 'Edge-Case Trap', label: 'Edge-Case Trap' },
+  { tag: 'Needs Revisit', label: 'Needs Revisit' },
+];
+
+export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
+  question,
+  session,
+  isRead,
+  onToggleRead,
+  confidence,
+  onSetConfidence,
+  onJumpToMode,
+}) => {
+  const { guide } = session;
+  const dataset =
+    question.customDataset ||
+    (question.datasetId ? DATASETS[question.datasetId] : undefined);
+  const extractedTables = useMemo(
+    () => (dataset ? extractDatasetPreviewFromSql(dataset) : []),
+    [dataset]
+  );
+
+  // Interactive states
+  const [defMcqAnswers, setDefMcqAnswers] = useState<Record<string, number>>({});
+  const traceCount = guide.workedExample.traceSteps.length;
+  const [revealedSteps, setRevealedSteps] = useState<number>(1);
+  const [showCleanOutput, setShowCleanOutput] = useState<boolean>(false);
+
+  // Browser SpeechSynthesis Voice Assist (zero WebSockets)
+  const speechSupported =
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    typeof window.SpeechSynthesisUtterance !== 'undefined';
+
+  const [voiceSpeed, setVoiceSpeed] = useState<number>(1.0);
+  const [playbackMode, setPlaybackMode] = useState<VoicePlaybackMode>('idle');
+  const [activeSectionId, setActiveSectionId] = useState<StudySpeechSectionId | null>(null);
+  const [playingFullQueue, setPlayingFullQueue] = useState<boolean>(false);
+  const voiceRunIdRef = useRef<number>(0);
+
+  const stopVoice = useCallback(() => {
+    voiceRunIdRef.current += 1;
+    if (speechSupported) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore synthesis cancel errors
+      }
+    }
+    setPlaybackMode('idle');
+    setActiveSectionId(null);
+    setPlayingFullQueue(false);
+  }, [speechSupported]);
+
+  useEffect(() => {
+    setDefMcqAnswers({});
+    setRevealedSteps(1);
+    setShowCleanOutput(false);
+    stopVoice();
+    return () => {
+      stopVoice();
+    };
+  }, [session.questionId, stopVoice]);
+
+  useEffect(() => {
+    if (!speechSupported) return;
+    try {
+      window.speechSynthesis.getVoices();
+    } catch {
+      // Ignore
+    }
+  }, [speechSupported]);
+
+  const speakQueue = useCallback(
+    (
+      sectionsToSpeak: QuestionStudySession['speechSections'],
+      startIdx: number,
+      rate: number,
+      isFullRun: boolean
+    ) => {
+      if (!speechSupported || startIdx >= sectionsToSpeak.length) {
+        setPlaybackMode('idle');
+        setActiveSectionId(null);
+        setPlayingFullQueue(false);
+        return;
+      }
+
+      const runId = voiceRunIdRef.current;
+      const currentSection = sectionsToSpeak[startIdx];
+      const utterance = new window.SpeechSynthesisUtterance(currentSection.speechText);
+      const naturalVoice = pickNaturalEnglishVoice('female');
+      if (naturalVoice) {
+        utterance.voice = naturalVoice;
+        utterance.lang = naturalVoice.lang || 'en-US';
+      } else {
+        utterance.lang = 'en-US';
+      }
+      utterance.rate = rate;
+      utterance.pitch = 1.01;
+
+      setActiveSectionId(currentSection.id);
+      setPlaybackMode('playing');
+      setPlayingFullQueue(isFullRun);
+
+      utterance.onend = () => {
+        if (voiceRunIdRef.current !== runId) return;
+        if (startIdx + 1 < sectionsToSpeak.length) {
+          speakQueue(sectionsToSpeak, startIdx + 1, rate, isFullRun);
+        } else {
+          setPlaybackMode('idle');
+          setActiveSectionId(null);
+          setPlayingFullQueue(false);
+        }
+      };
+
+      utterance.onerror = () => {
+        if (voiceRunIdRef.current !== runId) return;
+        setPlaybackMode('idle');
+        setActiveSectionId(null);
+        setPlayingFullQueue(false);
+      };
+
+      window.speechSynthesis.speak(utterance);
+    },
+    [speechSupported]
+  );
+
+  const handleListenFull = useCallback(() => {
+    if (!speechSupported) return;
+    stopVoice();
+    const runId = voiceRunIdRef.current;
+    window.setTimeout(() => {
+      if (voiceRunIdRef.current !== runId) return;
+      speakQueue(session.speechSections, 0, voiceSpeed, true);
+    }, 40);
+  }, [speechSupported, stopVoice, speakQueue, session.speechSections, voiceSpeed]);
+
+  const handleListenSection = useCallback(
+    (sectionId: StudySpeechSectionId) => {
+      if (!speechSupported) return;
+      if (activeSectionId === sectionId && playbackMode !== 'idle') {
+        stopVoice();
+        return;
+      }
+      const target = session.speechSections.find((s) => s.id === sectionId);
+      if (!target) return;
+      stopVoice();
+      const runId = voiceRunIdRef.current;
+      window.setTimeout(() => {
+        if (voiceRunIdRef.current !== runId) return;
+        speakQueue([target], 0, voiceSpeed, false);
+      }, 40);
+    },
+    [speechSupported, activeSectionId, playbackMode, stopVoice, session.speechSections, speakQueue, voiceSpeed]
+  );
+
+  const handlePauseResume = useCallback(() => {
+    if (!speechSupported || playbackMode === 'idle') return;
+    try {
+      if (playbackMode === 'playing') {
+        window.speechSynthesis.pause();
+        setPlaybackMode('paused');
+      } else {
+        window.speechSynthesis.resume();
+        setPlaybackMode('playing');
+      }
+    } catch {
+      stopVoice();
+    }
+  }, [speechSupported, playbackMode, stopVoice]);
+
+  const handleSpeedChange = useCallback(
+    (nextSpeed: number) => {
+      setVoiceSpeed(nextSpeed);
+      if (playbackMode !== 'idle' && activeSectionId) {
+        const idx = session.speechSections.findIndex((s) => s.id === activeSectionId);
+        if (idx !== -1) {
+          const wasFull = playingFullQueue;
+          stopVoice();
+          const runId = voiceRunIdRef.current;
+          window.setTimeout(() => {
+            if (voiceRunIdRef.current !== runId) return;
+            const list = wasFull
+              ? session.speechSections.slice(idx)
+              : [session.speechSections[idx]];
+            speakQueue(list, 0, nextSpeed, wasFull);
+          }, 40);
+        }
+      }
+    },
+    [playbackMode, activeSectionId, playingFullQueue, session.speechSections, stopVoice, speakQueue]
+  );
+
+  const renderSectionListenBtn = (sectionId: StudySpeechSectionId, sectionLabel: string) => {
+    const isThisActive = activeSectionId === sectionId && playbackMode !== 'idle';
+    return (
+      <button
+        type="button"
+        disabled={!speechSupported}
+        onClick={() => handleListenSection(sectionId)}
+        title={!speechSupported ? 'Browser speech synthesis unavailable' : `Listen to ${sectionLabel}`}
+        className={`btn-tactile px-2.5 py-1 rounded-lg border text-[11px] font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors disabled:opacity-45 ${
+          isThisActive
+            ? 'bg-accent text-accent-contrast border-accent'
+            : 'bg-canvas border-subtle text-primary hover:border-accent'
+        }`}
+      >
+        {isThisActive ? (
+          <>
+            <Square className="w-3 h-3 fill-current shrink-0" />
+            <span>{playbackMode === 'paused' ? 'Paused' : 'Stop Audio'}</span>
+          </>
+        ) : (
+          <>
+            <Volume2 className="w-3.5 h-3.5 text-accent shrink-0" />
+            <span>Listen</span>
+          </>
+        )}
+      </button>
+    );
+  };
+
+  return (
+    <section
+      aria-label={`Integrated Study Flow for ${question.title}`}
+      className="rounded-2xl border border-subtle bg-card text-primary overflow-hidden shadow-xs"
+    >
+      {/* Header */}
+      <div className="px-4 sm:px-6 py-4 bg-secondary border-b border-subtle flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 space-y-0.5">
+          <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted tabular-nums">
+            <span className="font-semibold text-accent">5-Layer Integrated Study Flow</span>
+            <span aria-hidden="true">·</span>
+            <span>{question.concept}</span>
+            <span aria-hidden="true">·</span>
+            <span>{question.difficulty}</span>
+          </div>
+          <h2 className="font-display text-base sm:text-lg font-bold text-primary">
+            {question.title}
+          </h2>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => onToggleRead(!isRead)}
+            aria-pressed={isRead}
+            className={`btn-tactile px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+              isRead
+                ? 'badge-easy'
+                : 'bg-card border-subtle text-primary hover:border-accent'
+            }`}
+          >
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+            <span>{isRead ? 'Session Read ✓' : 'Mark Read'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onJumpToMode('question')}
+            className="btn-tactile px-3 py-1.5 rounded-lg bg-accent text-accent-contrast hover:bg-accent-hover text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+          >
+            <span>Open Question</span>
+            <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+          </button>
+        </div>
+      </div>
+
+      <div className="p-4 sm:p-6 space-y-7 text-xs sm:text-[13px]">
+        {/* Voice Assist + Confidence Controls */}
+        <div className="rounded-xl border border-subtle bg-canvas p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 pr-1 text-xs font-bold text-primary whitespace-nowrap">
+              <Volume2 className="w-4 h-4 text-accent shrink-0" />
+              <span>🔊 Voice Assist</span>
+            </div>
+
+            {speechSupported ? (
+              <>
+                <button
+                  type="button"
+                  onClick={handleListenFull}
+                  className={`btn-tactile px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                    playbackMode !== 'idle' && playingFullQueue
+                      ? 'bg-accent text-accent-contrast'
+                      : 'bg-card border border-subtle text-primary hover:border-accent'
+                  }`}
+                >
+                  <Play className="w-3.5 h-3.5 shrink-0" />
+                  <span>Listen Full Study Session</span>
+                </button>
+
+                {playbackMode !== 'idle' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handlePauseResume}
+                      className="btn-tactile px-2.5 py-1.5 rounded-lg border border-subtle bg-card hover:border-accent text-xs font-semibold text-primary flex items-center gap-1 whitespace-nowrap shrink-0"
+                    >
+                      {playbackMode === 'playing' ? (
+                        <>
+                          <Pause className="w-3.5 h-3.5 text-accent" />
+                          <span>Pause</span>
+                        </>
+                      ) : (
+                        <>
+                          <Play className="w-3.5 h-3.5 text-accent" />
+                          <span>Resume</span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={stopVoice}
+                      className="btn-tactile px-2.5 py-1.5 rounded-lg border border-danger/40 text-danger hover:bg-danger/10 text-xs font-semibold flex items-center gap-1 whitespace-nowrap shrink-0"
+                    >
+                      <Square className="w-3 h-3 fill-current" />
+                      <span>Stop</span>
+                    </button>
+                  </>
+                )}
+
+                <div
+                  className="flex items-center gap-1 p-0.5 rounded-lg border border-subtle bg-card"
+                  role="group"
+                  aria-label="Voice Speed"
+                >
+                  {VOICE_SPEEDS.map((spd) => (
+                    <button
+                      key={spd}
+                      type="button"
+                      onClick={() => handleSpeedChange(spd)}
+                      className={`px-2 py-1 rounded text-[11px] font-mono font-semibold tabular-nums transition-colors ${
+                        voiceSpeed === spd
+                          ? 'bg-accent text-accent-contrast'
+                          : 'text-muted hover:text-primary'
+                      }`}
+                    >
+                      {spd === 1 ? '1.0x' : `${spd}x`}
+                    </button>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <span className="text-[11px] text-muted">
+                Browser speech synthesis unavailable in this environment.
+              </span>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-[11px] font-semibold text-muted flex items-center gap-1 mr-1">
+              <Flag className="w-3 h-3 text-accent shrink-0" />
+              Confidence:
+            </span>
+            {CONFIDENCE_OPTIONS.map((opt) => {
+              const selected = confidence === opt.tag;
+              const activeTone =
+                opt.tag === 'Confident'
+                  ? 'badge-easy'
+                  : opt.tag === 'Edge-Case Trap'
+                  ? 'badge-medium'
+                  : 'badge-hard';
+              return (
+                <button
+                  key={opt.tag}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => onSetConfidence(opt.tag)}
+                  className={`btn-tactile px-2.5 py-1 rounded-lg border text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                    selected
+                      ? activeTone
+                      : 'bg-card border-subtle text-muted hover:text-primary hover:border-accent'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* LAYER 1: Terms & Plain-English Definitions + Mini MCQs */}
+        <div
+          className={`space-y-4 rounded-xl ${
+            activeSectionId === 'terms' && playbackMode !== 'idle'
+              ? 'p-3 border border-accent bg-elevated/60'
+              : ''
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <BookOpen className="w-4 h-4 text-accent shrink-0" />
+              <h3 className="font-display text-sm sm:text-[15px] font-bold text-primary">
+                Layer 1 · Terms &amp; Plain-English Definitions + Quick Definition MCQs
+              </h3>
+            </div>
+            {renderSectionListenBtn('terms', 'Layer 1 Terms')}
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-stretch">
+            {guide.glossaryTerms.map((item, idx) => {
+              const d = resolveFiveDimensions(item);
+              return (
+                <div
+                  key={`${item.term}-${idx}`}
+                  className="rounded-xl border border-subtle bg-canvas p-3.5 space-y-2 flex flex-col"
+                >
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 pb-1.5 border-b border-subtle/70">
+                    <span className="font-mono text-xs font-bold text-accent">
+                      {item.term}
+                    </span>
+                    <span className="text-[10px] font-medium text-muted">
+                      {item.category}
+                    </span>
+                  </div>
+                  <dl className="space-y-1.5 text-[11px] sm:text-xs leading-relaxed flex-1">
+                    <div>
+                      <dt className="inline font-bold text-primary">
+                        What Is It? (Plain-English Definition):{' '}
+                      </dt>
+                      <dd className="inline text-primary/90">{d.whatItIs}</dd>
+                    </div>
+                    <div>
+                      <dt className="inline font-bold text-accent">Why Is It Used? </dt>
+                      <dd className="inline text-primary/90">{d.whyUsed}</dd>
+                    </div>
+                    <div>
+                      <dt className="inline font-bold text-primary">What Is Used? </dt>
+                      <dd className="inline text-muted">{d.whatIsUsed}</dd>
+                    </div>
+                    <div>
+                      <dt className="inline font-bold text-primary">How Is It Used? </dt>
+                      <dd className="inline text-primary/90">{d.howUsed}</dd>
+                    </div>
+                    <div>
+                      <dt className="inline font-bold text-primary">Where Is It Used? </dt>
+                      <dd className="inline text-muted">{d.whereUsed}</dd>
+                    </div>
+                  </dl>
+                  <div className="pt-1.5 border-t border-subtle/60 text-[11px] text-muted leading-relaxed">
+                    <strong className="text-danger">Trade-off / Watch-out:</strong>{' '}
+                    {d.tradeOff}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {session.definitionMcqs.length > 0 && (
+            <div className="rounded-xl border border-subtle bg-canvas p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <ListChecks className="w-4 h-4 text-accent shrink-0" />
+                  <span className="text-xs sm:text-[13px] font-bold text-primary">
+                    Quick Definition MCQs (Check Your Understanding)
+                  </span>
+                </div>
+                <span className="text-[11px] font-mono text-muted tabular-nums">
+                  {
+                    session.definitionMcqs.filter(
+                      (m) => defMcqAnswers[m.id] === m.correctIndex
+                    ).length
+                  }
+                  /{session.definitionMcqs.length} correct
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-stretch">
+                {session.definitionMcqs.map((mcq, mIdx) => {
+                  const chosen = defMcqAnswers[mcq.id];
+                  const answered = chosen !== undefined;
+                  const isCorrect = answered && chosen === mcq.correctIndex;
+                  return (
+                    <div
+                      key={mcq.id}
+                      className="rounded-xl border border-subtle bg-card p-3.5 space-y-2.5 flex flex-col"
+                    >
+                      <div className="text-[11px] font-bold text-accent">
+                        Q{mIdx + 1} · {mcq.term}
+                      </div>
+                      <p className="text-xs font-semibold text-primary leading-snug">
+                        {mcq.question}
+                      </p>
+                      <div className="space-y-1.5 flex-1">
+                        {mcq.options.map((opt, optIdx) => {
+                          const isChosenOpt = chosen === optIdx;
+                          const isRightOpt = optIdx === mcq.correctIndex;
+                          let optStyle =
+                            'border-subtle bg-canvas text-primary/90 hover:border-accent';
+                          if (answered) {
+                            if (isRightOpt) optStyle = 'badge-easy font-semibold';
+                            else if (isChosenOpt) optStyle = 'badge-hard font-semibold';
+                            else optStyle = 'border-subtle/60 bg-canvas/50 text-muted';
+                          }
+                          return (
+                            <button
+                              key={optIdx}
+                              type="button"
+                              onClick={() =>
+                                setDefMcqAnswers((prev) => ({
+                                  ...prev,
+                                  [mcq.id]: optIdx,
+                                }))
+                              }
+                              className={`w-full text-left px-2.5 py-1.5 rounded-lg border text-[11px] leading-snug transition-colors flex items-start gap-2 ${optStyle}`}
+                            >
+                              <span className="font-mono font-bold shrink-0">
+                                {String.fromCharCode(65 + optIdx)}.
+                              </span>
+                              <span>{opt}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {answered && (
+                        <div
+                          className={`pt-2 border-t border-subtle/70 text-[11px] leading-relaxed ${
+                            isCorrect ? 'text-success' : 'text-danger'
+                          }`}
+                        >
+                          <strong>{isCorrect ? '✓ Correct:' : '✕ Not quite:'}</strong>{' '}
+                          {isCorrect
+                            ? mcq.explanation
+                            : `${mcq.wrongExplanations[chosen]} ${mcq.explanation}`}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* LAYER 2: Schema & Sample Data Walkthrough */}
+        <div
+          className={`pt-5 border-t border-subtle space-y-4 rounded-xl ${
+            activeSectionId === 'overview' && playbackMode !== 'idle'
+              ? 'p-3 border border-accent bg-elevated/60'
+              : ''
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Database className="w-4 h-4 text-accent shrink-0" />
+              <h3 className="font-display text-sm sm:text-[15px] font-bold text-primary">
+                Layer 2 · Schema, Sample Data &amp; Interview Phrasings Walkthrough
+              </h3>
+            </div>
+            {renderSectionListenBtn('overview', 'Layer 2 Goal & Schema')}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 items-stretch">
+            <div className="rounded-xl border border-subtle bg-canvas p-4 space-y-1.5">
+              <div className="text-[11px] font-semibold text-accent">Plain-English Goal</div>
+              <p className="text-primary/90 leading-relaxed">
+                {session.whatItAsks.plainEnglishGoal}
+              </p>
+            </div>
+            <div className="rounded-xl border border-subtle bg-canvas p-4 space-y-1.5">
+              <div className="text-[11px] font-semibold text-primary">Inputs &amp; Context</div>
+              <p className="text-muted leading-relaxed">
+                {session.whatItAsks.inputsAndSchema}
+              </p>
+            </div>
+            <div className="rounded-xl border border-subtle bg-elevated p-4 space-y-1.5">
+              <div className="text-[11px] font-semibold text-accent">Expected Output</div>
+              <p className="text-primary leading-relaxed font-medium">
+                {session.whatItAsks.expectedOutput}
+              </p>
+            </div>
+          </div>
+
+          {extractedTables.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {extractedTables.map((tbl) => (
+                <div
+                  key={tbl.tableName}
+                  className="rounded-xl border border-subtle bg-canvas overflow-hidden"
+                >
+                  <div className="px-3 py-2 bg-card border-b border-subtle font-mono text-xs font-bold text-accent flex items-center justify-between">
+                    <span>Table: {tbl.tableName}</span>
+                    <span className="text-[10px] font-normal text-muted tabular-nums">
+                      {tbl.columns.length} cols · {tbl.sampleRows.length} rows
+                    </span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left font-mono text-[11px]">
+                      <thead>
+                        <tr className="border-b border-subtle text-muted bg-secondary/40">
+                          <th className="px-2.5 py-1">Column</th>
+                          <th className="px-2.5 py-1">Type</th>
+                          <th className="px-2.5 py-1">Notes</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-subtle/70">
+                        {tbl.columns.map((c) => (
+                          <tr key={c.name}>
+                            <td className="px-2.5 py-1 text-primary font-semibold">{c.name}</td>
+                            <td className="px-2.5 py-1 text-muted">{c.type}</td>
+                            <td className="px-2.5 py-1 text-muted font-sans text-[10px]">
+                              {c.notes}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {tbl.sampleRows.length > 0 && (
+                    <div className="border-t border-subtle bg-card/40 overflow-x-auto">
+                      <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted border-b border-subtle/60">
+                        Sample Rows
+                      </div>
+                      <table className="w-full text-left font-mono text-[11px]">
+                        <thead>
+                          <tr className="border-b border-subtle text-muted">
+                            {tbl.columns.map((c) => (
+                              <th key={c.name} className="px-2 py-1 whitespace-nowrap">
+                                {c.name}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-subtle/60">
+                          {tbl.sampleRows.slice(0, 5).map((r, rIdx) => (
+                            <tr key={rIdx}>
+                              {r.map((val, cIdx) => (
+                                <td key={cIdx} className="px-2 py-1 whitespace-nowrap text-primary/90">
+                                  {val === null ? 'NULL' : String(val)}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+
+          {session.alsoKnownAs && session.alsoKnownAs.length > 0 && (
+            <div className="rounded-xl border border-subtle bg-canvas p-3.5 text-xs">
+              <strong className="text-accent">Alternate Titles: </strong>
+              <span className="text-primary/90">{session.alsoKnownAs.join(' · ')}</span>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
+            {session.alternativePhrasings.map((phr, idx) => (
+              <div key={idx} className="rounded-lg border border-subtle bg-canvas p-3">
+                <span className="font-mono text-[10px] font-bold text-accent block mb-0.5">
+                  Interviewer Phrasing {idx + 1}
+                </span>
+                <p className="text-primary/90 leading-relaxed">{phr}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* LAYER 3: Step-by-Step Solution + Code/Query & Interactive Trace */}
+        <div
+          className={`pt-5 border-t border-subtle space-y-4 rounded-xl ${
+            activeSectionId === 'trace' && playbackMode !== 'idle'
+              ? 'p-3 border border-accent bg-elevated/60'
+              : ''
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Code2 className="w-4 h-4 text-accent shrink-0" />
+              <h3 className="font-display text-sm sm:text-[15px] font-bold text-primary">
+                Layer 3 · Step-by-Step Solution + Reference Code &amp; Trace
+              </h3>
+            </div>
+            {renderSectionListenBtn('trace', 'Layer 3 Solution & Trace')}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+            <div className="lg:col-span-6 space-y-2">
+              {guide.stepByStep.steps.map((st, idx) => (
+                <div
+                  key={idx}
+                  className="rounded-xl border border-subtle bg-canvas p-3 flex items-start gap-2.5"
+                >
+                  <span className="w-5 h-5 rounded-md bg-secondary border border-subtle font-mono text-[11px] font-bold text-accent flex items-center justify-center shrink-0 tabular-nums mt-0.5">
+                    {idx + 1}
+                  </span>
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="text-xs font-bold text-primary">{st.title}</div>
+                    <p className="text-xs text-muted leading-relaxed">{st.detail}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="lg:col-span-6 rounded-xl border border-subtle bg-editor p-3.5 flex flex-col gap-2">
+              <div className="text-[11px] font-semibold text-accent">
+                {guide.stepByStep.patternTitle}
+              </div>
+              <pre className="text-[11px] font-mono text-primary whitespace-pre-wrap leading-relaxed overflow-x-auto flex-1">
+                {guide.stepByStep.patternCode}
+              </pre>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-subtle bg-canvas p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Terminal className="w-4 h-4 text-accent shrink-0" />
+                <span className="text-xs sm:text-[13px] font-bold text-primary">
+                  {guide.workedExample.title}
+                </span>
+                <span className="text-[11px] font-mono text-muted tabular-nums">
+                  ({revealedSteps}/{traceCount} steps)
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={revealedSteps >= traceCount}
+                  onClick={() => setRevealedSteps((n) => Math.min(traceCount, n + 1))}
+                  className="btn-tactile px-2.5 py-1 rounded-lg bg-accent text-accent-contrast text-[11px] font-bold disabled:opacity-45 whitespace-nowrap"
+                >
+                  Reveal Next Step
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRevealedSteps(traceCount);
+                    setShowCleanOutput(true);
+                  }}
+                  className="btn-tactile px-2.5 py-1 rounded-lg border border-subtle bg-card text-[11px] font-semibold text-primary hover:border-accent whitespace-nowrap"
+                >
+                  Show All
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRevealedSteps(1);
+                    setShowCleanOutput(false);
+                  }}
+                  className="btn-tactile px-2 py-1 rounded-lg border border-subtle bg-card text-[11px] font-semibold text-muted hover:text-primary flex items-center gap-1 whitespace-nowrap"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>Reset</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+              <div className="lg:col-span-6 rounded-xl border border-subtle bg-elevated p-3.5 space-y-2">
+                <div className="text-[11px] font-semibold text-accent">Interactive Step Trace</div>
+                <ol className="space-y-2 text-xs text-primary/90 leading-relaxed">
+                  {guide.workedExample.traceSteps.map((step, i) => (
+                    <li key={i} className="flex items-start gap-2">
+                      <span className="font-mono text-[11px] font-bold text-accent shrink-0 tabular-nums">
+                        {i + 1}.
+                      </span>
+                      {i < revealedSteps ? (
+                        <span>{step}</span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setRevealedSteps(i + 1)}
+                          className="text-[11px] font-semibold text-muted hover:text-accent underline text-left"
+                        >
+                          Click to reveal step {i + 1}
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+
+              <div className="lg:col-span-6 rounded-xl border border-subtle bg-card p-3.5 space-y-2 flex flex-col">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-success">
+                    {guide.workedExample.outputLabel}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowCleanOutput((v) => !v)}
+                    className="text-[11px] font-semibold text-accent hover:underline flex items-center gap-1"
+                  >
+                    {showCleanOutput ? (
+                      <>
+                        <EyeOff className="w-3 h-3" />
+                        <span>Hide Output</span>
+                      </>
+                    ) : (
+                      <>
+                        <Eye className="w-3 h-3" />
+                        <span>Reveal Output</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+                {showCleanOutput ? (
+                  guide.workedExample.outputTable ? (
+                    <div className="overflow-x-auto rounded-lg border border-subtle bg-canvas">
+                      <table className="w-full text-left font-mono text-[11px]">
+                        <thead>
+                          <tr className="border-b border-subtle bg-secondary">
+                            {guide.workedExample.outputTable.columns.map((c) => (
+                              <th key={c} className="px-2 py-1 text-primary whitespace-nowrap">
+                                {c}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-subtle">
+                          {guide.workedExample.outputTable.rows.map((r, ri) => (
+                            <tr key={ri}>
+                              {r.map((cell, ci) => (
+                                <td key={ci} className="px-2 py-1 text-primary/90 whitespace-nowrap">
+                                  {cell}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <pre className="text-[11px] font-mono text-primary whitespace-pre-wrap leading-relaxed bg-editor p-2.5 rounded-lg border border-subtle">
+                      {guide.workedExample.outputText}
+                    </pre>
+                  )
+                ) : (
+                  <div className="flex-1 rounded-lg border border-dashed border-subtle bg-canvas/60 p-3 flex items-center justify-center text-[11px] text-muted">
+                    Step through the trace first, then reveal expected output.
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* LAYER 4: Edge Cases & Bug Trap */}
+        <div
+          className={`pt-5 border-t border-subtle space-y-4 rounded-xl ${
+            activeSectionId === 'traps' && playbackMode !== 'idle'
+              ? 'p-3 border border-accent bg-elevated/60'
+              : ''
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-danger shrink-0" />
+              <h3 className="font-display text-sm sm:text-[15px] font-bold text-primary">
+                Layer 4 · Edge Cases &amp; Bug Trap Comparison
+              </h3>
+            </div>
+            {renderSectionListenBtn('traps', 'Layer 4 Edge Cases & Bugs')}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 items-stretch">
+            <div className="rounded-xl border border-danger/35 bg-editor p-3.5 space-y-2 flex flex-col">
+              <div className="text-[11px] font-bold text-danger">
+                Buggy Trap: {session.spotTheBug.trapTitle}
+              </div>
+              <pre className="text-[11px] font-mono text-primary whitespace-pre-wrap leading-relaxed overflow-x-auto flex-1">
+                {session.spotTheBug.buggySnippet}
+              </pre>
+              <p className="text-[11px] text-muted pt-1.5 border-t border-subtle leading-relaxed">
+                <strong className="text-danger">Why it fails:</strong>{' '}
+                {session.spotTheBug.whyItFails}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-success/35 bg-editor p-3.5 space-y-2 flex flex-col">
+              <div className="text-[11px] font-bold text-success">Clean Production Fix</div>
+              <pre className="text-[11px] font-mono text-primary whitespace-pre-wrap leading-relaxed overflow-x-auto flex-1">
+                {session.spotTheBug.fixedSnippet}
+              </pre>
+              <p className="text-[11px] text-muted pt-1.5 border-t border-subtle leading-relaxed">
+                <strong className="text-success">Rule:</strong> {session.spotTheBug.cleanFix}
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {guide.edgeCases.map((ec, idx) => (
+              <div key={idx} className="rounded-xl border border-subtle bg-canvas p-3.5 space-y-1">
+                <div className="text-xs font-bold text-danger">{ec.caseTitle}</div>
+                <p className="text-xs text-muted leading-relaxed">{ec.whyItBreaks}</p>
+                <p className="text-xs text-success leading-relaxed">
+                  <strong>Exact Rule:</strong> {ec.exactRule}
+                </p>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* LAYER 5: Architecture & Interview Follow-Up */}
+        <div
+          className={`pt-5 border-t border-subtle space-y-4 rounded-xl ${
+            activeSectionId === 'recap' && playbackMode !== 'idle'
+              ? 'p-3 border border-accent bg-elevated/60'
+              : ''
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <Layers className="w-4 h-4 text-accent shrink-0" />
+              <h3 className="font-display text-sm sm:text-[15px] font-bold text-primary">
+                Layer 5 · Architecture, Scale Recap &amp; Interviewer Follow-Up
+              </h3>
+            </div>
+            {renderSectionListenBtn('recap', 'Layer 5 Recap & Follow-Up')}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
+            <div className="lg:col-span-6 rounded-xl border border-subtle bg-canvas p-4 space-y-2">
+              <div className="text-[11px] font-bold text-accent">60-Second Architecture Recap</div>
+              <ul className="space-y-1.5 text-xs text-primary/90 leading-relaxed">
+                {session.recap60s.keyBullets.map((b, i) => (
+                  <li key={i} className="flex items-start gap-2">
+                    <span className="font-mono text-[11px] font-bold text-accent shrink-0">
+                      {i + 1}.
+                    </span>
+                    <span>{b}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="pt-2 border-t border-subtle/70 text-[11px] text-muted">
+                <strong className="text-primary">Core Invariant:</strong>{' '}
+                {session.recap60s.coreInvariant}
+              </p>
+            </div>
+
+            <div className="lg:col-span-6 rounded-xl border border-subtle bg-elevated p-4 space-y-2">
+              <div className="text-[11px] font-bold text-accent flex items-center gap-1.5">
+                <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                <span>Staff Interviewer Scale &amp; Trade-Off Twist</span>
+              </div>
+              <p className="text-xs font-semibold text-primary leading-relaxed">
+                {session.followUpTwist.question}
+              </p>
+              <p className="text-xs text-primary/90 leading-relaxed">
+                <strong className="text-primary">Staff Answer:</strong>{' '}
+                {session.followUpTwist.staffAnswer}
+              </p>
+              <p className="text-[11px] text-muted leading-relaxed">
+                <strong className="text-primary">Trade-off:</strong>{' '}
+                {session.followUpTwist.tradeOffs}
+              </p>
+            </div>
+          </div>
+
+          <div className="pt-3 border-t border-subtle flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] text-muted">
+              Ready to write or test your solution? Switch directly back without losing state.
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onJumpToMode('question')}
+                className="btn-tactile px-3.5 py-1.5 rounded-lg border border-subtle bg-canvas hover:border-accent text-xs font-semibold text-primary whitespace-nowrap shrink-0"
+              >
+                Question + Editor
+              </button>
+              <button
+                type="button"
+                onClick={() => onJumpToMode('workspace')}
+                className="btn-tactile px-3.5 py-1.5 rounded-lg bg-accent text-accent-contrast hover:bg-accent-hover text-xs font-bold whitespace-nowrap shrink-0"
+              >
+                Focused Workspace
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  );
+};

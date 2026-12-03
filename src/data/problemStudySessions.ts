@@ -38,6 +38,16 @@ export interface StudySessionSpeechSection {
   speechText: string;
 }
 
+export interface StudyDefinitionMcq {
+  id: string;
+  term: string;
+  question: string;
+  options: [string, string, string, string];
+  correctIndex: 0 | 1 | 2 | 3;
+  explanation: string;
+  wrongExplanations: [string, string, string, string];
+}
+
 export interface QuestionStudySession {
   id: string;
   questionId: string;
@@ -46,6 +56,7 @@ export interface QuestionStudySession {
   subtitle: string;
   alsoKnownAs?: string[];
   guide: SelfContainedStudyGuide;
+  definitionMcqs: StudyDefinitionMcq[];
   whatItAsks: {
     plainEnglishGoal: string;
     inputsAndSchema: string;
@@ -453,9 +464,446 @@ function buildRecap60s(
   };
 }
 
+const DEFINITION_MCQ_BANK: Array<{
+  matchKeywords: string[];
+  mcq: Omit<StudyDefinitionMcq, 'id'>;
+}> = [
+  {
+    matchKeywords: ['event time', 'event_ts', 'late event', 'watermark', 'allowed lateness'],
+    mcq: {
+      term: 'Event Time',
+      question: 'Which timestamp represents Event Time in a streaming pipeline?',
+      options: [
+        'When the action originally occurred on the user device or sensor',
+        'When Kafka or Pub/Sub appended the message onto the broker',
+        'The wall-clock time on the Flink or Spark executor processing the row',
+        'When the final warehouse table finished its nightly VACUUM job',
+      ],
+      correctIndex: 0,
+      explanation: 'Event Time is embedded in the payload at the source (`event_ts`) so offline mobile delays still land in their true business hour.',
+      wrongExplanations: [
+        'Correct: Event Time is the source occurrence timestamp inside the payload.',
+        'That describes Ingestion Time (`publish_time` / `LogAppendTime`), not Event Time.',
+        'That describes Processing Time on the compute worker.',
+        'Table maintenance completion is an operational audit timestamp, not Event Time.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['ingestion time', 'ingest_ts', 'publish_time', 'watermark', 'event time'],
+    mcq: {
+      term: 'Ingestion Time vs. Processing Time',
+      question: 'Why do production pipelines stamp Ingestion Time at the broker separately from Processing Time?',
+      options: [
+        'Broker Ingestion Time stays fixed during downstream replays/backfills, whereas worker Processing Time shifts to the replay clock',
+        'Ingestion Time automatically fixes client mobile clock drift into historical timezones',
+        'Processing Time can only measure batch CSV jobs and never runs in Kafka or Spark',
+        'Ingestion Time replaces the need for Event Time watermarks in session windows',
+      ],
+      correctIndex: 0,
+      explanation: 'Ingestion Time (`publish_time` / `LogAppendTime`) is fixed at platform ingress, while Processing Time reflects current worker wall-clock during execution.',
+      wrongExplanations: [
+        'Correct: Broker Ingestion Time stays immutable across replays, unlike worker Processing Time.',
+        'Ingestion Time reflects broker arrival, not the original client clock.',
+        'Processing Time applies to both streaming workers and batch jobs.',
+        'Event-time session windows still rely on payload `event_ts` + watermarks.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['watermark', 'allowed lateness', 'dataflow', 'flink', 'structured streaming'],
+    mcq: {
+      term: 'Watermarks & Allowed Lateness',
+      question: 'What happens to an out-of-order record arriving AFTER the watermark + allowed lateness window has expired?',
+      options: [
+        'It is routed to a Side Output / DLQ or batch reconciliation instead of holding window RAM forever',
+        'It rewrites the message broker offset backwards and replays all partitions',
+        'It automatically converts the pipeline into At-Most-Once delivery',
+        'It forces Spark or Dataflow to switch from Event Time to Processing Time',
+      ],
+      correctIndex: 0,
+      explanation: 'Watermarks + allowed lateness bound worker state memory; ultra-late stragglers past expiration go to a Side Output or reconciliation batch.',
+      wrongExplanations: [
+        'Correct: Side-outputting ultra-late records keeps worker state bounded without silent corruption.',
+        'Brokers do not rewind consumer offsets automatically for expired windows.',
+        'Watermark eviction bounds state retention, not broker delivery semantics.',
+        'Compute engines do not silently swap time semantics at runtime.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['data semantics', 'semantics', 'exactly-once', 'at-least-once', 'at-most-once', 'kafka', 'pubsub'],
+    mcq: {
+      term: 'Data Semantics',
+      question: 'How do most analytical lakehouses achieve effective Exactly-Once results over At-Least-Once message delivery?',
+      options: [
+        'Pairing At-Least-Once consumer retries with deterministic `event_id` deduplication and idempotent `MERGE INTO` sinks',
+        'Setting consumer acks to zero so failed packets are dropped rather than retried',
+        'Increasing executor count until network retries never occur',
+        'Grouping events by Processing Time instead of Event Time',
+      ],
+      correctIndex: 0,
+      explanation: 'At-Least-Once guarantees zero lost messages, and deterministic deduplication + idempotent `MERGE` guarantees duplicates never inflate downstream state.',
+      wrongExplanations: [
+        'Correct: At-Least-Once + idempotent dedup/MERGE delivers effective Exactly-Once cleanly.',
+        'Dropping failed packets is At-Most-Once and loses revenue/audit events.',
+        'Network failures and task restarts still happen regardless of cluster size.',
+        'Time axes do not eliminate duplicate retry records.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['broadcast', 'map-side', 'small table'],
+    mcq: {
+      term: 'Broadcast Join',
+      question: 'When is a PySpark Broadcast Join (`F.broadcast(dim)`) appropriate, and what is its main risk?',
+      options: [
+        'When the dimension fits easily in executor/driver RAM (<10-100MB); broadcasting a large table triggers OutOfMemoryError',
+        'When both fact tables exceed 5TB and you want to force a Sort-Merge shuffle',
+        'Only when joining on NULL keys to trigger automatic salting',
+        'To replace Parquet projection pruning before reading object storage',
+      ],
+      correctIndex: 0,
+      explanation: 'Broadcast Join replicates the small DataFrame to every executor to avoid shuffling the huge fact table, but OOMs Driver/Executors if misused on large tables.',
+      wrongExplanations: [
+        'Correct: Broadcast eliminates huge shuffles for small tables, with OOM risk if the table is too large.',
+        'Sort-Merge Join is used when both sides are large; Broadcast avoids shuffling the huge table.',
+        'Broadcast does not magically salt NULL keys on huge-to-huge joins.',
+        'Broadcast optimizes join execution, not storage column pruning.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['skew', 'straggler', 'hot key', 'salt', 'salting'],
+    mcq: {
+      term: 'Key Skew & Salting',
+      question: 'Why does adding 200 more shuffle partitions FAIL to fix single-key Data Skew on its own?',
+      options: [
+        'Hash partitioning sends every row with the same hot key (like NULL or a top merchant) to the exact same 1 partition',
+        'Spark refuses to use more than 16 shuffle partitions when joining Parquet files',
+        'Increasing shuffle partitions converts every join into a Broadcast Join',
+        'Salting works only in Python UDFs and not native Spark SQL expressions',
+      ],
+      correctIndex: 0,
+      explanation: 'All identical key hashes map to one partition; isolating NULLs, enabling AQE skew join, or salting `(key, rand % K)` spreads the hot key across K tasks.',
+      wrongExplanations: [
+        'Correct: Identical keys hash to the same partition regardless of total partition count.',
+        'Spark defaults to 200 shuffle partitions and scales far higher cleanly.',
+        'Partition count alone does not force a Broadcast Join.',
+        'Salting uses fast native Spark SQL functions (`F.rand()`, `F.explode()`).',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['pagination', 'cursor', 'keyset', 'offset', 'api'],
+    mcq: {
+      term: 'Pagination (Offset vs Keyset / Cursor)',
+      question: 'Why is Keyset / Cursor pagination preferred over `OFFSET` for large warehouse exports and REST APIs?',
+      options: [
+        'Keyset seeks in O(log N) after `(last_ts, last_id)` without skipping scanned rows or drifting when new writes arrive',
+        'OFFSET always returns rows in reverse chronological order automatically',
+        'Cursor pagination requires loading the entire table into browser memory first',
+        'Keyset pagination removes the need for a deterministic tie-breaker in ORDER BY',
+      ],
+      correctIndex: 0,
+      explanation: '`OFFSET N` forces the DB to scan and discard N rows and shifts page boundaries on concurrent inserts; Keyset seeks cleanly past the last tuple.',
+      wrongExplanations: [
+        'Correct: Keyset/cursor seeking stays O(log N) and immune to page drift.',
+        'Row order depends strictly on explicit `ORDER BY`, not `OFFSET`.',
+        'Keyset streams one bounded page at a time with constant memory.',
+        'Keyset strictly requires a unique tie-breaker column like `(created_at, id)` so ties are never skipped.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['incremental', 'delta processing', 'insert_overwrite', 'is_incremental', 'cdc'],
+    mcq: {
+      term: 'Delta Processing Mode',
+      question: 'What is the defining advantage of Delta / Incremental Processing Mode over daily Full-Table Refresh?',
+      options: [
+        'Processes only new/changed partitions since the last checkpoint (`+` safe lookback), slashing slot/compute cost on multi-TB tables',
+        'Skips deduplication checks because delta batches never receive retries',
+        'Disables partition pruning so every downstream BI query reads live Bronze logs',
+        'Automatically eliminates the need for `--full-refresh` during schema backfills',
+      ],
+      correctIndex: 0,
+      explanation: 'Delta mode processes only recent/changed deltas (`is_incremental()` / CDC `MERGE`), saving 80–99% compute while still requiring dedup and occasional backfill.',
+      wrongExplanations: [
+        'Correct: Delta processing operates on recent/changed slices instead of rebuilding petabytes daily.',
+        'Incremental jobs still receive duplicate retries and must deduplicate before merging.',
+        'Incremental Silver/Gold models rely heavily on partition pruning and clustering.',
+        'Breaking schema/logic changes still need occasional `--full-refresh` or partition rewrites.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['scd', 'effective_from', 'effective_to', 'is_current', 'surrogate'],
+    mcq: {
+      term: 'SCD Type 2',
+      question: 'How must historical Fact events join to an SCD Type 2 Dimension table for accurate historical reporting?',
+      options: [
+        'Match on `entity_id` AND `event_ts BETWEEN effective_from AND effective_to` (or resolved historical `surrogate_key`)',
+        'Filter `WHERE is_current = 1` on every historical revenue report',
+        'Overwrite old customer tier rows in place whenever the tier upgrades',
+        'Group solely by `customer_id` using `MAX(tier)` inside SELECT',
+      ],
+      correctIndex: 0,
+      explanation: 'Point-in-time interval containment (`effective_from .. effective_to`) or ETL-resolved Surrogate Keys attribute past orders to the tier active when the order happened.',
+      wrongExplanations: [
+        'Correct: Range containment / resolved `_sk` preserves accurate historical attribution.',
+        'Filtering `is_current = 1` retroactively moves past revenue into the user’s newest tier.',
+        'Overwriting in place is SCD Type 1 and destroys historical auditability.',
+        '`MAX(tier)` picks alphabetically highest tier instead of historical truth.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['left join', 'outer join', 'cancelled', 'zero-impression', 'preserve'],
+    mcq: {
+      term: 'LEFT JOIN Filter Placement',
+      question: 'What happens if you filter a right-table column (`WHERE right_tbl.status = "COMPLETED"`) after a `LEFT JOIN`?',
+      options: [
+        'Unmatched NULL rows from the right table fail the WHERE check and vanish, turning LEFT JOIN into INNER JOIN',
+        'SQL automatically moves the predicate into the ON clause to keep zero-count left rows',
+        'Rows with NULL right keys get duplicated twice in the output',
+        'The query throws a syntax error unless QUALIFY is used',
+      ],
+      correctIndex: 0,
+      explanation: 'Because `WHERE` executes after `LEFT JOIN`, checking columns on the optional right table drops all unmatched rows (`NULL = "COMPLETED"` is UNKNOWN).',
+      wrongExplanations: [
+        'Correct: Always place right-table filters in the `ON` clause or a pre-filtered CTE.',
+        'SQL optimizers never rewrite outer-join semantics for a `WHERE` filter on the nullable side.',
+        'Filtering in `WHERE` removes rows rather than duplicating them.',
+        'The syntax is completely valid—that is why it creates a silent logic bug!',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['not exists', 'not in', 'anti-join'],
+    mcq: {
+      term: 'NOT EXISTS vs. NOT IN',
+      question: 'Why does `WHERE id NOT IN (SELECT fk_id FROM sub)` silently return 0 rows when `sub` contains one NULL?',
+      options: [
+        'Under SQL three-valued logic, `id != NULL` evaluates to UNKNOWN, making the whole `AND`-chained NOT IN predicate non-TRUE',
+        'NOT IN only supports integer primary keys and rejects NULL strings',
+        'SQL automatically rewrites NOT IN into a CROSS JOIN when NULLs exist',
+        'Subqueries inside NOT IN cannot read indexed columns',
+      ],
+      correctIndex: 0,
+      explanation: '`NOT IN (1, 2, NULL)` expands to `id != 1 AND id != 2 AND id != NULL`, which is never TRUE; `NOT EXISTS` handles NULLs safely.',
+      wrongExplanations: [
+        'Correct: SQL three-valued NULL comparison poisons every row inside `NOT IN`.',
+        'Data types are not the issue—SQL NULL comparison semantics cause it.',
+        'It does not rewrite to CROSS JOIN; three-valued logic evaluates UNKNOWN.',
+        'Subquery index usage does not change the logical result.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['rows between', 'range between', 'last_value', 'rolling', 'moving', 'window'],
+    mcq: {
+      term: 'ROWS BETWEEN vs. RANGE BETWEEN',
+      question: 'Why does `LAST_VALUE(col) OVER (PARTITION BY id ORDER BY ts)` return the current row’s value unless you add a frame?',
+      options: [
+        'Default window frame with ORDER BY is `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`, hiding future rows',
+        'LAST_VALUE always sorts partitions in descending order implicitly',
+        'ORDER BY inside OVER() restricts LAST_VALUE to the first 1 physical row',
+        'SQL engines disable LAST_VALUE whenever PARTITION BY has more than 1 group',
+      ],
+      correctIndex: 0,
+      explanation: 'Adding `ORDER BY` inside `OVER(...)` stops the default frame at `CURRENT ROW`; append `ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING`.',
+      wrongExplanations: [
+        'Correct: Explicit `UNBOUNDED FOLLOWING` is required for LAST_VALUE to see the partition end.',
+        'Default sort direction is ASC and does not cause this behavior.',
+        'It includes everything up to CURRENT ROW (including duplicates via RANGE), not strictly row 1.',
+        'Partition count has nothing to do with window frame bounds.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['row_number', 'dense_rank', 'rank(', 'dedup', 'top-n', 'qualify'],
+    mcq: {
+      term: 'ROW_NUMBER() vs. RANK() vs. DENSE_RANK()',
+      question: 'For scores `[100, 100, 90]`, what ranks does `DENSE_RANK()` produce vs `RANK()`?',
+      options: [
+        'DENSE_RANK gives `1, 1, 2` (no gaps); RANK gives `1, 1, 3` (skips 2)',
+        'DENSE_RANK gives `1, 2, 3`; RANK gives `1, 1, 2`',
+        'DENSE_RANK gives `1, 1, 3`; RANK gives `1, 2, 3`',
+        'Both produce `1, 2, 3` unless QUALIFY is specified',
+      ],
+      correctIndex: 0,
+      explanation: '`DENSE_RANK()` preserves consecutive integers after ties (`1, 1, 2` — ideal for Top-3 distinct salaries); `RANK()` skips tied slots (`1, 1, 3`).',
+      wrongExplanations: [
+        'Correct: DENSE_RANK never leaves rank-number gaps after ties.',
+        '`1, 2, 3` describes `ROW_NUMBER()`, not `DENSE_RANK()`.',
+        'That swaps `RANK()` and `ROW_NUMBER()`.',
+        '`QUALIFY` filters window outputs without altering rank calculations.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['grain', 'fan-out', 'fact', 'bridge', 'kimball'],
+    mcq: {
+      term: 'Atomic Grain & Join Fan-Out',
+      question: 'What causes silent 2x-10x revenue inflation when joining a parent orders table to child line items?',
+      options: [
+        'Mixed table grain multiplying order-level amounts across each line-item child row (Join Fan-Out)',
+        'Using BIGINT Surrogate Keys instead of UUID Natural Keys',
+        'Partitioning the Fact table by `DATE(order_ts)`',
+        'Wrapping `SUM(amount)` inside `ROUND(..., 2)`',
+      ],
+      correctIndex: 0,
+      explanation: 'Locking every Fact table to one atomic grain (or pre-aggregating 1:N children in a CTE before joining) prevents Join Fan-Out.',
+      wrongExplanations: [
+        'Correct: Fan-out repeats parent measures across every child match.',
+        'Integer Surrogate Keys speed joins and do not alter row cardinality.',
+        'Date partitioning improves pruning without altering join multiplicity.',
+        'Rounding display decimals has zero effect on join cardinality.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['parquet', 'columnar', 'micro-partition', 'clustering', 'sargable', 'pruning', 'bigquery'],
+    mcq: {
+      term: 'Columnar Pruning & Sargable Predicates',
+      question: 'Why does `WHERE DATE(event_ts) = "2026-11-01"` disable partition/micro-partition pruning?',
+      options: [
+        'Wrapping the stored column in a function prevents the optimizer from matching raw min/max zone-map statistics',
+        'Parquet Row Groups never store min/max stats for DATE/TIMESTAMP columns',
+        'Equality `=` predicates cannot prune in Snowflake or BigQuery',
+        'Sargable pruning only works when `SELECT *` is included',
+      ],
+      correctIndex: 0,
+      explanation: 'Write raw range bounds (`event_ts >= "2026-11-01 00:00:00" AND event_ts < "2026-11-02 00:00:00"`) so engines skip irrelevant blocks cleanly.',
+      wrongExplanations: [
+        'Correct: Keep filter columns unwrapped in raw range comparisons (`>=` and `<`).',
+        'Parquet, Capacitor, and Micro-Partitions store min/max stats specifically for timestamps and primitives.',
+        'Raw equality on clustered/partitioned columns prunes effectively.',
+        '`SELECT *` defeats column projection pruning!',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['hash', 'two sum', 'sliding window', 'two pointers', 'binary search', 'heap', 'topological', 'tree', 'dp', 'trie'],
+    mcq: {
+      term: 'Algorithmic Complexity & Invariant',
+      question: 'Why do streaming pipelines & coding rounds replace O(N^2) nested checks with Hash Maps / Sliding Windows / Heaps?',
+      options: [
+        'Maintains O(1) lookup or O(log K) order statistics so throughput scales cleanly as N hits millions',
+        'Converts recursive Python DFS calls into SQL window functions automatically',
+        'Eliminates the need to handle empty `[]` or single-element boundary inputs',
+        'Forces all Python lists to copy into nested arrays on every loop iteration',
+      ],
+      correctIndex: 0,
+      explanation: 'Hash sets (`dict`/`set`), sliding windows (`deque`), and heaps (`heapq`) cut per-element work from O(N) down to O(1) or O(log K).',
+      wrongExplanations: [
+        'Correct: Linear/log-linear invariants prevent quadratic blowups on large datasets.',
+        'Data structures optimize Python/compute loops rather than rewriting them to SQL.',
+        'You must always verify empty, 1-element, and duplicate edge cases explicitly.',
+        'The goal is eliminating nested O(N^2) copies and scans.',
+      ],
+    },
+  },
+];
+
+function buildDefinitionMcqs(
+  question: Question,
+  guide: SelfContainedStudyGuide
+): StudyDefinitionMcq[] {
+  const results: StudyDefinitionMcq[] = [];
+  const usedTerms = new Set<string>();
+  const combinedBlob = [
+    question.title,
+    question.concept,
+    question.tags.join(' '),
+    question.prompt,
+    guide.glossaryTerms.map((g) => `${g.term} ${g.category}`).join(' '),
+  ]
+    .join(' ')
+    .toLowerCase();
+
+  for (let i = 0; i < DEFINITION_MCQ_BANK.length && results.length < 3; i++) {
+    const entry = DEFINITION_MCQ_BANK[i];
+    if (entry.matchKeywords.some((kw) => combinedBlob.includes(kw))) {
+      const key = entry.mcq.term.toLowerCase();
+      if (!usedTerms.has(key)) {
+        usedTerms.add(key);
+        results.push({
+          ...entry.mcq,
+          id: `${question.id}-def-mcq-${results.length + 1}`,
+        });
+      }
+    }
+  }
+
+  // Deterministically synthesize definition MCQs from the problem's own glossary terms until 3 items exist
+  const terms = guide.glossaryTerms;
+  const fallbackDistractors = [
+    'Rewrites historical dimension records in place without keeping timestamps or previous state versions',
+    'Forces a full-table scan across all partitions with Python UDF serialization on every row',
+    'Converts the pipeline into At-Most-Once delivery by dropping unacknowledged retry batches',
+    'Skips NULL and tie-breaker checks so query planners pick arbitrary rows across workers',
+  ];
+
+  let cursor = 0;
+  while (results.length < 3 && cursor < terms.length) {
+    const t = terms[cursor];
+    cursor += 1;
+    const key = t.term.toLowerCase();
+    if (usedTerms.has(key)) continue;
+    usedTerms.add(key);
+
+    const dims = resolveFiveDimensions(t);
+    const otherTerms = terms.filter((x) => x.term !== t.term);
+    const d1 =
+      otherTerms[0]
+        ? resolveFiveDimensions(otherTerms[0]).whatItIs
+        : fallbackDistractors[0];
+    const d2 =
+      otherTerms[1]
+        ? resolveFiveDimensions(otherTerms[1]).whatItIs
+        : fallbackDistractors[1];
+    const d3 = fallbackDistractors[(cursor + question.number) % fallbackDistractors.length];
+
+    const rotate = (question.number + results.length) % 4;
+    const baseOptions = [dims.whatItIs, d1, d2, d3];
+    const baseWrong = [
+      `Correct: ${dims.whyUsed}`,
+      `Incorrect — that describes ${otherTerms[0]?.term || 'a different mechanism'}, not ${t.term}.`,
+      `Incorrect — that describes ${otherTerms[1]?.term || 'an anti-pattern'}, not ${t.term}.`,
+      `Incorrect — ${dims.tradeOff}`,
+    ];
+    const rotatedOptions: [string, string, string, string] = [
+      baseOptions[(0 - rotate + 4) % 4],
+      baseOptions[(1 - rotate + 4) % 4],
+      baseOptions[(2 - rotate + 4) % 4],
+      baseOptions[(3 - rotate + 4) % 4],
+    ];
+    const rotatedWrong: [string, string, string, string] = [
+      baseWrong[(0 - rotate + 4) % 4],
+      baseWrong[(1 - rotate + 4) % 4],
+      baseWrong[(2 - rotate + 4) % 4],
+      baseWrong[(3 - rotate + 4) % 4],
+    ];
+
+    results.push({
+      id: `${question.id}-def-mcq-${results.length + 1}`,
+      term: t.term,
+      question: `Which plain-English definition accurately describes "${t.term}"?`,
+      options: rotatedOptions,
+      correctIndex: rotate as 0 | 1 | 2 | 3,
+      explanation: `${dims.whatItIs} (${dims.whyUsed})`,
+      wrongExplanations: rotatedWrong,
+    });
+  }
+
+  return results.slice(0, 4);
+}
+
 export function getProblemStudySession(question: Question): QuestionStudySession {
   const guide = getProblemStudyGuide(question);
   const conceptGuide = getConceptGuide(question.concept);
+  const definitionMcqs = buildDefinitionMcqs(question, guide);
   const whatItAsks = buildWhatItAsks(question, guide);
   const alternativePhrasings = buildAlternativePhrasings(question);
   const spotTheBug = buildSpotTheBug(question);
@@ -531,6 +979,7 @@ export function getProblemStudySession(question: Question): QuestionStudySession
     subtitle: `${question.company} · ${question.difficulty} · ${question.concept}`,
     alsoKnownAs,
     guide,
+    definitionMcqs,
     whatItAsks,
     alternativePhrasings,
     spotTheBug,

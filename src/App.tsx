@@ -67,6 +67,7 @@ import { DashboardView } from './components/DashboardView';
 import { QuestRoadmapView } from './components/QuestRoadmapView';
 import { QuestStudyBriefingView } from './components/QuestStudyBriefingView';
 import { StudySessionPanel } from './components/StudySessionPanel';
+import { IntegratedStudyPanel } from './components/IntegratedStudyPanel';
 import { QuestionBankView } from './components/QuestionBankView';
 import { McqBankView } from './components/McqBankView';
 import { ConceptDrawer } from './components/ConceptDrawer';
@@ -84,6 +85,14 @@ import { SatinBowSvg } from './components/visuals/SatinBowSvg';
 import { ArrowLeft, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Palette, Settings, Sparkles, Type, X } from 'lucide-react';
 
 type AppTab = 'dashboard' | 'quests' | 'bank' | 'mcq' | 'workspace' | 'assessments';
+type WorkspaceViewMode =
+  | 'question'
+  | 'study'
+  | 'integrated'
+  | 'workspace'
+  | 'solution'
+  | 'submissions'
+  | 'discuss';
 
 export default function App() {
   const [schedulerConfig, setSchedulerConfig] = useState<ThemeSchedulerConfig>(() =>
@@ -118,6 +127,7 @@ export default function App() {
   const [launchPlainTextDocMode, setLaunchPlainTextDocMode] = useState(false);
   const [activeQuestContext, setActiveQuestContext] = useState<QuestLevelContext | null>(null);
   const [workspaceSubView, setWorkspaceSubView] = useState<'challenge' | 'briefing'>('challenge');
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceViewMode>('question');
   const [behavioralStoryBankTrigger, setBehavioralStoryBankTrigger] = useState(0);
 
   const [progress, setProgress] = useState<UserProgressState>(() => loadProgress());
@@ -181,6 +191,16 @@ export default function App() {
     saveFontPreset(fontPreset);
   }, [fontPreset]);
 
+  const cancelStudyVoice = useCallback(() => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore browser cancel edge errors
+      }
+    }
+  }, []);
+
   const openQuestionInWorkspace = (
     q: Question,
     options?: {
@@ -189,6 +209,7 @@ export default function App() {
       preserveBankScroll?: boolean;
     }
   ) => {
+    cancelStudyVoice();
     if (activeTab === 'bank') {
       bankScrollYRef.current = window.scrollY;
       shouldRestoreBankScrollRef.current = true;
@@ -207,6 +228,7 @@ export default function App() {
     setLaunchPlainTextDocMode(Boolean(options?.plainTextDocMode));
     setActiveQuestContext(options?.questContext || null);
     setWorkspaceSubView('challenge');
+    setWorkspaceMode('question');
     setActiveQuestion(q);
     setCodeBuffer(q.starterCode || '');
     setConceptualBuffer('');
@@ -223,6 +245,7 @@ export default function App() {
   };
 
   const handleSelectTrack = (trackId: TrackId) => {
+    cancelStudyVoice();
     if (trackId !== selectedTrackId) {
       setSelectedTrackId(trackId);
       setBankFilters(createDefaultBankFilters());
@@ -244,6 +267,7 @@ export default function App() {
           next.searchQuery !== prev.searchQuery ||
           next.selectedConcept !== prev.selectedConcept ||
           next.selectedPattern !== prev.selectedPattern ||
+          next.selectedSubCluster !== prev.selectedSubCluster ||
           next.statusFilter !== prev.statusFilter ||
           next.confidenceFilter !== prev.confidenceFilter ||
           next.selectedDiffs.join('|') !== prev.selectedDiffs.join('|') ||
@@ -353,10 +377,12 @@ export default function App() {
     ) {
       return activeBankFilteredQuestions;
     }
-    return activeQuestion.trackId === 'dsa'
-      ? dsaCoreQuestions
-      : QUESTIONS_BY_TRACK[activeQuestion.trackId] || ALL_QUESTIONS;
-  }, [activeQuestion, selectedTrackId, activeBankFilteredQuestions, dsaCoreQuestions]);
+    const raw =
+      activeQuestion.trackId === 'dsa'
+        ? dsaCoreQuestions
+        : QUESTIONS_BY_TRACK[activeQuestion.trackId] || ALL_QUESTIONS;
+    return filterQuestionsForBank(raw, activeQuestion.trackId, createDefaultBankFilters(), progress);
+  }, [activeQuestion, selectedTrackId, activeBankFilteredQuestions, dsaCoreQuestions, progress]);
 
   const activeIndex = trackQuestions.findIndex((q) => q.id === activeQuestion.id);
 
@@ -865,6 +891,27 @@ export default function App() {
               const isBriefingRead = resolvedQuestContext
                 ? (progress.readQuestBriefingIds || []).includes(resolvedQuestContext.level.id)
                 : false;
+              const activeSubmissions = progress.submissionHistory?.[activeQuestion.id] || [];
+              const activeDiscussions = progress.discussionNotes?.[activeQuestion.id] || [];
+              const studySession = getProblemStudySession(activeQuestion);
+
+              const handleSwitchMode = (nextMode: WorkspaceViewMode) => {
+                if (nextMode !== 'study' && nextMode !== 'integrated') {
+                  cancelStudyVoice();
+                }
+                setWorkspaceSubView('challenge');
+                setWorkspaceMode(nextMode);
+              };
+
+              const switcherItems: Array<{ id: WorkspaceViewMode; label: string }> = [
+                { id: 'question', label: 'Question' },
+                { id: 'study', label: '📖 Study Session' },
+                { id: 'integrated', label: 'Integrated Study' },
+                { id: 'workspace', label: 'Workspace' },
+                { id: 'solution', label: 'Solution' },
+                { id: 'submissions', label: `Submissions (${activeSubmissions.length})` },
+                { id: 'discuss', label: `Discuss (${activeDiscussions.length})` },
+              ];
 
               return (
               <div className="space-y-4">
@@ -873,7 +920,10 @@ export default function App() {
                     {activeQuestContext && (
                       <button
                         type="button"
-                        onClick={() => setActiveTab('quests')}
+                        onClick={() => {
+                          cancelStudyVoice();
+                          setActiveTab('quests');
+                        }}
                         className="btn-tactile px-2.5 py-1 rounded-lg border border-subtle bg-card text-xs font-semibold text-primary hover:border-accent flex items-center gap-1 whitespace-nowrap shrink-0"
                       >
                         <ArrowLeft className="w-3.5 h-3.5 text-accent" />
@@ -881,7 +931,10 @@ export default function App() {
                       </button>
                     )}
                     <button
-                      onClick={() => setActiveTab('bank')}
+                      onClick={() => {
+                        cancelStudyVoice();
+                        setActiveTab('bank');
+                      }}
                       className="btn-tactile text-xs font-semibold text-muted hover:text-accent flex items-center gap-1 whitespace-nowrap shrink-0"
                     >
                       <ArrowLeft className="w-3.5 h-3.5" />
@@ -890,45 +943,6 @@ export default function App() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-3">
-                    {resolvedQuestContext && (
-                      <div
-                        role="tablist"
-                        aria-label="Workspace View Mode"
-                        className="flex items-center p-0.5 rounded-lg border border-subtle bg-card text-xs font-semibold"
-                      >
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={workspaceSubView === 'challenge'}
-                          onClick={() => setWorkspaceSubView('challenge')}
-                          className={`px-3 py-1 rounded-md transition-colors whitespace-nowrap shrink-0 ${
-                            workspaceSubView === 'challenge'
-                              ? 'bg-accent text-accent-contrast shadow-xs'
-                              : 'text-muted hover:text-primary'
-                          }`}
-                        >
-                          ⚡ Challenge Workspace
-                        </button>
-                        <button
-                          type="button"
-                          role="tab"
-                          aria-selected={workspaceSubView === 'briefing'}
-                          onClick={() => setWorkspaceSubView('briefing')}
-                          className={`px-3 py-1 rounded-md transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                            workspaceSubView === 'briefing'
-                              ? 'bg-accent text-accent-contrast shadow-xs'
-                              : 'text-muted hover:text-primary'
-                          }`}
-                        >
-                          <BookOpen className="w-3.5 h-3.5" />
-                          <span>📖 Study Briefing</span>
-                          {isBriefingRead && workspaceSubView !== 'briefing' && (
-                            <Check className="w-3 h-3 text-success" />
-                          )}
-                        </button>
-                      </div>
-                    )}
-
                     <div className="flex items-center gap-2 text-xs">
                       <button
                         type="button"
@@ -955,6 +969,57 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* Unified Workspace Mode Switcher Sub-Bar (Opens Question-First by Default) */}
+                <div className="rounded-xl border border-subtle bg-card px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                  <div
+                    role="tablist"
+                    aria-label="Opened Question Mode Switcher"
+                    className="flex flex-wrap items-center gap-1 text-xs font-semibold"
+                  >
+                    {switcherItems.map((item) => {
+                      const active =
+                        workspaceSubView === 'challenge' && workspaceMode === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => handleSwitchMode(item.id)}
+                          className={`btn-tactile px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap shrink-0 ${
+                            active
+                              ? 'bg-accent text-accent-contrast shadow-xs'
+                              : 'text-muted hover:text-primary hover:bg-secondary/70'
+                          }`}
+                        >
+                          {item.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {resolvedQuestContext && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        cancelStudyVoice();
+                        setWorkspaceSubView((v) => (v === 'briefing' ? 'challenge' : 'briefing'));
+                      }}
+                      className={`btn-tactile px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
+                        workspaceSubView === 'briefing'
+                          ? 'bg-accent text-accent-contrast border-accent'
+                          : 'bg-canvas border-subtle text-primary hover:border-accent'
+                      }`}
+                    >
+                      <BookOpen className="w-3.5 h-3.5 shrink-0" />
+                      <span>📖 Quest Briefing</span>
+                      {isBriefingRead && workspaceSubView !== 'briefing' && (
+                        <Check className="w-3 h-3 text-success" />
+                      )}
+                    </button>
+                  )}
+                </div>
+
                 {resolvedQuestContext && workspaceSubView === 'briefing' && (
                   <QuestStudyBriefingView
                     quest={resolvedQuestContext.quest}
@@ -967,72 +1032,221 @@ export default function App() {
                 )}
 
                 <div className={resolvedQuestContext && workspaceSubView === 'briefing' ? 'hidden' : 'space-y-4'}>
-                <StudySessionPanel
-                  key={`problem-session-${activeQuestion.id}`}
-                  session={getProblemStudySession(activeQuestion)}
-                  defaultOpen={true}
-                  isRead={(progress.readProblemGuideIds || []).includes(activeQuestion.id)}
-                  onToggleRead={(read) =>
-                    setProgress((prev) => markProblemGuideRead(prev, activeQuestion.id, read))
-                  }
-                  confidence={progress.questionConfidence?.[activeQuestion.id]}
-                  onSetConfidence={(tag) =>
-                    setProgress((prev) => setQuestionConfidence(prev, activeQuestion.id, tag))
-                  }
-                />
-                {activeQuestion.workspaceType === 'ide' && (
-                  <IdeWorkspace
-                    question={activeQuestion}
-                    code={codeBuffer}
-                    onChangeCode={setCodeBuffer}
-                    onOpenConcept={(c) => setActiveConceptDrawer(c)}
-                    onOpenPattern={(pat) => setActivePatternDrawer(pat)}
-                    onAskCopilot={(p) => triggerCopilotPrompt(p)}
-                    onRecordSubmission={(passed, meta) => handleRecordSubmission(activeQuestion, passed, meta)}
-                    isSolved={solvedSet.has(activeQuestion.id)}
-                    submissions={progress.submissionHistory?.[activeQuestion.id] || []}
-                    discussions={progress.discussionNotes?.[activeQuestion.id] || []}
-                    onAddDiscussion={(text) => handleAddDiscussion(activeQuestion.id, text)}
-                    initialPlainTextDocMode={launchPlainTextDocMode}
+                {workspaceMode === 'study' && (
+                  <StudySessionPanel
+                    key={`problem-session-${activeQuestion.id}`}
+                    session={studySession}
+                    defaultOpen={true}
+                    isRead={(progress.readProblemGuideIds || []).includes(activeQuestion.id)}
+                    onToggleRead={(read) =>
+                      setProgress((prev) => markProblemGuideRead(prev, activeQuestion.id, read))
+                    }
+                    confidence={progress.questionConfidence?.[activeQuestion.id]}
+                    onSetConfidence={(tag) =>
+                      setProgress((prev) => setQuestionConfidence(prev, activeQuestion.id, tag))
+                    }
                   />
                 )}
 
-                {activeQuestion.workspaceType === 'architecture' && (
-                  <ArchitectureWorkspace
+                {workspaceMode === 'integrated' && (
+                  <IntegratedStudyPanel
+                    key={`integrated-study-${activeQuestion.id}`}
                     question={activeQuestion}
-                    nodes={archNodes}
-                    edges={archEdges}
-                    onChangeNodes={setArchNodes}
-                    onChangeEdges={setArchEdges}
-                    onOpenConcept={(c) => setActiveConceptDrawer(c)}
-                    onAskCopilot={(p) => triggerCopilotPrompt(p)}
-                    onRecordSubmission={(passed) => handleRecordSubmission(activeQuestion, passed)}
+                    session={studySession}
+                    isRead={(progress.readProblemGuideIds || []).includes(activeQuestion.id)}
+                    onToggleRead={(read) =>
+                      setProgress((prev) => markProblemGuideRead(prev, activeQuestion.id, read))
+                    }
+                    confidence={progress.questionConfidence?.[activeQuestion.id]}
+                    onSetConfidence={(tag) =>
+                      setProgress((prev) => setQuestionConfidence(prev, activeQuestion.id, tag))
+                    }
+                    onJumpToMode={(m) => handleSwitchMode(m)}
                   />
                 )}
 
-                {activeQuestion.workspaceType === 'modeling' && (
-                  <ModelingWorkspace
-                    question={activeQuestion}
-                    tables={schemaTables}
-                    relations={schemaRelations}
-                    onChangeTables={setSchemaTables}
-                    onChangeRelations={setSchemaRelations}
-                    onOpenConcept={(c) => setActiveConceptDrawer(c)}
-                    onAskCopilot={(p) => triggerCopilotPrompt(p)}
-                    onRecordSubmission={(passed) => handleRecordSubmission(activeQuestion, passed)}
-                  />
-                )}
+                {workspaceMode !== 'study' && workspaceMode !== 'integrated' && (
+                  <>
+                    {activeQuestion.workspaceType === 'ide' && (
+                      <IdeWorkspace
+                        question={activeQuestion}
+                        code={codeBuffer}
+                        onChangeCode={setCodeBuffer}
+                        onOpenConcept={(c) => setActiveConceptDrawer(c)}
+                        onOpenPattern={(pat) => setActivePatternDrawer(pat)}
+                        onAskCopilot={(p) => triggerCopilotPrompt(p)}
+                        onRecordSubmission={(passed, meta) => handleRecordSubmission(activeQuestion, passed, meta)}
+                        isSolved={solvedSet.has(activeQuestion.id)}
+                        submissions={activeSubmissions}
+                        discussions={activeDiscussions}
+                        onAddDiscussion={(text) => handleAddDiscussion(activeQuestion.id, text)}
+                        initialPlainTextDocMode={launchPlainTextDocMode}
+                        externalTab={
+                          workspaceMode === 'workspace' ? 'question' : workspaceMode
+                        }
+                        onExternalTabChange={(tab) => setWorkspaceMode(tab)}
+                        focusEditorMode={workspaceMode === 'workspace'}
+                      />
+                    )}
 
-                {activeQuestion.workspaceType === 'conceptual' && (
-                  <ConceptualWorkspace
-                    question={activeQuestion}
-                    answerDraft={conceptualBuffer}
-                    onChangeAnswer={setConceptualBuffer}
-                    onOpenConcept={(c) => setActiveConceptDrawer(c)}
-                    onAskCopilot={(p) => triggerCopilotPrompt(p)}
-                    onRecordSubmission={(passed) => handleRecordSubmission(activeQuestion, passed)}
-                    isSolved={solvedSet.has(activeQuestion.id)}
-                  />
+                    {activeQuestion.workspaceType !== 'ide' &&
+                      (workspaceMode === 'question' || workspaceMode === 'workspace') && (
+                        <>
+                          {activeQuestion.workspaceType === 'architecture' && (
+                            <ArchitectureWorkspace
+                              question={activeQuestion}
+                              nodes={archNodes}
+                              edges={archEdges}
+                              onChangeNodes={setArchNodes}
+                              onChangeEdges={setArchEdges}
+                              onOpenConcept={(c) => setActiveConceptDrawer(c)}
+                              onAskCopilot={(p) => triggerCopilotPrompt(p)}
+                              onRecordSubmission={(passed) => handleRecordSubmission(activeQuestion, passed)}
+                            />
+                          )}
+
+                          {activeQuestion.workspaceType === 'modeling' && (
+                            <ModelingWorkspace
+                              question={activeQuestion}
+                              tables={schemaTables}
+                              relations={schemaRelations}
+                              onChangeTables={setSchemaTables}
+                              onChangeRelations={setSchemaRelations}
+                              onOpenConcept={(c) => setActiveConceptDrawer(c)}
+                              onAskCopilot={(p) => triggerCopilotPrompt(p)}
+                              onRecordSubmission={(passed) => handleRecordSubmission(activeQuestion, passed)}
+                            />
+                          )}
+
+                          {activeQuestion.workspaceType === 'conceptual' && (
+                            <ConceptualWorkspace
+                              question={activeQuestion}
+                              answerDraft={conceptualBuffer}
+                              onChangeAnswer={setConceptualBuffer}
+                              onOpenConcept={(c) => setActiveConceptDrawer(c)}
+                              onAskCopilot={(p) => triggerCopilotPrompt(p)}
+                              onRecordSubmission={(passed) => handleRecordSubmission(activeQuestion, passed)}
+                              isSolved={solvedSet.has(activeQuestion.id)}
+                            />
+                          )}
+                        </>
+                      )}
+
+                    {activeQuestion.workspaceType !== 'ide' && workspaceMode === 'solution' && (
+                      <div className="rounded-xl border border-subtle bg-card p-5 space-y-4 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-subtle">
+                          <div>
+                            <h3 className="text-sm font-bold text-primary">
+                              Reference Approach &amp; Rubric — {activeQuestion.title}
+                            </h3>
+                            <p className="text-muted mt-0.5">
+                              Review key architectural steps, pattern outline, and staff trade-offs.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleSwitchMode('question')}
+                            className="btn-tactile px-3 py-1.5 rounded-lg bg-accent text-accent-contrast font-semibold"
+                          >
+                            Back to Interactive Canvas
+                          </button>
+                        </div>
+
+                        <ol className="space-y-2">
+                          {studySession.guide.stepByStep.steps.map((st, idx) => (
+                            <li
+                              key={idx}
+                              className="rounded-lg border border-subtle bg-canvas p-3 flex items-start gap-2.5"
+                            >
+                              <span className="font-mono font-bold text-accent shrink-0">
+                                {idx + 1}.
+                              </span>
+                              <div>
+                                <div className="font-bold text-primary">{st.title}</div>
+                                <p className="text-muted mt-0.5 leading-relaxed">{st.detail}</p>
+                              </div>
+                            </li>
+                          ))}
+                        </ol>
+
+                        <pre className="p-3.5 rounded-xl bg-editor border border-subtle font-mono text-[11px] text-primary whitespace-pre-wrap overflow-x-auto leading-relaxed">
+                          {studySession.guide.stepByStep.patternCode}
+                        </pre>
+                      </div>
+                    )}
+
+                    {activeQuestion.workspaceType !== 'ide' && workspaceMode === 'submissions' && (
+                      <div className="rounded-xl border border-subtle bg-card p-5 space-y-3 text-xs">
+                        <h3 className="text-sm font-bold text-primary">
+                          Submission History ({activeSubmissions.length})
+                        </h3>
+                        {activeSubmissions.length === 0 ? (
+                          <p className="text-muted py-6 text-center">
+                            No submissions recorded yet for this challenge. Complete and submit your design/answer inside the Question workspace.
+                          </p>
+                        ) : (
+                          activeSubmissions.map((sub) => (
+                            <div
+                              key={sub.id}
+                              className="rounded-lg border border-subtle bg-canvas p-3 flex items-center justify-between gap-2"
+                            >
+                              <span className={sub.passed ? 'font-bold text-success' : 'font-bold text-danger'}>
+                                {sub.passed ? '✅ Passed' : 'Needs Depth'} · {sub.language.toUpperCase()}
+                              </span>
+                              <span className="font-mono text-[11px] text-muted">
+                                {new Date(sub.timestamp).toLocaleString()}
+                              </span>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    )}
+
+                    {activeQuestion.workspaceType !== 'ide' && workspaceMode === 'discuss' && (
+                      <div className="rounded-xl border border-subtle bg-card p-5 space-y-3 text-xs">
+                        <h3 className="text-sm font-bold text-primary">
+                          Staff Notes &amp; Trade-Off Discussion ({activeDiscussions.length})
+                        </h3>
+                        <form
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const input = e.currentTarget.elements.namedItem('nonIdeNote') as HTMLInputElement;
+                            const txt = input?.value.trim();
+                            if (!txt) return;
+                            handleAddDiscussion(activeQuestion.id, txt);
+                            input.value = '';
+                          }}
+                          className="flex gap-2"
+                        >
+                          <input
+                            name="nonIdeNote"
+                            type="text"
+                            placeholder="Add an architectural takeaway, SLA constraint, or follow-up note..."
+                            className="flex-1 px-3 py-2 rounded-lg border border-subtle bg-canvas text-primary"
+                          />
+                          <button
+                            type="submit"
+                            className="btn-tactile px-3.5 py-2 rounded-lg bg-accent text-accent-contrast font-bold"
+                          >
+                            Post
+                          </button>
+                        </form>
+                        <div className="space-y-2">
+                          {activeDiscussions.map((d) => (
+                            <div key={d.id} className="rounded-lg border border-subtle bg-canvas p-3">
+                              <div className="flex items-center justify-between text-[11px] text-accent font-semibold">
+                                <span>{d.author}</span>
+                                <span className="text-muted">
+                                  {new Date(d.createdAt).toLocaleDateString()}
+                                </span>
+                              </div>
+                              <p className="mt-1 text-primary/90">{d.text}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
                 </div>
               </div>

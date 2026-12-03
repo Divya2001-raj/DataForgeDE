@@ -18,9 +18,10 @@ import { sanitizeAiErrorMessage } from '../utils/storage';
 import { generateDsaProblem } from '../services/geminiAiService';
 import {
   createDefaultBankFilters,
-  filterQuestionsForBank,
+  filterQuestionItemsForBank,
   QUESTION_BANK_PAGE_SIZE,
 } from '../utils/questionBankFilter';
+import { getSubClusterStats } from '../utils/questionSubClusters';
 import { CarlStoryBank } from './CarlStoryBank';
 import { findQuestContextByLevelId } from '../data/questBriefings';
 import { QuestStudyBriefingView } from './QuestStudyBriefingView';
@@ -177,20 +178,25 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
     }).filter((st) => selectedTrackId === 'dsa' || st.total > 0);
   }, [isDsaPatternTrack, selectedTrackId, trackQuestions, solvedSet]);
 
-  const filteredQuestions = useMemo(
-    () => filterQuestionsForBank(trackQuestions, selectedTrackId, filters, progress),
+  const subClusterStats = useMemo(
+    () => getSubClusterStats(trackQuestions, selectedTrackId),
+    [trackQuestions, selectedTrackId]
+  );
+
+  const filteredItems = useMemo(
+    () => filterQuestionItemsForBank(trackQuestions, selectedTrackId, filters, progress),
     [trackQuestions, selectedTrackId, filters, progress]
   );
 
-  const totalPages = Math.max(1, Math.ceil(filteredQuestions.length / QUESTION_BANK_PAGE_SIZE));
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / QUESTION_BANK_PAGE_SIZE));
   const safePage = Math.min(Math.max(1, filters.page), totalPages);
   const startOffset = (safePage - 1) * QUESTION_BANK_PAGE_SIZE;
-  const pagedQuestions = filteredQuestions.slice(
+  const pagedItems = filteredItems.slice(
     startOffset,
     startOffset + QUESTION_BANK_PAGE_SIZE
   );
-  const showingFrom = filteredQuestions.length === 0 ? 0 : startOffset + 1;
-  const showingTo = Math.min(startOffset + pagedQuestions.length, filteredQuestions.length);
+  const showingFrom = filteredItems.length === 0 ? 0 : startOffset + 1;
+  const showingTo = Math.min(startOffset + pagedItems.length, filteredItems.length);
 
   const setPage = (nextPage: number | ((prev: number) => number)) => {
     onChangeFilters((prev) => {
@@ -257,42 +263,86 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
 
   const handleQuestionJumpSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const raw = questionJumpInput.trim().replace(/^#/, '').replace(/^lc\s*/i, '');
-    const num = parseInt(raw, 10);
+    const trimmed = questionJumpInput.trim();
+    if (!trimmed) return;
+
+    const lcMatch = trimmed.match(/^lc[\s#-]*(\d+)$/i);
+    const numMatch = trimmed.match(/^#?(\d+)$/);
+    const num = lcMatch
+      ? parseInt(lcMatch[1], 10)
+      : numMatch
+      ? parseInt(numMatch[1], 10)
+      : NaN;
     if (!Number.isFinite(num)) return;
 
-    const findMatch = (list: Question[]) =>
-      list.findIndex((q) => q.number === num || q.leetcodeNumber === num);
-
-    const filteredIdx = findMatch(filteredQuestions);
-    if (filteredIdx !== -1) {
-      const targetQ = filteredQuestions[filteredIdx];
-      const targetPage = Math.floor(filteredIdx / QUESTION_BANK_PAGE_SIZE) + 1;
-      setPage(targetPage);
-      setHighlightedQuestionId(targetQ.id);
+    const jumpToEntry = (idx: number, targetQId: string, resetFilters: boolean) => {
+      const targetPage = Math.floor(idx / QUESTION_BANK_PAGE_SIZE) + 1;
+      if (resetFilters) {
+        onChangeFilters(() => ({
+          ...createDefaultBankFilters(),
+          page: targetPage,
+        }));
+      } else {
+        setPage(targetPage);
+      }
+      setHighlightedQuestionId(targetQId);
       setQuestionJumpInput('');
       window.setTimeout(() => {
-        const el = document.querySelector(`[data-question-id="${targetQ.id}"]`);
+        const el = document.querySelector(`[data-question-id="${targetQId}"]`);
         el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 60);
+      }, 80);
+    };
+
+    if (lcMatch) {
+      // Explicit LeetCode problem number lookup
+      const inFiltered = filteredItems.findIndex(
+        (item) => item.question.leetcodeNumber === num
+      );
+      if (inFiltered !== -1) {
+        jumpToEntry(inFiltered, filteredItems[inFiltered].question.id, false);
+        return;
+      }
+      const allOrdered = filterQuestionItemsForBank(
+        trackQuestions,
+        selectedTrackId,
+        createDefaultBankFilters(),
+        progress
+      );
+      const inAll = allOrdered.findIndex((item) => item.question.leetcodeNumber === num);
+      if (inAll !== -1) {
+        jumpToEntry(inAll, allOrdered[inAll].question.id, true);
+      }
       return;
     }
 
-    // If hidden by active filters, check full track dataset and jump cleanly
-    const fullIdx = findMatch(trackQuestions);
-    if (fullIdx !== -1) {
-      const targetQ = trackQuestions[fullIdx];
-      const targetPage = Math.floor(fullIdx / QUESTION_BANK_PAGE_SIZE) + 1;
-      onChangeFilters(() => ({
-        ...createDefaultBankFilters(),
-        page: targetPage,
-      }));
-      setHighlightedQuestionId(targetQ.id);
-      setQuestionJumpInput('');
-      window.setTimeout(() => {
-        const el = document.querySelector(`[data-question-id="${targetQ.id}"]`);
-        el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 80);
+    // Plain numeric input: jump by sequential 1-based listIndex first, fallback to LC#/number
+    const byListIdx = filteredItems.findIndex((item) => item.listIndex === num);
+    if (byListIdx !== -1) {
+      jumpToEntry(byListIdx, filteredItems[byListIdx].question.id, false);
+      return;
+    }
+    const byFallbackInFiltered = filteredItems.findIndex(
+      (item) => item.question.leetcodeNumber === num || item.question.number === num
+    );
+    if (byFallbackInFiltered !== -1) {
+      jumpToEntry(byFallbackInFiltered, filteredItems[byFallbackInFiltered].question.id, false);
+      return;
+    }
+
+    const allOrdered = filterQuestionItemsForBank(
+      trackQuestions,
+      selectedTrackId,
+      createDefaultBankFilters(),
+      progress
+    );
+    const inAll = allOrdered.findIndex(
+      (item) =>
+        item.listIndex === num ||
+        item.question.leetcodeNumber === num ||
+        item.question.number === num
+    );
+    if (inAll !== -1) {
+      jumpToEntry(inAll, allOrdered[inAll].question.id, true);
     }
   };
 
@@ -315,7 +365,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
       <div className="flex items-center gap-2 text-muted">
         <span>
           Showing <strong className="text-primary">{showingFrom}–{showingTo}</strong> of{' '}
-          <strong className="text-primary">{filteredQuestions.length}</strong> matching
+          <strong className="text-primary">{filteredItems.length}</strong> matching
         </span>
         <span aria-hidden="true">·</span>
         <span>
@@ -404,8 +454,9 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
             type="text"
             value={questionJumpInput}
             onChange={(e) => setQuestionJumpInput(e.target.value)}
-            placeholder="Jump # / LC#"
-            className="w-24 px-2 py-1 text-[11px] font-mono rounded-md border border-subtle bg-card text-primary focus:outline-none focus:border-accent"
+            placeholder="List # or LC#"
+            title="Enter sequential List # (e.g. 12) or LC # (e.g. lc176)"
+            className="w-28 px-2 py-1 text-[11px] font-mono rounded-md border border-subtle bg-card text-primary focus:outline-none focus:border-accent"
           />
           <button
             type="submit"
@@ -605,6 +656,23 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                     </button>
                   ))}
                 </div>
+
+                <select
+                  value={filters.selectedSubCluster}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    onChangeFilters((prev) => ({ ...prev, selectedSubCluster: val, page: 1 }));
+                  }}
+                  aria-label="Filter or Jump by Sub-Topic"
+                  className="px-2.5 py-1.5 text-xs rounded-lg border border-subtle bg-canvas text-primary focus:outline-none focus:border-accent max-w-[220px]"
+                >
+                  <option value="ALL">All Sub-Topics ({trackQuestions.length})</option>
+                  {subClusterStats.map((st) => (
+                    <option key={st.label} value={st.label}>
+                      {st.label} ({st.count})
+                    </option>
+                  ))}
+                </select>
 
                 <select
                   value={filters.selectedConcept}
@@ -919,7 +987,7 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
             {/* Top Pagination & Direct Page / Question # Jump */}
             {renderPaginationBar('top')}
 
-            {pagedQuestions.length === 0 ? (
+            {pagedItems.length === 0 ? (
               <div className="py-12 px-4 text-center">
                 <p className="text-sm font-medium text-primary">
                   No questions match the current filter combination
@@ -944,108 +1012,147 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-subtle">
-                    {pagedQuestions.map((q) => {
+                    {pagedItems.map((entry, idx) => {
+                      const q = entry.question;
                       const isSolved = solvedSet.has(q.id);
                       const isHighlighted = highlightedQuestionId === q.id;
                       const pattern = q.dsaPattern || 'Arrays & Hashing';
+                      const showClusterHeader =
+                        idx === 0 || pagedItems[idx - 1].subCluster !== entry.subCluster;
                       return (
-                        <tr
-                          key={q.id}
-                          data-question-id={q.id}
-                          className={`transition-colors ${
-                            isHighlighted ? 'bg-accent/10' : 'hover:bg-canvas/70'
-                          }`}
-                        >
-                          <td className="px-4 py-3 font-mono text-xs font-semibold text-accent tabular-nums align-middle">
-                            #{String(q.number).padStart(3, '0')}
-                          </td>
-                          <td className="px-4 py-3 align-middle min-w-[260px]">
-                            <button
-                              onClick={() => onOpenQuestion(q)}
-                              className="text-left text-sm font-semibold text-primary hover:text-accent transition-colors block"
-                            >
-                              {isSolved && <span className="mr-1.5">✅</span>}
-                              {q.title}
-                            </button>
-                            {q.alternateTitles && q.alternateTitles.length > 0 && (
-                              <p className="mt-1 text-[11px] text-muted leading-relaxed">
-                                <span className="font-semibold text-primary/80">Also known as:</span>{' '}
-                                {q.alternateTitles.join(' · ')}
-                              </p>
-                            )}
-                            <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted">
-                              {q.leetcodeNumber && (
-                                <span className="px-1.5 py-0.5 rounded bg-secondary border border-subtle font-mono text-[10px] font-semibold text-primary">
-                                  LC #{q.leetcodeNumber}
+                        <React.Fragment key={q.id}>
+                          {showClusterHeader && (
+                            <tr className="bg-secondary/65 border-b border-subtle">
+                              <td colSpan={5} className="px-4 py-2 text-[11px] text-primary">
+                                <span className="font-semibold text-accent">
+                                  Topic Cluster: {entry.subCluster}
                                 </span>
+                                <span className="text-muted mx-2" aria-hidden="true">
+                                  ·
+                                </span>
+                                <span className="text-muted font-mono tabular-nums">
+                                  {entry.subClusterTotal} questions · Easy → Medium → Hard
+                                </span>
+                              </td>
+                            </tr>
+                          )}
+                          <tr
+                            data-question-id={q.id}
+                            className={`transition-colors ${
+                              isHighlighted ? 'bg-accent/10' : 'hover:bg-canvas/70'
+                            }`}
+                          >
+                            <td className="px-4 py-3 font-mono text-xs font-semibold text-accent tabular-nums align-middle">
+                              #{String(entry.listIndex).padStart(3, '0')}
+                            </td>
+                            <td className="px-4 py-3 align-middle min-w-[260px]">
+                              <button
+                                onClick={() => onOpenQuestion(q)}
+                                className="text-left text-sm font-semibold text-primary hover:text-accent transition-colors block"
+                              >
+                                {isSolved && <span className="mr-1.5">✅</span>}
+                                {q.title}
+                              </button>
+                              {q.alternateTitles && q.alternateTitles.length > 0 && (
+                                <p className="mt-1 text-[11px] text-muted leading-relaxed">
+                                  <span className="font-semibold text-primary/80">Also known as:</span>{' '}
+                                  {q.alternateTitles.join(' · ')}
+                                </p>
                               )}
-                              <span>🏢 {q.company}</span>
-                              <span aria-hidden="true">·</span>
-                              <span>{q.companyTier}</span>
-                              {progress.questionConfidence?.[q.id] && (
-                                <>
-                                  <span aria-hidden="true">·</span>
-                                  <span className="font-semibold text-accent">
-                                    {progress.questionConfidence[q.id]}
-                                  </span>
-                                </>
+                              {entry.buildsOn && (
+                                <p className="mt-0.5 text-[11px] text-muted leading-relaxed">
+                                  Continues from{' '}
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      const target = trackQuestions.find(
+                                        (x) => x.id === entry.buildsOn!.id
+                                      );
+                                      if (target) onOpenQuestion(target);
+                                    }}
+                                    className="font-medium text-accent hover:underline"
+                                  >
+                                    #{String(entry.buildsOn.listIndex).padStart(3, '0')} {entry.buildsOn.title}
+                                  </button>
+                                </p>
                               )}
-                              {q.id.startsWith('dsa-ai-') && (
-                                <>
-                                  <span aria-hidden="true">·</span>
-                                  <span className="text-accent font-semibold">AI Generated</span>
-                                </>
-                              )}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3 align-middle whitespace-nowrap">
-                            <button
-                              type="button"
-                              onClick={() => onOpenPattern(pattern)}
-                              title={`Open ${pattern} Masterclass`}
-                              className="btn-tactile inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-accent/15 text-accent border border-accent/45 hover:bg-accent/25 whitespace-nowrap"
-                            >
-                              🧩 {pattern}
-                            </button>
-                          </td>
-                          <td className="px-4 py-3 align-middle whitespace-nowrap">
-                            <span
-                              className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${
-                                q.difficulty === 'Easy'
-                                  ? 'badge-easy'
+                              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted tabular-nums">
+                                {q.leetcodeNumber && (
+                                  <>
+                                    <span className="font-mono font-semibold text-primary">
+                                      LC #{q.leetcodeNumber}
+                                    </span>
+                                    <span aria-hidden="true">·</span>
+                                  </>
+                                )}
+                                <span>🏢 {q.company}</span>
+                                <span aria-hidden="true">·</span>
+                                <span>{q.companyTier}</span>
+                                {progress.questionConfidence?.[q.id] && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="font-semibold text-accent">
+                                      {progress.questionConfidence[q.id]}
+                                    </span>
+                                  </>
+                                )}
+                                {q.id.startsWith('dsa-ai-') && (
+                                  <>
+                                    <span aria-hidden="true">·</span>
+                                    <span className="text-accent font-semibold">AI Generated</span>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 align-middle whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => onOpenPattern(pattern)}
+                                title={`Open ${pattern} Masterclass`}
+                                className="btn-tactile inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold bg-accent/15 text-accent border border-accent/45 hover:bg-accent/25 whitespace-nowrap"
+                              >
+                                🧩 {pattern}
+                              </button>
+                            </td>
+                            <td className="px-4 py-3 align-middle whitespace-nowrap">
+                              <span
+                                className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${
+                                  q.difficulty === 'Easy'
+                                    ? 'badge-easy'
+                                    : q.difficulty === 'Medium'
+                                    ? 'badge-medium'
+                                    : 'badge-hard'
+                                }`}
+                              >
+                                {q.difficulty === 'Easy'
+                                  ? '🟢'
                                   : q.difficulty === 'Medium'
-                                  ? 'badge-medium'
-                                  : 'badge-hard'
-                              }`}
-                            >
-                              {q.difficulty === 'Easy'
-                                ? '🟢'
-                                : q.difficulty === 'Medium'
-                                ? '🟡'
-                                : '🔴'}{' '}
-                              {q.difficulty}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 align-middle text-right whitespace-nowrap">
-                            <button
-                              onClick={() => onOpenQuestion(q)}
-                              className={`btn-tactile inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
-                                isSolved
-                                  ? 'border border-success/40 text-success hover:bg-success/10'
-                                  : 'bg-accent text-accent-contrast hover:bg-accent-hover'
-                              }`}
-                            >
-                              {isSolved ? (
-                                <>
-                                  <CheckCircle2 className="w-3.5 h-3.5" />
-                                  Review
-                                </>
-                              ) : (
-                                '🚀 Solve'
-                              )}
-                            </button>
-                          </td>
-                        </tr>
+                                  ? '🟡'
+                                  : '🔴'}{' '}
+                                {q.difficulty}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 align-middle text-right whitespace-nowrap">
+                              <button
+                                onClick={() => onOpenQuestion(q)}
+                                className={`btn-tactile inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap ${
+                                  isSolved
+                                    ? 'border border-success/40 text-success hover:bg-success/10'
+                                    : 'bg-accent text-accent-contrast hover:bg-accent-hover'
+                                }`}
+                              >
+                                {isSolved ? (
+                                  <>
+                                    <CheckCircle2 className="w-3.5 h-3.5" />
+                                    Review
+                                  </>
+                                ) : (
+                                  '🚀 Solve'
+                                )}
+                              </button>
+                            </td>
+                          </tr>
+                        </React.Fragment>
                       );
                     })}
                   </tbody>
@@ -1053,104 +1160,138 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
               </div>
             ) : (
               <div className="divide-y divide-subtle">
-                {pagedQuestions.map((q, idx) => {
+                {pagedItems.map((entry, idx) => {
+                  const q = entry.question;
                   const isSolved = solvedSet.has(q.id);
                   const isHighlighted = highlightedQuestionId === q.id;
+                  const showClusterHeader =
+                    idx === 0 || pagedItems[idx - 1].subCluster !== entry.subCluster;
                   return (
-                    <motion.div
-                      key={q.id}
-                      data-question-id={q.id}
-                      initial={{ opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.16, delay: Math.min(0.18, idx * 0.01) }}
-                      className={`px-4 py-3.5 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
-                        isHighlighted ? 'bg-accent/10' : 'hover:bg-canvas/70'
-                      }`}
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2 text-xs text-muted tabular-nums">
-                          <span className="font-mono font-semibold text-accent">
-                            #{String(q.number).padStart(3, '0')}
+                    <React.Fragment key={q.id}>
+                      {showClusterHeader && (
+                        <div className="px-4 py-2 bg-secondary/65 text-[11px] flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-accent">
+                            Topic Cluster: {entry.subCluster}
                           </span>
-                          {q.leetcodeNumber && (
-                            <span className="px-1.5 py-0.5 rounded bg-secondary border border-subtle font-mono text-[10px] font-semibold text-primary">
-                              LC #{q.leetcodeNumber}
+                          <span className="text-muted font-mono tabular-nums">
+                            {entry.subClusterTotal} questions · Progressive Easy → Medium → Hard
+                          </span>
+                        </div>
+                      )}
+                      <motion.div
+                        data-question-id={q.id}
+                        initial={{ opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.16, delay: Math.min(0.18, idx * 0.01) }}
+                        className={`px-4 py-3.5 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                          isHighlighted ? 'bg-accent/10' : 'hover:bg-canvas/70'
+                        }`}
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2 text-xs text-muted tabular-nums">
+                            <span className="font-mono font-semibold text-accent">
+                              #{String(entry.listIndex).padStart(3, '0')}
                             </span>
-                          )}
-                          <span className="px-2 py-0.5 rounded-md bg-canvas border border-subtle text-[11px] font-medium text-primary">
-                            🏢 {q.company}
-                          </span>
-                          <span className="text-[11px]">{q.companyTier}</span>
-                          <span aria-hidden="true">·</span>
-                          <span className="capitalize text-[11px]">{q.workspaceType}</span>
-                          {progress.questionConfidence?.[q.id] && (
-                            <>
-                              <span aria-hidden="true">·</span>
-                              <span className="text-[11px] font-semibold text-accent">
-                                {progress.questionConfidence[q.id]}
-                              </span>
-                            </>
-                          )}
-                        </div>
+                            {q.leetcodeNumber && (
+                              <>
+                                <span className="font-mono font-semibold text-primary">
+                                  LC #{q.leetcodeNumber}
+                                </span>
+                                <span aria-hidden="true">·</span>
+                              </>
+                            )}
+                            <span className="font-medium text-primary">🏢 {q.company}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="text-[11px]">{q.companyTier}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="capitalize text-[11px]">{q.workspaceType}</span>
+                            {progress.questionConfidence?.[q.id] && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span className="text-[11px] font-semibold text-accent">
+                                  {progress.questionConfidence[q.id]}
+                                </span>
+                              </>
+                            )}
+                          </div>
 
-                        <button
-                          onClick={() => onOpenQuestion(q)}
-                          className="mt-1.5 text-left text-sm font-semibold text-primary hover:text-accent transition-colors block w-full"
-                        >
-                          {isSolved && <span className="mr-1.5">✅</span>}
-                          {q.title}
-                        </button>
-
-                        <div className="mt-2 flex flex-wrap items-center gap-2">
                           <button
-                            onClick={() => onOpenConcept(q.concept)}
-                            title="Open Concept Deep-Dive Guide"
-                            className="btn-tactile inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-accent/15 text-accent hover:bg-accent/25 border border-accent/35"
+                            onClick={() => onOpenQuestion(q)}
+                            className="mt-1.5 text-left text-sm font-semibold text-primary hover:text-accent transition-colors block w-full"
                           >
-                            <BookOpen className="w-3 h-3" />
-                            🧩 {q.concept}
+                            {isSolved && <span className="mr-1.5">✅</span>}
+                            {q.title}
                           </button>
-                          <span className="text-[11px] text-muted">{q.tags.join(' · ')}</span>
-                        </div>
-                      </div>
 
-                      <div className="flex items-center gap-2.5 shrink-0">
-                        <span
-                          className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${
-                            q.difficulty === 'Easy'
-                              ? 'badge-easy'
-                              : q.difficulty === 'Medium'
-                              ? 'badge-medium'
-                              : 'badge-hard'
-                          }`}
-                        >
-                          {q.difficulty === 'Easy'
-                            ? '🟢'
-                            : q.difficulty === 'Medium'
-                            ? '🟡'
-                            : '🔴'}{' '}
-                          {q.difficulty}
-                        </span>
-
-                        <button
-                          onClick={() => onOpenQuestion(q)}
-                          className={`btn-tactile px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap flex items-center gap-1.5 ${
-                            isSolved
-                              ? 'border border-success/40 text-success hover:bg-success/10'
-                              : 'bg-accent text-accent-contrast hover:bg-accent-hover'
-                          }`}
-                        >
-                          {isSolved ? (
-                            <>
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              Review
-                            </>
-                          ) : (
-                            '🚀 Solve'
+                          {entry.buildsOn && (
+                            <p className="mt-0.5 text-[11px] text-muted leading-relaxed">
+                              Continues from{' '}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const target = trackQuestions.find(
+                                    (x) => x.id === entry.buildsOn!.id
+                                  );
+                                  if (target) onOpenQuestion(target);
+                                }}
+                                className="font-medium text-accent hover:underline"
+                              >
+                                #{String(entry.buildsOn.listIndex).padStart(3, '0')} {entry.buildsOn.title}
+                              </button>
+                            </p>
                           )}
-                        </button>
-                      </div>
-                    </motion.div>
+
+                          <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <button
+                              onClick={() => onOpenConcept(q.concept)}
+                              title="Open Concept Deep-Dive Guide"
+                              className="btn-tactile inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-accent/15 text-accent hover:bg-accent/25 border border-accent/35"
+                            >
+                              <BookOpen className="w-3 h-3" />
+                              🧩 {q.concept}
+                            </button>
+                            <span className="text-[11px] text-muted">{q.tags.join(' · ')}</span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-xs font-semibold whitespace-nowrap ${
+                              q.difficulty === 'Easy'
+                                ? 'badge-easy'
+                                : q.difficulty === 'Medium'
+                                ? 'badge-medium'
+                                : 'badge-hard'
+                            }`}
+                          >
+                            {q.difficulty === 'Easy'
+                              ? '🟢'
+                              : q.difficulty === 'Medium'
+                              ? '🟡'
+                              : '🔴'}{' '}
+                            {q.difficulty}
+                          </span>
+
+                          <button
+                            onClick={() => onOpenQuestion(q)}
+                            className={`btn-tactile px-3.5 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap flex items-center gap-1.5 ${
+                              isSolved
+                                ? 'border border-success/40 text-success hover:bg-success/10'
+                                : 'bg-accent text-accent-contrast hover:bg-accent-hover'
+                            }`}
+                          >
+                            {isSolved ? (
+                              <>
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                Review
+                              </>
+                            ) : (
+                              '🚀 Solve'
+                            )}
+                          </button>
+                        </div>
+                      </motion.div>
+                    </React.Fragment>
                   );
                 })}
               </div>

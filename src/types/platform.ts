@@ -529,6 +529,7 @@ export interface QuestionBankFilterState {
   selectedCompanies: string[];
   selectedConcept: string;
   selectedPattern: 'ALL' | DsaPattern;
+  selectedSubCluster: string;
   statusFilter: 'all' | 'solved' | 'unsolved';
   confidenceFilter: 'ALL' | StudyConfidenceTag;
   page: number;

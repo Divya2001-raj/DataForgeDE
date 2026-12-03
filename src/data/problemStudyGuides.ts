@@ -6,6 +6,7 @@ import {
   matchGlossaryTermsForText,
   resolveFiveDimensions,
   SelfContainedStudyGuide,
+  STUDY_GUIDE_GLOSSARY,
   StudyGuideMiniTable,
   StudyGuideTermDetail,
 } from './studyGuideGlossary';
@@ -510,7 +511,7 @@ export function getProblemStudyGuide(question: Question): SelfContainedStudyGuid
     question.conceptualSpec?.scenario || '',
   ].join(' \n ');
 
-  const matchedGlossary = matchGlossaryTermsForText(combinedTextBlob, 8, {
+  const matchedGlossary = matchGlossaryTermsForText(combinedTextBlob, 12, {
     title: question.title,
     language: question.language,
     trackId: question.trackId,
@@ -529,6 +530,10 @@ export function getProblemStudyGuide(question: Question): SelfContainedStudyGuid
         ...dims,
       });
     }
+  };
+  const addGlossaryById = (id: string) => {
+    const found = STUDY_GUIDE_GLOSSARY.find((g) => g.id === id);
+    if (found) addTerm(found);
   };
 
   for (const dc of datasetCards) addTerm(dc);
@@ -578,13 +583,38 @@ export function getProblemStudyGuide(question: Question): SelfContainedStudyGuid
     });
   }
 
+  const lowerBlob = combinedTextBlob.toLowerCase();
+  if (
+    /\b(watermark|event time|ingestion time|processing time|allowed lateness|late event|late arrival|kafka|pubsub|pub\/sub|dataflow|flink|structured streaming|exactly-once|at-least-once)\b/.test(
+      lowerBlob
+    )
+  ) {
+    addGlossaryById('data-semantics');
+    addGlossaryById('event-time');
+    addGlossaryById('ingestion-time');
+    addGlossaryById('processing-time');
+    addGlossaryById('watermarks-allowed-lateness');
+  }
+  if (/\b(skew|salt|salting|broadcast|straggler)\b/.test(lowerBlob)) {
+    addGlossaryById('broadcast-join');
+    addGlossaryById('key-skew');
+    addGlossaryById('salting');
+  }
+  if (/\b(incremental|delta processing|cdc|autoloader|insert_overwrite|is_incremental)\b/.test(lowerBlob)) {
+    addGlossaryById('delta-processing-mode');
+    addGlossaryById('idempotency-dedup');
+  }
+  if (/\b(pagination|paginate|cursor|keyset|page_token)\b/.test(lowerBlob)) {
+    addGlossaryById('pagination');
+  }
+
   for (const mg of matchedGlossary) {
-    if (glossaryTerms.length >= 10) break;
+    if (glossaryTerms.length >= 12) break;
     addTerm(mg);
   }
 
   for (const tg of trackGuide.glossaryTerms) {
-    if (glossaryTerms.length >= 7) break;
+    if (glossaryTerms.length >= 9) break;
     addTerm(tg);
   }
 
