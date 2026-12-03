@@ -511,7 +511,15 @@ export function getProblemStudyGuide(question: Question): SelfContainedStudyGuid
     question.conceptualSpec?.scenario || '',
   ].join(' \n ');
 
-  const matchedGlossary = matchGlossaryTermsForText(combinedTextBlob, 12, {
+  const titlePromptBlob = `${question.title}\n${question.prompt}`;
+  const titlePromptLower = titlePromptBlob.toLowerCase();
+
+  const titleMatchedGlossary = matchGlossaryTermsForText(titlePromptBlob, 18, {
+    title: question.title,
+    language: question.language,
+    trackId: question.trackId,
+  });
+  const fullMatchedGlossary = matchGlossaryTermsForText(combinedTextBlob, 14, {
     title: question.title,
     language: question.language,
     trackId: question.trackId,
@@ -583,11 +591,95 @@ export function getProblemStudyGuide(question: Question): SelfContainedStudyGuid
     });
   }
 
+  // Tier 1: Direct Title + Prompt term guarantees (never evicted)
+  const injectDirectFoundationalTerms = (textLower: string) => {
+    if (
+      /\b(watermark\w*|event[- ]time|ingestion[- ]time|processing[- ]time|allowed lateness|late event\w*|late arrival\w*|data semantics|exactly[- ]once|at[- ]least[- ]once|at[- ]most[- ]once)\b/.test(
+        textLower
+      )
+    ) {
+      addGlossaryById('data-semantics');
+      addGlossaryById('event-time');
+      addGlossaryById('ingestion-time');
+      addGlossaryById('processing-time');
+      addGlossaryById('watermarks-allowed-lateness');
+    }
+    if (/\bskew\w*\b/.test(textLower)) addGlossaryById('key-skew');
+    if (/\bsalt(?:ed|ing)?\b/.test(textLower)) addGlossaryById('salting');
+    if (/\bbroadcast\b/.test(textLower)) addGlossaryById('broadcast-join');
+    if (
+      /\bstraggler\w*\b/.test(textLower) ||
+      (question.language === 'pyspark' && /\b(skew\w*|salt(?:ed|ing)?)\b/.test(textLower))
+    ) {
+      addGlossaryById('broadcast-join');
+      addGlossaryById('key-skew');
+      addGlossaryById('salting');
+    }
+    if (/\b(dedup\w*|idempoten\w*)\b/.test(textLower)) {
+      addGlossaryById('idempotency-dedup');
+    }
+    if (/\b(delta processing|delta mode|processing mode|incremental|autoloader|insert_overwrite|is_incremental|delta lake|delta table|merge into)\b/.test(textLower)) {
+      addGlossaryById('delta-processing-mode');
+    }
+    if (/\bpaginat\w*|\b(cursor|keyset|page_token)\b/.test(textLower)) {
+      addGlossaryById('pagination');
+    }
+    if (/\b(scd\s*(?:type\s*)?2|slowly changing|effective_from|effective_to)\b/.test(textLower)) {
+      addGlossaryById('scd-type-2');
+    }
+    if (/\b(backpressure|dead[- ]letter|dlq|maxoffsetspertrigger)\b/.test(textLower)) {
+      addGlossaryById('backpressure-dlq');
+    }
+    if (/\bzero[- ]copy\b|\bshallow clone\b/.test(textLower)) {
+      addGlossaryById('zero-copy-cloning');
+    }
+    if (/\btime[- ]travel\b|\bversion as of\b|\btimestamp as of\b/.test(textLower)) {
+      addGlossaryById('time-travel-snapshots');
+    }
+    if (/\b(change data capture|cdc|debezium)\b/.test(textLower)) {
+      addGlossaryById('cdc-change-data-capture');
+    }
+    if (/\bpartition(?:ing|ed|s)?\b/.test(textLower)) {
+      addGlossaryById('table-partitioning');
+    }
+    if (/\b(recursive cte|with recursive|ctes?)\b/.test(textLower)) {
+      addGlossaryById('cte-with-recursive');
+    }
+    if (/\bcompact(?:ion|ing)?\b/.test(textLower)) {
+      addGlossaryById('small-file-compaction');
+    }
+    if (/\bshard(?:ing|ed|s)?\b/.test(textLower)) {
+      addGlossaryById('sharding-partition-routing');
+    }
+    if (/\bbloom\s*filter\w*\b/.test(textLower)) {
+      addGlossaryById('bloom-filter-index');
+    }
+    if (/\bphoton\b/.test(textLower)) {
+      addGlossaryById('photon-vectorized-engine');
+    }
+    if (/\bunity catalog\b/.test(textLower)) {
+      addGlossaryById('unity-catalog-governance');
+    }
+    if (/\bsnowpipe\b/.test(textLower)) {
+      addGlossaryById('snowpipe-streaming');
+    }
+    if (/\b(pii|gdpr|masking|row-level security|row access policy|tokenization)\b/.test(textLower)) {
+      addGlossaryById('pii-governance-masking');
+    }
+  };
+
+  injectDirectFoundationalTerms(titlePromptLower);
+  for (const tmg of titleMatchedGlossary) {
+    addTerm(tmg);
+  }
+
+  // Tier 2: Companion terms from tags/code/approaches (bounded so card lists stay focused)
   const lowerBlob = combinedTextBlob.toLowerCase();
   if (
-    /\b(watermark|event time|ingestion time|processing time|allowed lateness|late event|late arrival|kafka|pubsub|pub\/sub|dataflow|flink|structured streaming|exactly-once|at-least-once)\b/.test(
+    /\b(watermark\w*|event time|ingestion time|processing time|allowed lateness|late event\w*|late arrival\w*|kafka|pubsub|pub\/sub|dataflow|flink|structured streaming|exactly-once|at-least-once)\b/.test(
       lowerBlob
-    )
+    ) &&
+    glossaryTerms.length < 13
   ) {
     addGlossaryById('data-semantics');
     addGlossaryById('event-time');
@@ -595,21 +687,18 @@ export function getProblemStudyGuide(question: Question): SelfContainedStudyGuid
     addGlossaryById('processing-time');
     addGlossaryById('watermarks-allowed-lateness');
   }
-  if (/\b(skew|salt|salting|broadcast|straggler)\b/.test(lowerBlob)) {
+  if (
+    question.language === 'pyspark' &&
+    /\b(skew\w*|salt(?:ed|ing)?|broadcast|straggler\w*)\b/.test(lowerBlob) &&
+    glossaryTerms.length < 13
+  ) {
     addGlossaryById('broadcast-join');
     addGlossaryById('key-skew');
     addGlossaryById('salting');
   }
-  if (/\b(incremental|delta processing|cdc|autoloader|insert_overwrite|is_incremental)\b/.test(lowerBlob)) {
-    addGlossaryById('delta-processing-mode');
-    addGlossaryById('idempotency-dedup');
-  }
-  if (/\b(pagination|paginate|cursor|keyset|page_token)\b/.test(lowerBlob)) {
-    addGlossaryById('pagination');
-  }
 
-  for (const mg of matchedGlossary) {
-    if (glossaryTerms.length >= 12) break;
+  for (const mg of fullMatchedGlossary) {
+    if (glossaryTerms.length >= 14) break;
     addTerm(mg);
   }
 

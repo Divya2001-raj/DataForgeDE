@@ -134,24 +134,62 @@ function parseInsertRowsForTable(seedSql: string): Map<string, Array<Array<strin
   return rowsByTable;
 }
 
+function splitTopLevelDefs(body: string): string[] {
+  const parts: string[] = [];
+  let current = '';
+  let depth = 0;
+  let inQuote = false;
+
+  for (let i = 0; i < body.length; i++) {
+    const ch = body[i];
+    if (inQuote) {
+      current += ch;
+      if (ch === "'" && body[i + 1] === "'") {
+        current += body[i + 1];
+        i++;
+      } else if (ch === "'") {
+        inQuote = false;
+      }
+      continue;
+    }
+
+    if (ch === "'") {
+      inQuote = true;
+      current += ch;
+    } else if (ch === '(') {
+      depth++;
+      current += ch;
+    } else if (ch === ')') {
+      depth = Math.max(0, depth - 1);
+      current += ch;
+    } else if (ch === ',' && depth === 0) {
+      if (current.trim()) parts.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  if (current.trim()) parts.push(current.trim());
+  return parts;
+}
+
 export function extractDatasetPreviewFromSql(dataset: DatasetSpec): ExtractedTablePreview[] {
   const tables: ExtractedTablePreview[] = [];
   const rowsByTable = parseInsertRowsForTable(dataset.seedSql || '');
 
-  const ddlRegex = /CREATE\s+TABLE\s+(\w+)\s*\(([\s\S]*?)\);/gi;
+  const ddlRegex = /CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?[`"']?(\w+)[`"']?\s*\(([\s\S]*?)\)\s*;/gi;
   let match: RegExpExecArray | null;
 
   while ((match = ddlRegex.exec(dataset.ddl || '')) !== null) {
     const tableName = match[1];
     const body = match[2];
-    const columns: ExtractedColumnDef[] = body
-      .split(',')
-      .map((line) => line.trim())
+    const columns: ExtractedColumnDef[] = splitTopLevelDefs(body)
       .filter((line) => line && !/^(PRIMARY\s+KEY|FOREIGN\s+KEY|UNIQUE|CHECK|CONSTRAINT)\b/i.test(line))
       .map((line, idx) => {
-        const parts = line.split(/\s+/);
-        const name = parts[0] || '';
-        const rawType = parts.slice(1).join(' ');
+        const cleanLine = line.replace(/\s+/g, ' ').trim();
+        const firstSpace = cleanLine.search(/\s/);
+        const name = (firstSpace === -1 ? cleanLine : cleanLine.slice(0, firstSpace)).replace(/[`"']/g, '');
+        const rawType = firstSpace === -1 ? '' : cleanLine.slice(firstSpace + 1).trim();
         return {
           name,
           type: rawType.replace(/\bPRIMARY\s+KEY\b/i, 'PK').trim() || 'TEXT',

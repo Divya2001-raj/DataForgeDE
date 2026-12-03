@@ -784,6 +784,153 @@ const DEFINITION_MCQ_BANK: Array<{
     },
   },
   {
+    matchKeywords: ['zero-copy', 'shallow clone', 'clone'],
+    mcq: {
+      term: 'Zero-Copy Cloning',
+      question: 'How does Zero-Copy Cloning create a dev copy of a 5TB table in seconds without duplicating storage immediately?',
+      options: [
+        'Duplicates only metadata pointers to existing immutable Parquet/micro-partitions, copying blocks only when mutated',
+        'Compresses all 5TB rows into driver RAM before streaming to a new GCS bucket',
+        'Disables ACID isolation so dev queries read unverified uncommitted buffers directly',
+        'Converts all SCD Type 2 tables into ephemeral CSV temporary tables',
+      ],
+      correctIndex: 0,
+      explanation: 'Zero-Copy / Shallow Clones reference the source’s immutable files via metadata pointers and only allocate new physical blocks on copy-on-write edits.',
+      wrongExplanations: [
+        'Correct: Metadata-only pointers make clones instant and zero-extra-storage until data diverges.',
+        'Zero-Copy Cloning avoids copying physical storage bytes entirely at creation time.',
+        'Clones preserve full ACID snapshot isolation independent of production writes.',
+        'Table format remains native columnar storage with full schema and constraints.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['time travel', 'time-travel', 'version as of', 'vacuum'],
+    mcq: {
+      term: 'Time Travel & VACUUM Retention',
+      question: 'Why is running `VACUUM ... RETAIN 0 HOURS` on a live production Delta/Iceberg table dangerous?',
+      options: [
+        'Deletes unreferenced old Parquet snapshots immediately, breaking Time Travel queries and active concurrent readers',
+        'Turns all columnar Parquet files into uncompressed JSON lines',
+        'Drops the partition key from the Unity Catalog metastore permanently',
+        'Forces Spark to disable Adaptive Query Execution on every cluster',
+      ],
+      correctIndex: 0,
+      explanation: 'Active readers and Time Travel depend on retained immutable Parquet files; keep `VACUUM` retention safely above longest job & rollback windows.',
+      wrongExplanations: [
+        'Correct: Purging historical snapshot files early breaks concurrent readers and rollback recovery.',
+        '`VACUUM` deletes obsolete old files rather than converting file formats.',
+        '`VACUUM` does not alter schema DDL or catalog partition columns.',
+        'Storage retention settings do not toggle AQE configs.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['cdc', 'change data capture', 'debezium', 'binlog', 'wal'],
+    mcq: {
+      term: 'Change Data Capture (CDC)',
+      question: 'Why does log-based CDC (reading WAL/binlog via Debezium) outperform periodic `SELECT *` polling on OLTP databases?',
+      options: [
+        'Captures every INSERT/UPDATE/DELETE in order with near-zero query load on primary OLTP tables',
+        'Eliminates the need to deduplicate retried messages before `MERGE INTO`',
+        'Automatically removes primary keys so duplicate updates simply append infinitely',
+        'Bypasses target warehouse partitioning and clustering requirements',
+      ],
+      correctIndex: 0,
+      explanation: 'Log-based CDC tails the DB write-ahead log asynchronously, capturing hard deletes without hammering production OLTP indexes.',
+      wrongExplanations: [
+        'Correct: WAL/binlog streaming avoids heavy OLTP polling queries and never misses deletes.',
+        'At-least-once broker/CDC restarts still require primary-key + LSN deduplication before `MERGE`.',
+        'CDC relies strictly on stable primary keys and ordered LSNs to reconcile updates/deletes.',
+        'Analytical sinks still rely on target partitioning and clustering for fast queries.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['idempoten', 'dedup', 'backfill', 're-run'],
+    mcq: {
+      term: 'Idempotency & Deterministic Deduplication',
+      question: 'What guarantees an ETL task remains idempotent across Airflow retries or duplicate webhook replays?',
+      options: [
+        'Deduplicating staged records deterministically on unique key + tie-breaker before `MERGE INTO` or atomic partition overwrite',
+        'Replacing `MERGE INTO` with raw `INSERT INTO` so retries finish faster',
+        'Removing primary key ordering inside `ROW_NUMBER()` so ties round-robin randomly',
+        'Increasing worker timeout without changing sink write semantics',
+      ],
+      correctIndex: 0,
+      explanation: 'Deterministic deduplication + `MERGE INTO` (or atomic partition replacement) ensures 1 run and 10 runs yield the exact same table state.',
+      wrongExplanations: [
+        'Correct: Re-running yields zero duplicate records or drifted sums.',
+        'Raw `INSERT INTO` duplicates rows every single time a retry executes.',
+        'Omitting deterministic tie-breakers causes flickering rows across retries.',
+        'Timeouts do not prevent duplicate mutations from partial-failure retries.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['backpressure', 'dead-letter', 'dlq', 'poison pill', 'maxoffsetspertrigger'],
+    mcq: {
+      term: 'Backpressure & Dead-Letter Queue (DLQ)',
+      question: 'How should a streaming consumer handle a single corrupt JSON payload ("poison pill") under heavy load?',
+      options: [
+        'Isolate failed records with error metadata into a replayable DLQ and bound ingress prefetch (`maxOffsetsPerTrigger`) for backpressure',
+        'Acknowledge and drop malformed rows silently with zero logs or metrics',
+        'Throw an unhandled exception so the consumer restarts and retries the same corrupt message forever',
+        'Load the entire topic into Driver memory to clean rows in Python manually',
+      ],
+      correctIndex: 0,
+      explanation: 'Routing corrupt payloads to a monitored DLQ preserves healthy pipeline throughput, while backpressure stops traffic spikes from OOMing consumers.',
+      wrongExplanations: [
+        'Correct: DLQ quarantine + bounded ingress keeps SLAs healthy without losing forensic payloads.',
+        'Silent drops hide upstream schema regressions and lose auditability.',
+        'Infinite crash-loops stall an entire Kafka/PubSub partition indefinitely.',
+        'Pulling topics to Driver memory triggers immediate OutOfMemory crashes.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['partitioning', 'partitioned', 'partition pruning', 'table-partitioning'],
+    mcq: {
+      term: 'Table Partitioning & Pruning',
+      question: 'Why does partitioning a multi-TB table directly by `user_id` (100M distinct keys) hurt lakehouse performance?',
+      options: [
+        'Creates millions of tiny metadata directories/files whose open/LIST overhead destroys query planning speed',
+        'Forces BigQuery and Snowflake to ignore `WHERE user_id = ...` filters completely',
+        'Prevents Parquet files from storing column-level min/max statistics',
+        'Automatically disables Schema Evolution on string columns',
+      ],
+      correctIndex: 0,
+      explanation: 'Partition on low/medium-cardinality time slices (`DATE(event_ts)`) and cluster/Liquid-Cluster on high-cardinality filter keys like `user_id`.',
+      wrongExplanations: [
+        'Correct: Over-partitioning explodes tiny files; use clustering/Z-Order for high-cardinality keys.',
+        'The bottleneck is tiny-file & metadata explosion, not filter syntax ignorance.',
+        'Parquet files still store footer stats, though tiny files hold very few rows each.',
+        'Schema evolution is unrelated to partition cardinality.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['compaction', 'compact', 'small file', 'small-file', 'bin-packing', 'optimize'],
+    mcq: {
+      term: 'Small-File Compaction (OPTIMIZE)',
+      question: 'Why do high-frequency streaming writes to Iceberg/Delta require periodic asynchronous `OPTIMIZE` compaction?',
+      options: [
+        'Bin-packs thousands of tiny KB files into ~256MB–1GB Parquet files so planning & S3/GCS open-file latency plummet',
+        'Deletes every partition older than 24 hours automatically without checking Time Travel',
+        'Rewrites SQL queries into MapReduce jobs to eliminate columnar compression',
+        'Bypasses transaction log commits for faster dirty reads',
+      ],
+      correctIndex: 0,
+      explanation: 'Separating fast small micro-batch commits from async background bin-packing achieves both low ingest latency and fast analytical reads.',
+      wrongExplanations: [
+        'Correct: Compaction merges tiny files into optimal Parquet sizes while preserving ACID commits.',
+        'Purging expired snapshots is `VACUUM`, not `OPTIMIZE` compaction.',
+        'Compaction preserves columnar Parquet layout and improves compression & pruning.',
+        'Compaction commits atomically via `_delta_log` / Iceberg metadata snapshots.',
+      ],
+    },
+  },
+  {
     matchKeywords: ['hash', 'two sum', 'sliding window', 'two pointers', 'binary search', 'heap', 'topological', 'tree', 'dp', 'trie'],
     mcq: {
       term: 'Algorithmic Complexity & Invariant',
@@ -922,7 +1069,7 @@ export function getProblemStudySession(question: Question): QuestionStudySession
   const termsSpeech = normalizeForSpokenStudy(
     `Study Session for ${question.title}. Section 1, terms and concepts explained first. ` +
       guide.glossaryTerms
-        .slice(0, 6)
+        .slice(0, 12)
         .map((t) => {
           const d = resolveFiveDimensions(t);
           return `${t.term}. What it is: ${d.whatItIs} Why it is used: ${d.whyUsed} What is used: ${d.whatIsUsed} How to use it: ${d.howUsed} Where it is used: ${d.whereUsed}`;

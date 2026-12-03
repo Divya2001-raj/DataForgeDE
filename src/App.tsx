@@ -5,6 +5,15 @@ import { ALL_QUESTIONS, QUESTIONS_BY_TRACK } from './data/questions';
 import { DATASETS } from './data/datasets';
 import { buildWeakSpotCustomMock } from './data/googleMocks';
 import {
+  COMPANY_WISE_PAGE_SIZE,
+  CompanyRoleId,
+  CompanySectionId,
+  CompanyWiseFilterState,
+  createDefaultCompanyWiseFilters,
+  filterCompanyWiseEntries,
+  getGoogleRoleSpec,
+} from './data/companyWise';
+import {
   createDefaultBankFilters,
   filterQuestionsForBank,
   QUESTION_BANK_PAGE_SIZE,
@@ -70,6 +79,7 @@ import { StudySessionPanel } from './components/StudySessionPanel';
 import { IntegratedStudyPanel } from './components/IntegratedStudyPanel';
 import { QuestionBankView } from './components/QuestionBankView';
 import { McqBankView } from './components/McqBankView';
+import { CompanyWiseView } from './components/CompanyWiseView';
 import { ConceptDrawer } from './components/ConceptDrawer';
 import { PatternMasterclassDrawer } from './components/PatternMasterclassDrawer';
 import { StudyCopilotDrawer, CopilotContextSnapshot } from './components/StudyCopilotDrawer';
@@ -84,7 +94,14 @@ import { AnimeCharacterAvatar } from './components/visuals/AnimeCharacterAvatar'
 import { SatinBowSvg } from './components/visuals/SatinBowSvg';
 import { ArrowLeft, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Palette, Settings, Sparkles, Type, X } from 'lucide-react';
 
-type AppTab = 'dashboard' | 'quests' | 'bank' | 'mcq' | 'workspace' | 'assessments';
+type AppTab =
+  | 'dashboard'
+  | 'quests'
+  | 'bank'
+  | 'mcq'
+  | 'companywise'
+  | 'workspace'
+  | 'assessments';
 type WorkspaceViewMode =
   | 'question'
   | 'study'
@@ -119,6 +136,18 @@ export default function App() {
   const bankScrollYRef = useRef<number>(0);
   const shouldRestoreBankScrollRef = useRef<boolean>(false);
   const [lastOpenedQuestionId, setLastOpenedQuestionId] = useState<string | null>(null);
+
+  // CompanyWise (Google roles/rounds/sections) state & scroll preservation
+  const [companyRoleId, setCompanyRoleId] = useState<CompanyRoleId>('data-engineer');
+  const [companyRoundId, setCompanyRoundId] = useState<string | 'ALL'>('ALL');
+  const [companySectionId, setCompanySectionId] = useState<CompanySectionId>('all');
+  const [companyRoleRelatedSubjectId, setCompanyRoleRelatedSubjectId] = useState<string>('all');
+  const [companyFilters, setCompanyFilters] = useState<CompanyWiseFilterState>(() =>
+    createDefaultCompanyWiseFilters()
+  );
+  const companyScrollYRef = useRef<number>(0);
+  const shouldRestoreCompanyScrollRef = useRef<boolean>(false);
+  const [workspaceReturnTab, setWorkspaceReturnTab] = useState<'bank' | 'companywise'>('bank');
 
   const [mcqTrackId, setMcqTrackId] = useState<TrackId>('concepts');
   const [activeQuestion, setActiveQuestion] = useState<Question>(QUESTIONS_BY_TRACK.sql[0]);
@@ -207,9 +236,19 @@ export default function App() {
       plainTextDocMode?: boolean;
       questContext?: QuestLevelContext;
       preserveBankScroll?: boolean;
+      sourceTab?: 'bank' | 'companywise';
     }
   ) => {
     cancelStudyVoice();
+    const resolvedSourceTab =
+      options?.sourceTab ||
+      (activeTab === 'companywise'
+        ? 'companywise'
+        : activeTab === 'workspace'
+        ? workspaceReturnTab
+        : 'bank');
+    setWorkspaceReturnTab(resolvedSourceTab);
+
     if (activeTab === 'bank') {
       bankScrollYRef.current = window.scrollY;
       shouldRestoreBankScrollRef.current = true;
@@ -217,7 +256,14 @@ export default function App() {
       shouldRestoreBankScrollRef.current = false;
     }
 
-    if (q.trackId !== selectedTrackId) {
+    if (activeTab === 'companywise') {
+      companyScrollYRef.current = window.scrollY;
+      shouldRestoreCompanyScrollRef.current = true;
+    } else if (!options?.preserveBankScroll) {
+      shouldRestoreCompanyScrollRef.current = false;
+    }
+
+    if (resolvedSourceTab !== 'companywise' && q.trackId !== selectedTrackId) {
       setSelectedTrackId(q.trackId);
       setBankFilters(createDefaultBankFilters());
       bankScrollYRef.current = 0;
@@ -275,6 +321,77 @@ export default function App() {
         if (filterChanged || next.page !== prev.page) {
           bankScrollYRef.current = 0;
           shouldRestoreBankScrollRef.current = false;
+        }
+        return filterChanged ? { ...next, page: 1 } : next;
+      });
+    },
+    []
+  );
+
+  const handleSelectCompanyRole = useCallback((nextRole: CompanyRoleId) => {
+    cancelStudyVoice();
+    setCompanyRoleId(nextRole);
+    setCompanyRoundId('ALL');
+    setCompanySectionId('all');
+    setCompanyRoleRelatedSubjectId('all');
+    setCompanyFilters(createDefaultCompanyWiseFilters());
+    companyScrollYRef.current = 0;
+    shouldRestoreCompanyScrollRef.current = false;
+  }, [cancelStudyVoice]);
+
+  const handleSelectCompanyRound = useCallback((nextRound: string | 'ALL') => {
+    cancelStudyVoice();
+    setCompanyRoundId(nextRound);
+    setCompanySectionId('all');
+    setCompanyRoleRelatedSubjectId('all');
+    setCompanyFilters((prev) => ({ ...prev, page: 1 }));
+    companyScrollYRef.current = 0;
+    shouldRestoreCompanyScrollRef.current = false;
+  }, [cancelStudyVoice]);
+
+  const handleSelectCompanySection = useCallback((nextSection: CompanySectionId) => {
+    cancelStudyVoice();
+    setCompanySectionId(nextSection);
+    setCompanyRoleRelatedSubjectId('all');
+    setCompanyRoundId((prevRound) => {
+      if (prevRound === 'ALL' || nextSection === 'all' || nextSection === '100-mcqs') {
+        return nextSection === '100-mcqs' ? 'ALL' : prevRound;
+      }
+      const role = getGoogleRoleSpec(companyRoleId);
+      const roundMeta = role.rounds.find((r) => r.id === prevRound);
+      if (roundMeta && !roundMeta.sectionsCovered.includes(nextSection)) {
+        return 'ALL';
+      }
+      return prevRound;
+    });
+    setCompanyFilters((prev) => ({ ...prev, page: 1 }));
+    companyScrollYRef.current = 0;
+    shouldRestoreCompanyScrollRef.current = false;
+  }, [cancelStudyVoice, companyRoleId]);
+
+  const handleSelectCompanyRoleRelatedSubject = useCallback(
+    (nextSubjectId: string) => {
+      cancelStudyVoice();
+      setCompanyRoleRelatedSubjectId(nextSubjectId);
+      setCompanyFilters((prev) => ({ ...prev, page: 1 }));
+      companyScrollYRef.current = 0;
+      shouldRestoreCompanyScrollRef.current = false;
+    },
+    [cancelStudyVoice]
+  );
+
+  const handleUpdateCompanyFilters = useCallback(
+    (updater: (prev: CompanyWiseFilterState) => CompanyWiseFilterState) => {
+      setCompanyFilters((prev) => {
+        const next = updater(prev);
+        const filterChanged =
+          next.searchQuery !== prev.searchQuery ||
+          next.statusFilter !== prev.statusFilter ||
+          next.confidenceFilter !== prev.confidenceFilter ||
+          next.selectedDiffs.join('|') !== prev.selectedDiffs.join('|');
+        if (filterChanged || next.page !== prev.page) {
+          companyScrollYRef.current = 0;
+          shouldRestoreCompanyScrollRef.current = false;
         }
         return filterChanged ? { ...next, page: 1 } : next;
       });
@@ -370,7 +487,33 @@ export default function App() {
     return filterQuestionsForBank(base, selectedTrackId, bankFilters, progress);
   }, [selectedTrackId, dsaCoreQuestions, bankFilters, progress]);
 
+  const activeCompanyFilteredQuestions = useMemo(
+    () =>
+      filterCompanyWiseEntries(
+        companyRoleId,
+        companyRoundId,
+        companySectionId,
+        companyFilters,
+        progress,
+        companyRoleRelatedSubjectId
+      ).map((e) => e.question),
+    [
+      companyRoleId,
+      companyRoundId,
+      companySectionId,
+      companyFilters,
+      progress,
+      companyRoleRelatedSubjectId,
+    ]
+  );
+
   const trackQuestions = useMemo(() => {
+    if (
+      workspaceReturnTab === 'companywise' &&
+      activeCompanyFilteredQuestions.some((q) => q.id === activeQuestion.id)
+    ) {
+      return activeCompanyFilteredQuestions;
+    }
     if (
       activeQuestion.trackId === selectedTrackId &&
       activeBankFilteredQuestions.some((q) => q.id === activeQuestion.id)
@@ -382,7 +525,15 @@ export default function App() {
         ? dsaCoreQuestions
         : QUESTIONS_BY_TRACK[activeQuestion.trackId] || ALL_QUESTIONS;
     return filterQuestionsForBank(raw, activeQuestion.trackId, createDefaultBankFilters(), progress);
-  }, [activeQuestion, selectedTrackId, activeBankFilteredQuestions, dsaCoreQuestions, progress]);
+  }, [
+    workspaceReturnTab,
+    activeCompanyFilteredQuestions,
+    activeQuestion,
+    selectedTrackId,
+    activeBankFilteredQuestions,
+    dsaCoreQuestions,
+    progress,
+  ]);
 
   const activeIndex = trackQuestions.findIndex((q) => q.id === activeQuestion.id);
 
@@ -390,14 +541,23 @@ export default function App() {
     const nextIdx = activeIndex + delta;
     if (nextIdx >= 0 && nextIdx < trackQuestions.length) {
       const nextQ = trackQuestions[nextIdx];
-      if (nextQ.trackId === selectedTrackId) {
+      if (workspaceReturnTab === 'companywise') {
+        const syncedPage = Math.floor(nextIdx / COMPANY_WISE_PAGE_SIZE) + 1;
+        if (syncedPage !== companyFilters.page) {
+          setCompanyFilters((prev) => ({ ...prev, page: syncedPage }));
+          shouldRestoreCompanyScrollRef.current = false;
+        }
+      } else if (nextQ.trackId === selectedTrackId) {
         const syncedPage = Math.floor(nextIdx / QUESTION_BANK_PAGE_SIZE) + 1;
         if (syncedPage !== bankFilters.page) {
           setBankFilters((prev) => ({ ...prev, page: syncedPage }));
           shouldRestoreBankScrollRef.current = false;
         }
       }
-      openQuestionInWorkspace(nextQ, { preserveBankScroll: true });
+      openQuestionInWorkspace(nextQ, {
+        preserveBankScroll: true,
+        sourceTab: workspaceReturnTab,
+      });
     }
   };
 
@@ -426,6 +586,8 @@ export default function App() {
           ? `${TRACKS.length}-Track Question Bank`
           : activeTab === 'mcq'
           ? 'Interview-Grade MCQ Bank'
+          : activeTab === 'companywise'
+          ? `CompanyWise · Google (${getGoogleRoleSpec(companyRoleId).title})`
           : activeTab === 'assessments'
           ? activeMockNumber || customMockOverride
             ? `Live Google Mock ${customMockOverride ? 'Custom Weak-Spot' : `#${activeMockNumber}`}`
@@ -508,6 +670,7 @@ export default function App() {
                   { id: 'dashboard', label: '📊 Dashboard' },
                   { id: 'quests', label: '🗺️ Quest Roadmap' },
                   { id: 'bank', label: '📚 Question Bank' },
+                  { id: 'companywise', label: '🏢 CompanyWise' },
                   { id: 'mcq', label: '📝 MCQ Bank' },
                   { id: 'workspace', label: '⚡ Workspace' },
                   { id: 'assessments', label: '🎯 Assessments' },
@@ -517,7 +680,10 @@ export default function App() {
                 return (
                   <button
                     key={nav.id}
-                    onClick={() => setActiveTab(nav.id)}
+                    onClick={() => {
+                      cancelStudyVoice();
+                      setActiveTab(nav.id);
+                    }}
                     className={`py-1.5 px-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
                       active
                         ? 'border-accent text-primary font-semibold'
@@ -862,6 +1028,44 @@ export default function App() {
               />
             )}
 
+            {activeTab === 'companywise' && (
+              <CompanyWiseView
+                selectedRoleId={companyRoleId}
+                onSelectRole={handleSelectCompanyRole}
+                selectedRoundId={companyRoundId}
+                onSelectRound={handleSelectCompanyRound}
+                selectedSectionId={companySectionId}
+                onSelectSection={handleSelectCompanySection}
+                selectedRoleRelatedSubjectId={companyRoleRelatedSubjectId}
+                onSelectRoleRelatedSubject={handleSelectCompanyRoleRelatedSubject}
+                filters={companyFilters}
+                onChangeFilters={handleUpdateCompanyFilters}
+                onOpenQuestion={(q) =>
+                  openQuestionInWorkspace(q, { sourceTab: 'companywise' })
+                }
+                onOpenConcept={(c) => setActiveConceptDrawer(c)}
+                onOpenPattern={(pat) => setActivePatternDrawer(pat)}
+                onRecordMcqAnswer={(questionId, selectedIndex, correct) =>
+                  setProgress((prev) =>
+                    recordMcqAnswer(prev, questionId, selectedIndex, correct)
+                  )
+                }
+                onResetMcqSet={(questionIds) =>
+                  setProgress((prev) => resetMcqSetProgress(prev, questionIds))
+                }
+                onSetQuestionConfidence={(questionId, tag) =>
+                  setProgress((prev) => setQuestionConfidence(prev, questionId, tag))
+                }
+                progress={progress}
+                savedScrollY={companyScrollYRef.current}
+                shouldRestoreScroll={shouldRestoreCompanyScrollRef.current}
+                onDidRestoreScroll={() => {
+                  shouldRestoreCompanyScrollRef.current = false;
+                }}
+                lastOpenedQuestionId={lastOpenedQuestionId}
+              />
+            )}
+
             {activeTab === 'mcq' && (
               <McqBankView
                 progress={progress}
@@ -933,12 +1137,14 @@ export default function App() {
                     <button
                       onClick={() => {
                         cancelStudyVoice();
-                        setActiveTab('bank');
+                        setActiveTab(workspaceReturnTab);
                       }}
                       className="btn-tactile text-xs font-semibold text-muted hover:text-accent flex items-center gap-1 whitespace-nowrap shrink-0"
                     >
                       <ArrowLeft className="w-3.5 h-3.5" />
-                      Back to {TRACKS.find((t) => t.id === activeQuestion.trackId)?.shortName}
+                      {workspaceReturnTab === 'companywise'
+                        ? `Back to CompanyWise · Google (${getGoogleRoleSpec(companyRoleId).shortTitle})`
+                        : `Back to ${TRACKS.find((t) => t.id === activeQuestion.trackId)?.shortName}`}
                     </button>
                   </div>
 

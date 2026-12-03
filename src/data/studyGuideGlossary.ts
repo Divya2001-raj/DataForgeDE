@@ -294,7 +294,7 @@ export const STUDY_GUIDE_GLOSSARY: StudyGuideGlossaryEntry[] = [
       'Org-chart rollups, BOM trees, calendar date spines, and multi-stage analytical pipelines.',
     tradeOff:
       'Overusing dozens of un-materialized CTEs without filtering early can cause repeated scans in engines that inline CTEs.',
-    keywords: ['with ', 'cte', 'recursive', 'hierarchy', 'spine', 'split', 'multi-step'],
+    keywords: ['with ', 'cte', 'ctes', 'recursive', 'hierarchy', 'spine', 'split', 'multi-step'],
   },
   {
     id: 'unnest-array-agg',
@@ -403,7 +403,7 @@ export const STUDY_GUIDE_GLOSSARY: StudyGuideGlossaryEntry[] = [
       'Large `groupBy`, `join`, and `Window.partitionBy` stages on real-world user/merchant/bot/geo-cell datasets in PySpark & BigQuery.',
     tradeOff:
       'Simply adding more executors or increasing `spark.sql.shuffle.partitions` does NOT fix single-key skew because hash partitioning still routes all identical keys to 1 partition.',
-    keywords: ['skew', 'skewed', 'key skew', 'data skew', 'straggler', 'hot key', 'null key', 'imbalance'],
+    keywords: ['skew', 'skewed', 'skewing', 'skewness', 'key skew', 'data skew', 'straggler', 'hot key', 'null key', 'imbalance'],
   },
   {
     id: 'salting',
@@ -425,7 +425,7 @@ export const STUDY_GUIDE_GLOSSARY: StudyGuideGlossaryEntry[] = [
       'High-skew `COUNT` / `SUM` aggregations, giant fact-to-fact joins (e.g. bot/guest IDs, mega-merchants, city-center H3 cells) in PySpark and Dataflow.',
     tradeOff:
       'Exploding the non-skewed join table by factor `K` increases its size `K` times—only salt the identified hot keys (hybrid selective salting) when the right table is also large.',
-    keywords: ['salt', 'salting', 'two-stage', 'partial', 'skew'],
+    keywords: ['salt', 'salted', 'salting', 'salt bucket', 'salt bucketing', 'two-stage', 'partial', 'skew'],
   },
   {
     id: 'aqe-spill',
@@ -493,7 +493,7 @@ export const STUDY_GUIDE_GLOSSARY: StudyGuideGlossaryEntry[] = [
       'Kimball enterprise data warehouses, subscription/tier attribution, and regulated audit ledgers.',
     tradeOff:
       'Increases dimension table row count and requires careful late-arriving dimension backfill logic.',
-    keywords: ['scd', 'effective_from', 'effective_to', 'is_current', 'point-in-time', 'bi-temporal', 'tier', 'history'],
+    keywords: ['scd', 'scd2', 'scd type 2', 'slowly changing', 'effective_from', 'effective_to', 'is_current', 'point-in-time', 'bi-temporal', 'tier', 'history'],
   },
   {
     id: 'surrogate-vs-natural-key',
@@ -666,7 +666,7 @@ export const STUDY_GUIDE_GLOSSARY: StudyGuideGlossaryEntry[] = [
       'Snowflake multi-TB analytics, Search Optimization Service, and Time Travel / Zero-Copy Clones.',
     tradeOff:
       'Over-clustering high-churn tables burns background Automatic Clustering credits.',
-    keywords: ['micro-partition', 'pruning', 'clustering key', 'date_trunc', 'search optimization', 'snowflake', 'time travel', 'zero-copy'],
+    keywords: ['micro-partition', 'micro-partitions', 'pruning', 'clustering key', 'date_trunc', 'search optimization', 'snowflake', 'time travel', 'zero-copy'],
   },
   {
     id: 'dynamic-tables-vs-streams',
@@ -687,7 +687,7 @@ export const STUDY_GUIDE_GLOSSARY: StudyGuideGlossaryEntry[] = [
       'Snowflake continuous Medallion transformations and Snowpipe streaming ingestion.',
     tradeOff:
       'Dynamic Tables restrict non-deterministic SQL constructs; Streams can go stale if unconsumed past `DATA_RETENTION_TIME`.',
-    keywords: ['dynamic table', 'stream', 'task', 'snowpipe', 'target_lag', 'snowpark'],
+    keywords: ['dynamic table', 'dynamic tables', 'stream', 'streams', 'task', 'snowpipe', 'target_lag', 'snowpark'],
   },
   {
     id: 'cortex-ai',
@@ -1204,7 +1204,7 @@ export const STUDY_GUIDE_GLOSSARY: StudyGuideGlossaryEntry[] = [
       'Every production ETL/ELT job, Airflow backfill task, CDC consumer, and billing table load.',
     tradeOff:
       'Requires maintaining unique keys and extra merge/dedup compute compared to blind append-only writes.',
-    keywords: ['idempotent', 'idempotency', 'dedup', 'duplicate', 'retry', 're-run', 'backfill', 'row_number', 'merge'],
+    keywords: ['idempotent', 'idempotency', 'dedup', 'deduplicate', 'deduplicating', 'deduplicated', 'deduplication', 'duplicate', 'retry', 're-run', 'backfill', 'row_number', 'merge'],
   },
   {
     id: 'backpressure-dlq',
@@ -1213,20 +1213,20 @@ export const STUDY_GUIDE_GLOSSARY: StudyGuideGlossaryEntry[] = [
     plainMeaning:
       'Backpressure slows upstream consumers/producers gracefully when downstream sinks fall behind instead of crashing with OOM; a Dead-Letter Queue isolates unparseable poison-pill records with error metadata so healthy traffic keeps flowing.',
     howToUse:
-      'Set bounded consumer prefetch limits (`max_messages`), isolate parse/schema failures into a DLQ bucket/topic with raw payload + stack error, and alert on DLQ rate spikes.',
+      'Set bounded consumer prefetch limits (`max_messages` / `maxOffsetsPerTrigger`), isolate parse/schema failures into a DLQ bucket/topic with raw payload + stack error, and alert on DLQ rate spikes.',
     whatItIs:
       'Flow-control feedback mechanism (Backpressure) paired with fault-isolation quarantine routing (DLQ).',
     whyUsed:
       'Stops a single corrupt JSON payload from looping forever in consumer retries and prevents sudden traffic bursts from crashing worker heaps.',
     whatIsUsed:
-      'Kafka consumer `max.poll.records`, Pub/Sub dead-letter topics, Beam/Flink side-outputs, Spark `badRecordsPath`, and exponential backoff with jitter.',
+      'Kafka consumer `max.poll.records`, Spark `maxOffsetsPerTrigger`, Pub/Sub dead-letter topics, Beam/Flink side-outputs, Spark `badRecordsPath`, and exponential backoff with jitter.',
     howUsed:
       'Decouple ingress rate from sink speed via a durable message bus, route schema-invalid rows to DLQ, fix/patch consumer, and replay DLQ safely through idempotent sinks.',
     whereUsed:
       'High-throughput telemetry ingestion, webhook consumers, Dataflow/Flink pipelines, and microservice buses.',
     tradeOff:
       'Unmonitored DLQs silently lose business data—always attach alerting thresholds (>0.1% bad rows) and a documented replay runbook.',
-    keywords: ['backpressure', 'dlq', 'dead-letter', 'dead letter', 'poison pill', 'throttle', 'rate limit', 'backoff', 'consumer lag'],
+    keywords: ['backpressure', 'dlq', 'dead-letter', 'dead letter', 'poison pill', 'throttle', 'rate limit', 'backoff', 'consumer lag', 'maxoffsetspertrigger'],
   },
   {
     id: 'h3-s2-geospatial',
@@ -1332,6 +1332,248 @@ export const STUDY_GUIDE_GLOSSARY: StudyGuideGlossaryEntry[] = [
     tradeOff:
       'Shadow-running doubles compute briefly during migration—time-box dual-run windows and auto-expire legacy infra after parity sign-off.',
     keywords: ['shadow', 'dual-write', 'flume', 'hadoop', 'migration', 'rollback', 'cutover', 'star+l', 'carl', 'ambiguity', 'stakeholder', 'blameless', 'postmortem', 'slo', 'sla'],
+  },
+  {
+    id: 'zero-copy-cloning',
+    term: 'Zero-Copy Cloning (Metadata-Only Snapshot)',
+    category: 'Warehouse & Lakehouse Storage',
+    plainMeaning:
+      'Creates an instant dev/QA copy of a multi-TB table or Iceberg/Delta dataset by duplicating ONLY metadata pointers to existing immutable Parquet/micro-partition files—zero physical byte duplication until edits occur.',
+    howToUse:
+      'Run `CREATE TABLE dev_orders CLONE prod_orders` (Snowflake/BigQuery) or `CREATE TABLE dev_orders SHALLOW CLONE prod_orders` (Delta/Iceberg) before risky migrations.',
+    whatItIs:
+      'Copy-on-Write metadata branching primitive that shares underlying immutable storage blocks across source and clone tables.',
+    whyUsed:
+      'Gives engineers full-scale production test environments and safe release rollback points in seconds at near-zero extra storage cost.',
+    whatIsUsed:
+      'Snowflake `CREATE ... CLONE`, BigQuery `CREATE TABLE ... CLONE`, Databricks `SHALLOW CLONE`, and Iceberg/Nessie zero-copy branches.',
+    howUsed:
+      'Clone prod schemas into staging/dev, run destructive `MERGE`/DDL tests (writes allocate only new changed blocks), then drop cleanly.',
+    whereUsed:
+      'CI/CD staging environments, pre-migration testing, point-in-time incident forensics, and ML reproducibility.',
+    tradeOff:
+      'In Snowflake/Delta, a clone holds references to older storage blocks—dropping or mutating the parent still bills the clone for retained micro-partitions it uniquely references.',
+    keywords: ['zero-copy', 'zero copy', 'shallow clone', 'clone', 'deep clone'],
+  },
+  {
+    id: 'time-travel-snapshots',
+    term: 'Time Travel & Snapshot Retention (AS OF / VACUUM)',
+    category: 'Lakehouse & Warehouse Versioning',
+    plainMeaning:
+      'Queries or restores a table exactly as it existed at a past timestamp or commit version (`TIMESTAMP AS OF` / `VERSION AS OF`) by reading older immutable transaction-log snapshots before `VACUUM` / retention expiry.',
+    howToUse:
+      'Inspect accidental bad writes with `SELECT * FROM tbl VERSION AS OF 42`, restore cleanly, and keep `VACUUM` retention safely longer than max long-running readers/replays.',
+    whatItIs:
+      'Versioned snapshot query and table rollback capability backed by immutable storage blocks and metadata logs.',
+    whyUsed:
+      'Enables instant disaster recovery after bad backfills, reproducible ML training sets, and snapshot diff auditing.',
+    whatIsUsed:
+      'Snowflake `AT(TIMESTAMP => ...)`, BigQuery `FOR SYSTEM_TIME AS OF`, Delta/Iceberg `VERSION AS OF` + `VACUUM`, and Fail-Safe windows.',
+    howUsed:
+      'Configure retention (`DATA_RETENTION_TIME_IN_DAYS` / `delta.logRetentionDuration`), diff yesterday vs today snapshots, and schedule safe `VACUUM` sweeps.',
+    whereUsed:
+      'Warehouse recovery, ML dataset reproducibility, regulatory audit trails, and snapshot diffing.',
+    tradeOff:
+      'Extended Time Travel retention multiplies storage bills on high-churn tables because old mutated Parquet files cannot be garbage-collected early.',
+    keywords: ['time travel', 'time-travel', 'version as of', 'timestamp as of', 'system_time as of', 'fail-safe', 'tombstone', 'retention'],
+  },
+  {
+    id: 'cdc-change-data-capture',
+    term: 'Change Data Capture (CDC / Log-Based Replication)',
+    category: 'Ingestion & Synchronization',
+    plainMeaning:
+      'Streams row-level `INSERT`, `UPDATE`, and `DELETE` mutations directly from an OLTP database transaction log (Postgres WAL, MySQL binlog) into Kafka/lakehouse sinks without running heavy `SELECT *` table scans.',
+    howToUse:
+      'Capture ordered log sequence numbers (`lsn` / `binlog_pos`) + operation flags (`op = c/u/d`), deduplicate per primary key by `(lsn, ts_ms)`, and apply idempotent `MERGE INTO`.',
+    whatItIs:
+      'Low-impact, continuous database replication architecture reading write-ahead logs (WAL) rather than polling operational tables.',
+    whyUsed:
+      'Captures hard deletes and sub-second OLTP changes with near-zero CPU/I/O load on production transactional databases.',
+    whatIsUsed:
+      'Debezium, Postgres logical replication WAL, Datastream, Kafka Connect, and target `MERGE INTO` / Delta `APPLY CHANGES INTO`.',
+    howUsed:
+      'Pair initial consistent snapshot with ongoing WAL streaming, propagate schema evolution cleanly, and handle out-of-order replays using LSN ordering.',
+    whereUsed:
+      'Replicating OLTP Postgres/MySQL/Oracle orders & payments into BigQuery, Snowflake, or Databricks Bronze->Silver tables.',
+    tradeOff:
+      'Source DB must retain WAL segments during consumer downtime; long consumer outages risk disk exhaustion on the source primary DB.',
+    keywords: ['cdc', 'change data capture', 'debezium', 'wal', 'binlog', 'datastream', 'replication'],
+  },
+  {
+    id: 'table-partitioning',
+    term: 'Table Partitioning & Partition Pruning',
+    category: 'Storage Layout & Cost Control',
+    plainMeaning:
+      'Physically separates a large table into discrete slices (typically by `DATE(event_ts)` or range bucket) so queries filtering on the partition key skip 95–99% of storage blocks completely.',
+    howToUse:
+      'Partition multi-TB tables by the primary time-filter column (`DATE(event_ts)`), require partition filters in BI workloads, and avoid over-partitioning into thousands of tiny partitions.',
+    whatItIs:
+      'Coarse-grained physical table segmentation organizing files/segments by discrete partition values.',
+    whyUsed:
+      'Caps bytes scanned/billed, enables fast partition drops/overwrites (`insert_overwrite`), and simplifies GDPR TTL expiration.',
+    whatIsUsed:
+      'BigQuery `PARTITION BY DATE(...)`, Iceberg hidden partitioning, Delta `PARTITIONED BY` (low-cardinality), and `require_partition_filter`.',
+    howUsed:
+      'Choose a partition granularity (~1GB+ per partition; daily beats hourly at medium scale) and pair with clustering on high-cardinality join/filter columns.',
+    whereUsed:
+      'Every warehouse Fact table, BigQuery/Snowflake/Lakehouse cost engineering, and incremental ETL models.',
+    tradeOff:
+      'Partitioning on high-cardinality IDs (`user_id`) explodes metadata with millions of tiny files—use clustering or Liquid Clustering for high-cardinality keys.',
+    keywords: ['partitioning', 'partitioned', 'partition', 'partition pruning', 'require_partition_filter', 'daily partition'],
+  },
+  {
+    id: 'small-file-compaction',
+    term: 'Small-File Problem & Compaction (OPTIMIZE / Bin-Packing)',
+    category: 'Lakehouse Storage Tuning',
+    plainMeaning:
+      'High-frequency streaming writers create tens of thousands of tiny 50KB Parquet files whose cloud `LIST`/open metadata latency dwarfs actual query compute; Compaction bin-packs them into ~128MB–1GB Parquet files.',
+    howToUse:
+      'Enable Auto-Optimize / `OPTIMIZE` compaction asynchronously (separate from the low-latency stream writer) targeting ~256MB–1GB files.',
+    whatItIs:
+      'Background file-merging maintenance replacing many tiny object-storage files with fewer optimally sized columnar files.',
+    whyUsed:
+      'Cuts query planning overhead, S3/GCS API calls, and Parquet footer read amplification by 10x–50x.',
+    whatIsUsed:
+      'Delta `OPTIMIZE` + Auto-Compaction, Iceberg `rewrite_data_files`, `TARGET_FILE_SIZE`, and `VACUUM` cleanup.',
+    howUsed:
+      'Stream fast micro-batches into Bronze/Silver, run async compaction jobs per recent partition, and delay `VACUUM` past max reader durations.',
+    whereUsed:
+      'Kafka -> Iceberg/Delta streaming sinks, Databricks Lakehouse maintenance, and petabyte object-store tables.',
+    tradeOff:
+      'Compaction rewrites files and consumes background compute—trigger it when small-file counts cross threshold rather than on every tiny batch.',
+    keywords: ['compaction', 'compact', 'small file', 'small-file', 'bin-packing', 'optimize', 'auto-optimize'],
+  },
+  {
+    id: 'sharding-partition-routing',
+    term: 'Database Sharding & Consistent Partition Routing',
+    category: 'Distributed Storage & Scale',
+    plainMeaning:
+      'Horizontally splits massive operational datasets across independent database nodes ("shards") using a shard key (`tenant_id % N` or consistent hashing) so writes and storage scale beyond one machine.',
+    howToUse:
+      'Pick a high-cardinality shard key aligned with common lookup queries, avoid cross-shard transactions, and extract CDC streams from every shard cleanly.',
+    whatItIs:
+      'Shared-nothing horizontal database partitioning architecture distributing rows across multiple independent server nodes.',
+    whyUsed:
+      'Removes single-node write IOPS and storage ceilings for high-throughput OLTP workloads and multi-region SaaS services.',
+    whatIsUsed:
+      'Consistent hashing, directory/range shard routers, composite shard keys, and multi-shard Debezium CDC topologies.',
+    howUsed:
+      'Route reads/writes directly to one shard by shard key; consolidate cross-shard analytics asynchronously into BigQuery/Snowflake.',
+    whereUsed:
+      'Multi-TB Postgres/MySQL fleets, high-QPS microservice backends, and enterprise CDC ingestion architectures.',
+    tradeOff:
+      'Cross-shard joins, global unique constraints, and live shard rebalancing (resplitting) add significant operational complexity.',
+    keywords: ['shard', 'sharded', 'sharding'],
+  },
+  {
+    id: 'bloom-filter-index',
+    term: 'Bloom Filter (Probabilistic Membership & Data Skipping)',
+    category: 'Indexing & Deduplication',
+    plainMeaning:
+      'A tiny bit-array index hashed with `k` functions that answers "definitely NOT in set" (zero false negatives) or "maybe in set" (tunable false-positive rate) in O(1) memory.',
+    howToUse:
+      'Use Bloom filters to skip irrelevant Parquet/Delta files on high-cardinality point lookups (`transaction_id`) or fast negative pre-checks ahead of heavy DB dedup.',
+    whatItIs:
+      'Space-efficient probabilistic data structure supporting fast set membership testing without storing raw keys.',
+    whyUsed:
+      'Avoids scanning terabytes of Parquet Row Groups or querying disk indexes when 99% of lookups don’t match.',
+    whatIsUsed:
+      'Delta `CREATE BLOOMFILTER INDEX`, Parquet Bloom filters, Cassandra/RocksDB SSTable filters, and `k` independent hash functions.',
+    howUsed:
+      'Size bit array `m` and hash count `k` for target false-positive rate `p`, then skip files/SSTables where any bit is `0`.',
+    whereUsed:
+      'Needle-in-a-haystack `txn_id`/`trace_id` queries, LSM storage engines, and streaming dedup pre-filters.',
+    tradeOff:
+      'Cannot delete elements from a standard Bloom filter (requires Counting/Cuckoo filters), and a tiny false-positive rate still needs exact downstream verification.',
+    keywords: ['bloom filter', 'bloomfilter', 'bit-array', 'false positive'],
+  },
+  {
+    id: 'photon-vectorized-engine',
+    term: 'Photon Vectorized Execution & Tungsten Off-Heap Engine',
+    category: 'Databricks & Lakehouse Compute',
+    plainMeaning:
+      'C++ native vectorized engine (Photon) executing SQL/DataFrame expressions in CPU-cache-friendly columnar batches + SIMD instructions instead of row-by-row JVM garbage collection.',
+    howToUse:
+      'Stick strictly to built-in Spark SQL expressions (`F.*`, `MERGE`, `AGG`) so workloads stay inside Photon; avoid Python/Scala UDFs that force expensive JVM fallback.',
+    whatItIs:
+      'Native C++ vectorized query engine replacing row-oriented JVM execution inside Databricks Runtime.',
+    whyUsed:
+      'Delivers 3x–8x faster scans/joins/aggregations while eliminating JVM garbage-collection pauses.',
+    whatIsUsed:
+      'Databricks Photon, Spark UI `Photon` operator badges, vectorized Parquet readers, and off-heap memory sizing.',
+    howUsed:
+      'Inspect Spark SQL DAGs to catch non-Photon fallback nodes caused by unsupported UDFs or complex types and rewrite them natively.',
+    whereUsed:
+      'High-volume Databricks SQL warehouses, Delta `MERGE` pipelines, and compute-bound ETL jobs.',
+    tradeOff:
+      'Unsupported custom Python UDFs or exotic nested ops silently drop out of Photon back to JVM/Python serialization—verify DAG operators.',
+    keywords: ['photon', 'vectorized', 'tungsten', 'off-heap', 'fallback'],
+  },
+  {
+    id: 'unity-catalog-governance',
+    term: 'Unity Catalog Governance & 3-Level Namespace',
+    category: 'Lakehouse Security & Lineage',
+    plainMeaning:
+      'Centralized governance plane organizing data into `catalog.schema.table` with fine-grained RBAC/ABAC, Row-Level Security, Column Masking, Volume permissions, and automated column-level lineage across SQL, Spark, and MLflow.',
+    howToUse:
+      'Reference assets via 3-part names (`prod.gold.orders`), apply SQL UDF row-filter/masking policies centrally, and isolate environments per Catalog.',
+    whatItIs:
+      'Unified lakehouse metastore enforcing access controls, audit logs, and end-to-end lineage across workspaces.',
+    whyUsed:
+      'Eliminates inconsistent workspace-local Hive metastore permissions and proves compliance for PII/regulated tables.',
+    whatIsUsed:
+      '3-level namespace (`catalog.schema.table`), UC Volumes, Row Filters (`ROW FILTER`), Column Masks (`MASK`), and System Tables lineage.',
+    howUsed:
+      'Grant least-privilege `USE CATALOG` / `USE SCHEMA` / `SELECT` on groups and push dynamic masking down to catalog policies.',
+    whereUsed:
+      'Multi-workspace Databricks enterprise governance, regulated PII lakes, and MLflow model registry.',
+    tradeOff:
+      'Strict cluster access modes (Shared/Single-User) restrict legacy RDD/unvetted arbitrary JVM code to prevent credential bypass.',
+    keywords: ['unity catalog', '3-level namespace', 'volumes', 'lineage'],
+  },
+  {
+    id: 'snowpipe-streaming',
+    term: 'Snowpipe & Snowpipe Streaming',
+    category: 'Cloud Warehouse Ingestion',
+    plainMeaning:
+      'Snowpipe auto-loads micro-batch staged files triggered by S3 SQS / GCS Pub/Sub notifications; Snowpipe Streaming writes live event rows directly into Snowflake micro-partitions via serverless channels for sub-minute freshness.',
+    howToUse:
+      'Use Snowpipe (`AUTO_INGEST = TRUE`) for staged S3/GCS file drops; use Snowpipe Streaming + Kafka Connector when 5–15 second end-to-end latency is required.',
+    whatItIs:
+      'Serverless continuous ingestion services moving cloud files or streaming Kafka rows into Snowflake tables.',
+    whyUsed:
+      'Eliminates managing idle Virtual Warehouses just for continuous data loading.',
+    whatIsUsed:
+      'SQS/Pub/Sub event notifications, `COPY INTO` auto-ingest pipes, Snowpipe Streaming `InsertRows` SDK, and Iceberg/Dynamic table integration.',
+    howUsed:
+      'Pair Snowpipe with a deduplicated Stream/Dynamic Table downstream because Snowpipe file load tracks 14-day load history rather than row-level keys.',
+    whereUsed:
+      'Real-time Snowflake landing zones, Kafka-to-Snowflake telemetry ingestion, and automated cloud-bucket pipelines.',
+    tradeOff:
+      'Dropping thousands of tiny files every second into classic Snowpipe inflates per-file overhead—batch files to 10–100MB or switch to Snowpipe Streaming.',
+    keywords: ['snowpipe', 'auto-ingest', 'sqs', 'copy into'],
+  },
+  {
+    id: 'pii-governance-masking',
+    term: 'PII Protection, Row-Level Security (RLS) & Dynamic Masking',
+    category: 'Security, Privacy & Compliance',
+    plainMeaning:
+      'Protects sensitive user attributes via deterministic tokenization/hashing, column-level Dynamic Data Masking (`CURRENT_ROLE()`), and Row-Level Security (`ROW ACCESS POLICY`) pushed down to storage scans.',
+    howToUse:
+      'Tokenize PII cleanly at ingress, enforce RLS/Masking policies on shared Gold tables instead of maintaining duplicate redacted tables, and pair Deletion Vectors with GDPR purge SLAs.',
+    whatItIs:
+      'Policy-driven warehouse privacy architecture controlling both WHICH rows a role sees (RLS) and HOW sensitive columns render (Masking/Tokenization).',
+    whyUsed:
+      'Maintains one single source of truth without leaking emails, SSNs, or cross-tenant records across BI/GenAI consumers.',
+    whatIsUsed:
+      'BigQuery Policy Tags / Row-Level Access Policies, Snowflake Masking/Row Access Policies, Unity Catalog Masks, and salted HMAC tokenization.',
+    howUsed:
+      'Check caller role/group membership dynamically inside catalog policies before returning rows or passing RAG context to an LLM.',
+    whereUsed:
+      'Healthcare/Fintech warehouses, multi-tenant SaaS reporting, GDPR/CCPA compliance, and enterprise GenAI pipelines.',
+    tradeOff:
+      'Complex policy subqueries can block materialized view rewrites or result-cache sharing across different roles.',
+    keywords: ['pii', 'gdpr', 'masking', 'tokenization', 'row-level security', 'rls', 'row access policy', 'column masking'],
   },
 ];
 

@@ -61,10 +61,72 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
   const dataset =
     question.customDataset ||
     (question.datasetId ? DATASETS[question.datasetId] : undefined);
-  const extractedTables = useMemo(
-    () => (dataset ? extractDatasetPreviewFromSql(dataset) : []),
-    [dataset]
-  );
+  const extractedTables = useMemo(() => {
+    if (dataset) return extractDatasetPreviewFromSql(dataset);
+    if (question.modelingSpec?.starterTables?.length) {
+      const sampleVal = (colName: string, dataType: string, rowIdx: number): string => {
+        const lowerN = colName.toLowerCase();
+        const upperT = dataType.toUpperCase();
+        if (lowerN === 'is_current') return rowIdx === 0 ? '0' : '1';
+        if (lowerN === 'effective_from') return rowIdx === 0 ? '2025-01-01' : '2026-03-15';
+        if (lowerN === 'effective_to') return rowIdx === 0 ? '2026-03-14' : '9999-12-31';
+        if (lowerN.endsWith('_sk') || lowerN === 'id') return String(1001 + rowIdx);
+        if (lowerN.endsWith('_id') || lowerN.endsWith('_nk')) return `ENT-${101 + rowIdx}`;
+        if (upperT.includes('BOOL')) return rowIdx === 0 ? 'true' : 'false';
+        if (upperT.includes('TIMESTAMP')) return `2026-0${rowIdx + 2}-15 09:30:00`;
+        if (upperT.includes('DATE')) return `2026-0${rowIdx + 2}-15`;
+        if (upperT.includes('DECIMAL') || upperT.includes('NUMERIC') || upperT.includes('FLOAT')) {
+          return (149.5 + rowIdx * 230.25).toFixed(2);
+        }
+        if (upperT.includes('INT')) return String((rowIdx + 1) * 12);
+        if (lowerN.includes('status') || lowerN.includes('tier')) {
+          return rowIdx === 0 ? 'STANDARD' : 'ENTERPRISE';
+        }
+        return `${colName}_${rowIdx + 1}`;
+      };
+
+      return question.modelingSpec.starterTables.map((st) => ({
+        tableName: `${st.name} (${st.tableType})`,
+        columns: st.columns.map((c) => ({
+          name: c.name,
+          type: `${c.dataType}${c.keyType ? ` · ${c.keyType}` : ''}`,
+          notes: st.grain || `${st.tableType} attribute`,
+        })),
+        sampleRows: [0, 1].map((rIdx) =>
+          st.columns.map((c) => sampleVal(c.name, c.dataType, rIdx))
+        ),
+      }));
+    }
+    const exTables: Array<{
+      tableName: string;
+      columns: Array<{ name: string; type: string; notes: string }>;
+      sampleRows: Array<Array<string | number | null>>;
+    }> = [];
+    const firstEx = question.examples?.[0];
+    if (firstEx?.inputTable) {
+      exTables.push({
+        tableName: `${firstEx.inputTable.tableName} (Sample Input)`,
+        columns: firstEx.inputTable.columns.map((c, idx) => ({
+          name: c,
+          type: typeof firstEx.inputTable!.rows[0]?.[idx] === 'number' ? 'NUMERIC' : 'TEXT',
+          notes: idx === 0 ? 'Key / Identifier' : 'Input Attribute',
+        })),
+        sampleRows: firstEx.inputTable.rows,
+      });
+    }
+    if (firstEx?.outputTable) {
+      exTables.push({
+        tableName: `${firstEx.outputTable.tableName} (Expected Output)`,
+        columns: firstEx.outputTable.columns.map((c, idx) => ({
+          name: c,
+          type: typeof firstEx.outputTable!.rows[0]?.[idx] === 'number' ? 'NUMERIC' : 'TEXT',
+          notes: idx === 0 ? 'Key / Group' : 'Output Metric',
+        })),
+        sampleRows: firstEx.outputTable.rows,
+      });
+    }
+    return exTables;
+  }, [dataset, question]);
 
   // Interactive states
   const [defMcqAnswers, setDefMcqAnswers] = useState<Record<string, number>>({});
