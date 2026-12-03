@@ -104,7 +104,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
   const [selectedLang, setSelectedLang] = useState<'sql' | 'python' | 'pyspark'>(defaultLang);
   const isSql = selectedLang === 'sql';
   const datasetId = question.datasetId || 'ecommerce_orders';
-  const dataset = DATASETS[datasetId] || DATASETS.ecommerce_orders;
+  const dataset = question.customDataset || DATASETS[datasetId] || DATASETS.ecommerce_orders;
 
   const [leftTab, setLeftTab] = useState<'question' | 'solution' | 'submissions' | 'discuss'>('question');
   const [solutionUnlocked, setSolutionUnlocked] = useState(false);
@@ -197,11 +197,11 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
     }
 
     if (lang === 'sql') {
-      getDatasetPreview(datasetId)
+      getDatasetPreview(datasetId, question.customDataset)
         .then(setTablePreviews)
         .catch(() => setTablePreviews([]));
     }
-  }, [question.id, datasetId, question.language, question.datasetId, initialPlainTextDocMode]);
+  }, [question.id, datasetId, question.language, question.datasetId, question.customDataset, initialPlainTextDocMode]);
 
   const triggerCelebration = () => {
     setShowCelebration(true);
@@ -225,8 +225,8 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
 
     if (isSql) {
       const [res, plan] = await Promise.all([
-        runSqlInBrowser(code, datasetId, question.testCases || []),
-        runSqlExplainPlan(code, datasetId),
+        runSqlInBrowser(code, datasetId, question.testCases || [], question.customDataset),
+        runSqlExplainPlan(code, datasetId, question.customDataset),
       ]);
       setSqlResult(res);
       setPyResult(null);
@@ -252,7 +252,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
         );
       }
     } else {
-      const res = await runPythonInBrowser(code, question.testCases || []);
+      const res = await runPythonInBrowser(code, question.testCases || [], question.solutionCode);
       setPyResult(res);
       setSqlResult(null);
       const allPassed = res.success && res.testResults.every((t) => t.passed);
@@ -298,6 +298,11 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
               <span className="font-mono font-semibold text-accent">
                 #{String(question.number).padStart(3, '0')}
               </span>
+              {question.leetcodeNumber && (
+                <span className="font-mono px-2 py-0.5 rounded-md bg-secondary border border-subtle font-semibold text-accent">
+                  LC #{question.leetcodeNumber}
+                </span>
+              )}
               <span className="px-2 py-0.5 rounded-md bg-canvas border border-subtle font-medium text-primary">
                 🏢 {question.company}
               </span>
@@ -332,6 +337,13 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
           <h2 className="text-base font-bold text-primary mt-2">
             {question.title}
           </h2>
+
+          {question.alternateTitles && question.alternateTitles.length > 0 && (
+            <div className="mt-2 rounded-lg border border-subtle bg-canvas px-2.5 py-2 text-[11px] leading-relaxed">
+              <span className="font-bold text-accent">Also Known As / Alternate Titles: </span>
+              <span className="text-primary/85">{question.alternateTitles.join(' · ')}</span>
+            </div>
+          )}
 
           <div className="mt-2.5 flex flex-wrap items-center gap-2">
             <button

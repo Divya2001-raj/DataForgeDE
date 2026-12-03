@@ -78,7 +78,10 @@ export type TrackId =
   | 'genai'
   | 'mlfeatures'
   | 'dataops'
-  | 'behavioral';
+  | 'behavioral'
+  | 'leetcode-sql'
+  | 'neetcode-sql'
+  | 'leetneet';
 
 export interface TrackMeta {
   id: TrackId;
@@ -89,6 +92,7 @@ export interface TrackMeta {
   description: string;
   defaultWorkspace: WorkspaceType;
   googleRoundMapping: GoogleRoundId;
+  sectionGroup?: 'core' | 'curated';
 }
 
 export type GoogleRoundId =
@@ -192,6 +196,10 @@ export interface Question {
   workspaceType: WorkspaceType;
   language?: 'sql' | 'python' | 'pyspark';
   datasetId?: string;
+  customDataset?: DatasetSpec;
+  leetcodeNumber?: number;
+  alternateTitles?: string[];
+  alternatePromptWordings?: string[];
   starterCode?: string;
   buggyCode?: string;
   solutionCode?: string;
@@ -412,6 +420,8 @@ export interface BlindSpotRecord {
   trackId?: TrackId;
 }
 
+export type StudyConfidenceTag = 'Confident' | 'Edge-Case Trap' | 'Needs Revisit';
+
 export interface UserProgressState {
   solvedQuestionIds: string[];
   attemptedQuestionIds: string[];
@@ -436,6 +446,9 @@ export interface UserProgressState {
   readQuestBriefingIds?: string[];
   mcqAnswers?: Record<string, { selectedIndex: number; correct: boolean }>;
   readMcqBriefingSetIds?: string[];
+  readTrackGuideIds?: string[];
+  readProblemGuideIds?: string[];
+  questionConfidence?: Record<string, StudyConfidenceTag>;
 }
 
 export interface McqGlossaryTerm {
@@ -508,4 +521,15 @@ export interface AiProviderSettings {
   provider: 'gemini' | 'openai' | 'anthropic' | 'openrouter';
   customApiKey: string;
   customModel: string;
+}
+
+export interface QuestionBankFilterState {
+  searchQuery: string;
+  selectedDiffs: Difficulty[];
+  selectedCompanies: string[];
+  selectedConcept: string;
+  selectedPattern: 'ALL' | DsaPattern;
+  statusFilter: 'all' | 'solved' | 'unsolved';
+  confidenceFilter: 'ALL' | StudyConfidenceTag;
+  page: number;
 }

@@ -210,14 +210,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     };
   });
 
-  // Identify 3 weakest tracks for Weak-Spot Custom Mock
+  // Identify 3 weakest core tracks for Weak-Spot Custom Mock
   const weakTrackIds = useMemo(() => {
-    const scored = TRACKS.map((t) => {
-      const qs = QUESTIONS_BY_TRACK[t.id] || [];
-      const solved = qs.filter((q) => solvedSet.has(q.id)).length;
-      const pct = qs.length > 0 ? solved / qs.length : 0;
-      return { id: t.id, pct };
-    }).sort((a, b) => a.pct - b.pct);
+    const scored = TRACKS.filter((t) => t.sectionGroup !== 'curated')
+      .map((t) => {
+        const qs = QUESTIONS_BY_TRACK[t.id] || [];
+        const solved = qs.filter((q) => solvedSet.has(q.id)).length;
+        const pct = qs.length > 0 ? solved / qs.length : 0;
+        return { id: t.id, pct };
+      })
+      .sort((a, b) => a.pct - b.pct);
     return scored.slice(0, 3).map((s) => s.id);
   }, [solvedSet]);
 
@@ -1284,44 +1286,87 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* 15-Track Completion Matrix */}
-      <div className="rounded-xl border border-subtle bg-card p-5">
-        <div className="flex items-center justify-between mb-4">
+      {/* Track & Curated Set Completion Matrix */}
+      <div className="rounded-xl border border-subtle bg-card p-5 space-y-5">
+        <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-primary">
-            {TRACKS.length}-Track Completion Matrix ({totalQuestions.toLocaleString()} Qs)
+            {TRACKS.length}-Track &amp; Curated Set Completion Matrix ({totalQuestions.toLocaleString()} Qs)
           </h2>
           <span className="text-xs text-muted">Click any track to jump in</span>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
-          {TRACKS.map((track) => {
-            const qs = QUESTIONS_BY_TRACK[track.id] || [];
-            const total = qs.length;
-            const solved = qs.filter((q) => solvedSet.has(q.id)).length;
-            const pct = total > 0 ? Math.round((solved / total) * 100) : 0;
 
-            return (
-              <button
-                key={track.id}
-                onClick={() => onSelectTrack(track.id)}
-                className="btn-tactile text-left rounded-lg border border-subtle bg-canvas p-3.5 hover:border-accent group"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-semibold text-primary truncate">
-                    {track.emoji} {track.shortName}
-                  </span>
-                  <span className="font-mono text-[11px] font-semibold text-accent tabular-nums shrink-0">
-                    {solved}/{total} · {pct}%
-                  </span>
-                </div>
-                <div className="mt-2.5 h-1.5 w-full rounded-full bg-subtle/70 overflow-hidden">
-                  <div
-                    className="h-full bg-accent group-hover:bg-success transition-all duration-300"
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-              </button>
-            );
-          })}
+        <div className="space-y-2.5">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-accent">
+            🎯 Curated SQL &amp; DSA Complete Sets (260 Problems)
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {TRACKS.filter((t) => t.sectionGroup === 'curated').map((track) => {
+              const qs = QUESTIONS_BY_TRACK[track.id] || [];
+              const total = qs.length;
+              const solved = qs.filter((q) => solvedSet.has(q.id)).length;
+              const pct = total > 0 ? Math.round((solved / total) * 100) : 0;
+
+              return (
+                <button
+                  key={track.id}
+                  onClick={() => onSelectTrack(track.id)}
+                  className="btn-tactile text-left rounded-lg border border-accent/35 bg-elevated p-3.5 hover:border-accent group"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-primary truncate">
+                      {track.emoji} {track.shortName}
+                    </span>
+                    <span className="font-mono text-[11px] font-semibold text-accent tabular-nums shrink-0">
+                      {solved}/{total} · {pct}%
+                    </span>
+                  </div>
+                  <div className="mt-2.5 h-1.5 w-full rounded-full bg-subtle/70 overflow-hidden">
+                    <div
+                      className="h-full bg-accent group-hover:bg-success transition-all duration-300"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="space-y-2.5 pt-2 border-t border-subtle">
+          <div className="text-[11px] font-bold uppercase tracking-wider text-muted">
+            📚 15 Tier-1 Data Engineering Tracks
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
+            {TRACKS.filter((t) => t.sectionGroup !== 'curated').map((track) => {
+              const qs = QUESTIONS_BY_TRACK[track.id] || [];
+              const total = qs.length;
+              const solved = qs.filter((q) => solvedSet.has(q.id)).length;
+              const pct = total > 0 ? Math.round((solved / total) * 100) : 0;
+
+              return (
+                <button
+                  key={track.id}
+                  onClick={() => onSelectTrack(track.id)}
+                  className="btn-tactile text-left rounded-lg border border-subtle bg-canvas p-3.5 hover:border-accent group"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-primary truncate">
+                      {track.emoji} {track.shortName}
+                    </span>
+                    <span className="font-mono text-[11px] font-semibold text-accent tabular-nums shrink-0">
+                      {solved}/{total} · {pct}%
+                    </span>
+                  </div>
+                  <div className="mt-2.5 h-1.5 w-full rounded-full bg-subtle/70 overflow-hidden">
+                    <div
+                      className="h-full bg-accent group-hover:bg-success transition-all duration-300"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 

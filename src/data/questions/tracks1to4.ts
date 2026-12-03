@@ -1,5 +1,6 @@
 import { Question } from '../../types/platform';
 import { buildTrackQuestions, QuestionSeed } from './factory';
+import { SQL_EXTRA_50_SEEDS } from './sqlExtra50';
 
 // Track 1: Data Engineering Concepts & Internals (100 Authentic Tier-1 Questions)
 const CONCEPTS_SEEDS: QuestionSeed[] = [
@@ -319,6 +320,8 @@ for (const [title, company, difficulty, datasetId, concept] of [...SQL_EXTRA, ..
     tags: [concept.split(' ')[0], 'SQL', company],
   });
 }
+
+SQL_SEEDS.push(...SQL_EXTRA_50_SEEDS);
 
 // Track 3: Python for Data Engineering (100 Authentic Tier-1 Questions — Strictly Separated from DSA)
 const PYTHON_SEEDS: QuestionSeed[] = [

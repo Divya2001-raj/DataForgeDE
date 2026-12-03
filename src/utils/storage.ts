@@ -7,6 +7,7 @@ import {
   Question,
   QuestionSubmissionRecord,
   Sm2ReviewItem,
+  StudyConfidenceTag,
   StudyNote,
   ThemeCollection,
   ThemeId,
@@ -150,6 +151,9 @@ function getDefaultProgress(): UserProgressState {
     readQuestBriefingIds: [],
     mcqAnswers: {},
     readMcqBriefingSetIds: [],
+    readTrackGuideIds: [],
+    readProblemGuideIds: [],
+    questionConfidence: {},
   };
 }
 
@@ -178,6 +182,16 @@ export function loadProgress(): UserProgressState {
       readMcqBriefingSetIds: Array.isArray(parsed.readMcqBriefingSetIds)
         ? parsed.readMcqBriefingSetIds
         : [],
+      readTrackGuideIds: Array.isArray(parsed.readTrackGuideIds)
+        ? parsed.readTrackGuideIds
+        : [],
+      readProblemGuideIds: Array.isArray(parsed.readProblemGuideIds)
+        ? parsed.readProblemGuideIds
+        : [],
+      questionConfidence:
+        parsed.questionConfidence && typeof parsed.questionConfidence === 'object'
+          ? parsed.questionConfidence
+          : {},
     };
   } catch {
     return getDefaultProgress();
@@ -524,6 +538,63 @@ export function markQuestBriefingRead(
   const next: UserProgressState = {
     ...prev,
     readQuestBriefingIds: Array.from(current),
+  };
+  saveProgress(next);
+  return next;
+}
+
+export function markTrackGuideRead(
+  prev: UserProgressState,
+  trackId: string,
+  read = true
+): UserProgressState {
+  const current = new Set(prev.readTrackGuideIds || []);
+  if (read) {
+    current.add(trackId);
+  } else {
+    current.delete(trackId);
+  }
+  const next: UserProgressState = {
+    ...prev,
+    readTrackGuideIds: Array.from(current),
+  };
+  saveProgress(next);
+  return next;
+}
+
+export function markProblemGuideRead(
+  prev: UserProgressState,
+  questionId: string,
+  read = true
+): UserProgressState {
+  const current = new Set(prev.readProblemGuideIds || []);
+  if (read) {
+    current.add(questionId);
+  } else {
+    current.delete(questionId);
+  }
+  const next: UserProgressState = {
+    ...prev,
+    readProblemGuideIds: Array.from(current),
+  };
+  saveProgress(next);
+  return next;
+}
+
+export function setQuestionConfidence(
+  prev: UserProgressState,
+  questionId: string,
+  tag: StudyConfidenceTag | null
+): UserProgressState {
+  const current = { ...(prev.questionConfidence || {}) };
+  if (tag === null || current[questionId] === tag) {
+    delete current[questionId];
+  } else {
+    current[questionId] = tag;
+  }
+  const next: UserProgressState = {
+    ...prev,
+    questionConfidence: current,
   };
   saveProgress(next);
   return next;

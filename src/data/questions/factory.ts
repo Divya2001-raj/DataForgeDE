@@ -1,6 +1,7 @@
 import {
   ArchitectureSpec,
   ConceptualSpec,
+  DatasetSpec,
   Difficulty,
   DsaPattern,
   FollowUpItem,
@@ -24,6 +25,7 @@ export interface QuestionSeed {
   workspaceType?: WorkspaceType;
   language?: 'sql' | 'python' | 'pyspark';
   datasetId?: string;
+  customDataset?: DatasetSpec;
   starterCode?: string;
   buggyCode?: string;
   solutionCode?: string;
@@ -231,6 +233,7 @@ export function buildTrackQuestions(
       workspaceType,
       language,
       datasetId,
+      customDataset: seed.customDataset,
       starterCode,
       buggyCode,
       solutionCode,

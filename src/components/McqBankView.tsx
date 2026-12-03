@@ -380,7 +380,7 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
                 {ALL_MCQ_QUESTIONS.length.toLocaleString()} Total)
               </span>
               <span aria-hidden="true">·</span>
-              <span>{TRACKS.length} Tracks</span>
+              <span>{TRACKS.filter((t) => getMcqSetsForTrack(t.id).length > 0).length} Tracks</span>
             </div>
             <h1 className="font-display text-lg sm:text-xl font-bold text-primary tracking-tight">
               Production Scenario Drills &amp; Hiring Committee Debriefs
@@ -695,14 +695,14 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
 
       {/* Main Two-Column Workspace */}
       <div className="flex flex-col lg:flex-row gap-5 items-start">
-        {/* Left Sidebar: 15 Tracks */}
+        {/* Left Sidebar: MCQ Tracks */}
         <aside className="w-full lg:w-[270px] shrink-0 rounded-xl border border-subtle bg-card p-3 space-y-1.5">
           <div className="px-2 py-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-muted">
-            <span>{TRACKS.length} Tier-1 Tracks</span>
+            <span>{TRACKS.filter((t) => getMcqSetsForTrack(t.id).length > 0).length} Tier-1 Tracks</span>
             <span className="font-mono tabular-nums">{ALL_MCQ_SETS.length} Sets</span>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1.5">
-            {TRACKS.map((track) => {
+            {TRACKS.filter((t) => getMcqSetsForTrack(t.id).length > 0).map((track) => {
               const sets = getMcqSetsForTrack(track.id);
               const totalQs = sets.reduce((sum, s) => sum + s.questions.length, 0);
               let answeredQs = 0;

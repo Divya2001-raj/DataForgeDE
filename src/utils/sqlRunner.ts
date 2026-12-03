@@ -1,6 +1,6 @@
 import initSqlJs, { SqlJsStatic } from 'sql.js';
 import { DATASETS } from '../data/datasets';
-import { IdeTestCase } from '../types/platform';
+import { DatasetSpec, IdeTestCase } from '../types/platform';
 
 let sqlPromise: Promise<SqlJsStatic> | null = null;
 
@@ -30,18 +30,27 @@ export interface SqlExecutionResult {
 export async function runSqlInBrowser(
   sqlQuery: string,
   datasetId: string = 'ecommerce_orders',
-  testCases: IdeTestCase[] = []
+  testCases: IdeTestCase[] = [],
+  customDataset?: DatasetSpec
 ): Promise<SqlExecutionResult> {
   const start = performance.now();
   try {
     const SQL = await getSqlEngine();
     const db = new SQL.Database();
-    const dataset = DATASETS[datasetId] || DATASETS.ecommerce_orders;
+    const dataset = customDataset || DATASETS[datasetId] || DATASETS.ecommerce_orders;
 
     db.run(dataset.ddl);
     db.run(dataset.seedSql);
 
-    const execResults = db.exec(sqlQuery);
+    let execResults = db.exec(sqlQuery);
+    const trimmedUpper = sqlQuery.trim().toUpperCase();
+    if (
+      execResults.length === 0 &&
+      (trimmedUpper.startsWith('DELETE') || trimmedUpper.startsWith('UPDATE')) &&
+      dataset.tablePreviewNames[0]
+    ) {
+      execResults = db.exec(`SELECT * FROM ${dataset.tablePreviewNames[0]};`);
+    }
     const executionMs = Math.max(1, Math.round(performance.now() - start));
 
     const firstSet = execResults[0];
@@ -111,8 +120,8 @@ export async function runSqlInBrowser(
   }
 }
 
-export async function getDatasetPreview(datasetId: string) {
-  const dataset = DATASETS[datasetId] || DATASETS.ecommerce_orders;
+export async function getDatasetPreview(datasetId: string, customDataset?: DatasetSpec) {
+  const dataset = customDataset || DATASETS[datasetId] || DATASETS.ecommerce_orders;
   const SQL = await getSqlEngine();
   const db = new SQL.Database();
   db.run(dataset.ddl);
@@ -139,17 +148,22 @@ export interface SqlExplainStep {
 
 export async function runSqlExplainPlan(
   sqlQuery: string,
-  datasetId: string = 'ecommerce_orders'
+  datasetId: string = 'ecommerce_orders',
+  customDataset?: DatasetSpec
 ): Promise<{ steps: SqlExplainStep[]; error?: string }> {
   try {
     const SQL = await getSqlEngine();
     const db = new SQL.Database();
-    const dataset = DATASETS[datasetId] || DATASETS.ecommerce_orders;
+    const dataset = customDataset || DATASETS[datasetId] || DATASETS.ecommerce_orders;
     db.run(dataset.ddl);
     db.run(dataset.seedSql);
 
-    const trimmed = sqlQuery.trim().replace(/;+$/, '');
-    const execResults = db.exec(`EXPLAIN QUERY PLAN ${trimmed};`);
+    const lastStatement = sqlQuery
+      .split(';')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .pop() || sqlQuery.trim();
+    const execResults = db.exec(`EXPLAIN QUERY PLAN ${lastStatement};`);
     const rows = execResults[0]?.values || [];
     const steps: SqlExplainStep[] = rows.map((r) => ({
       id: Number(r[0] ?? 0),

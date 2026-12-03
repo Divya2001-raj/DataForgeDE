@@ -1,9 +1,14 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { TRACKS } from './data/tracks';
 import { ALL_QUESTIONS, QUESTIONS_BY_TRACK } from './data/questions';
 import { DATASETS } from './data/datasets';
 import { buildWeakSpotCustomMock } from './data/googleMocks';
+import {
+  createDefaultBankFilters,
+  filterQuestionsForBank,
+  QUESTION_BANK_PAGE_SIZE,
+} from './utils/questionBankFilter';
 import {
   AiProviderSettings,
   ArchEdge,
@@ -15,6 +20,7 @@ import {
   MockAttemptRecord,
   MockInterviewRound,
   Question,
+  QuestionBankFilterState,
   SchemaRelation,
   SchemaTable,
   Sm2ReviewItem,
@@ -39,7 +45,9 @@ import {
   loadTheme,
   loadThemeScheduler,
   markMcqBriefingRead,
+  markProblemGuideRead,
   markQuestBriefingRead,
+  markTrackGuideRead,
   recordMcqAnswer,
   recordMockAttempt,
   recordQuestionSubmission,
@@ -49,13 +57,16 @@ import {
   saveProviderSettings,
   saveTheme,
   saveThemeScheduler,
+  setQuestionConfidence,
   THEME_OPTIONS,
   updateTargetInterviewDate,
 } from './utils/storage';
 import { findQuestContextByQuestionId, QuestLevelContext } from './data/questBriefings';
+import { getProblemStudySession } from './data/problemStudySessions';
 import { DashboardView } from './components/DashboardView';
 import { QuestRoadmapView } from './components/QuestRoadmapView';
 import { QuestStudyBriefingView } from './components/QuestStudyBriefingView';
+import { StudySessionPanel } from './components/StudySessionPanel';
 import { QuestionBankView } from './components/QuestionBankView';
 import { McqBankView } from './components/McqBankView';
 import { ConceptDrawer } from './components/ConceptDrawer';
@@ -93,6 +104,13 @@ export default function App() {
 
   const [activeTab, setActiveTab] = useState<AppTab>('bank');
   const [selectedTrackId, setSelectedTrackId] = useState<TrackId>('sql');
+  const [bankFilters, setBankFilters] = useState<QuestionBankFilterState>(() =>
+    createDefaultBankFilters()
+  );
+  const bankScrollYRef = useRef<number>(0);
+  const shouldRestoreBankScrollRef = useRef<boolean>(false);
+  const [lastOpenedQuestionId, setLastOpenedQuestionId] = useState<string | null>(null);
+
   const [mcqTrackId, setMcqTrackId] = useState<TrackId>('concepts');
   const [activeQuestion, setActiveQuestion] = useState<Question>(QUESTIONS_BY_TRACK.sql[0]);
   const [activeMockNumber, setActiveMockNumber] = useState<number | null>(null);
@@ -165,13 +183,31 @@ export default function App() {
 
   const openQuestionInWorkspace = (
     q: Question,
-    options?: { plainTextDocMode?: boolean; questContext?: QuestLevelContext }
+    options?: {
+      plainTextDocMode?: boolean;
+      questContext?: QuestLevelContext;
+      preserveBankScroll?: boolean;
+    }
   ) => {
+    if (activeTab === 'bank') {
+      bankScrollYRef.current = window.scrollY;
+      shouldRestoreBankScrollRef.current = true;
+    } else if (!options?.preserveBankScroll) {
+      shouldRestoreBankScrollRef.current = false;
+    }
+
+    if (q.trackId !== selectedTrackId) {
+      setSelectedTrackId(q.trackId);
+      setBankFilters(createDefaultBankFilters());
+      bankScrollYRef.current = 0;
+      shouldRestoreBankScrollRef.current = false;
+    }
+
+    setLastOpenedQuestionId(q.id);
     setLaunchPlainTextDocMode(Boolean(options?.plainTextDocMode));
     setActiveQuestContext(options?.questContext || null);
     setWorkspaceSubView('challenge');
     setActiveQuestion(q);
-    setSelectedTrackId(q.trackId);
     setCodeBuffer(q.starterCode || '');
     setConceptualBuffer('');
     setArchNodes([]);
@@ -179,6 +215,7 @@ export default function App() {
     setSchemaTables(q.modelingSpec?.starterTables || []);
     setSchemaRelations([]);
     setActiveTab('workspace');
+    window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
   const handleMarkBriefingRead = (levelId: string, read = true) => {
@@ -186,9 +223,40 @@ export default function App() {
   };
 
   const handleSelectTrack = (trackId: TrackId) => {
-    setSelectedTrackId(trackId);
+    if (trackId !== selectedTrackId) {
+      setSelectedTrackId(trackId);
+      setBankFilters(createDefaultBankFilters());
+      bankScrollYRef.current = 0;
+      shouldRestoreBankScrollRef.current = false;
+    } else {
+      setBankFilters((prev) => ({ ...prev, page: 1 }));
+      bankScrollYRef.current = 0;
+      shouldRestoreBankScrollRef.current = false;
+    }
     setActiveTab('bank');
   };
+
+  const handleUpdateBankFilters = useCallback(
+    (updater: (prev: QuestionBankFilterState) => QuestionBankFilterState) => {
+      setBankFilters((prev) => {
+        const next = updater(prev);
+        const filterChanged =
+          next.searchQuery !== prev.searchQuery ||
+          next.selectedConcept !== prev.selectedConcept ||
+          next.selectedPattern !== prev.selectedPattern ||
+          next.statusFilter !== prev.statusFilter ||
+          next.confidenceFilter !== prev.confidenceFilter ||
+          next.selectedDiffs.join('|') !== prev.selectedDiffs.join('|') ||
+          next.selectedCompanies.join('|') !== prev.selectedCompanies.join('|');
+        if (filterChanged || next.page !== prev.page) {
+          bankScrollYRef.current = 0;
+          shouldRestoreBankScrollRef.current = false;
+        }
+        return filterChanged ? { ...next, page: 1 } : next;
+      });
+    },
+    []
+  );
 
   const handleRecordSubmission = (
     question: Question,
@@ -257,20 +325,53 @@ export default function App() {
   };
 
   const allDsaQuestions = useMemo(
+    () => [
+      ...(progress.generatedDsaQuestions || []),
+      ...(QUESTIONS_BY_TRACK.dsa || []),
+      ...(QUESTIONS_BY_TRACK.leetneet || []),
+    ],
+    [progress.generatedDsaQuestions]
+  );
+
+  const dsaCoreQuestions = useMemo(
     () => [...(progress.generatedDsaQuestions || []), ...(QUESTIONS_BY_TRACK.dsa || [])],
     [progress.generatedDsaQuestions]
   );
 
-  const trackQuestions =
-    activeQuestion.trackId === 'dsa'
-      ? allDsaQuestions
+  const activeBankFilteredQuestions = useMemo(() => {
+    const base =
+      selectedTrackId === 'dsa'
+        ? dsaCoreQuestions
+        : QUESTIONS_BY_TRACK[selectedTrackId] || [];
+    return filterQuestionsForBank(base, selectedTrackId, bankFilters, progress);
+  }, [selectedTrackId, dsaCoreQuestions, bankFilters, progress]);
+
+  const trackQuestions = useMemo(() => {
+    if (
+      activeQuestion.trackId === selectedTrackId &&
+      activeBankFilteredQuestions.some((q) => q.id === activeQuestion.id)
+    ) {
+      return activeBankFilteredQuestions;
+    }
+    return activeQuestion.trackId === 'dsa'
+      ? dsaCoreQuestions
       : QUESTIONS_BY_TRACK[activeQuestion.trackId] || ALL_QUESTIONS;
+  }, [activeQuestion, selectedTrackId, activeBankFilteredQuestions, dsaCoreQuestions]);
+
   const activeIndex = trackQuestions.findIndex((q) => q.id === activeQuestion.id);
 
   const goNeighborQuestion = (delta: number) => {
     const nextIdx = activeIndex + delta;
     if (nextIdx >= 0 && nextIdx < trackQuestions.length) {
-      openQuestionInWorkspace(trackQuestions[nextIdx]);
+      const nextQ = trackQuestions[nextIdx];
+      if (nextQ.trackId === selectedTrackId) {
+        const syncedPage = Math.floor(nextIdx / QUESTION_BANK_PAGE_SIZE) + 1;
+        if (syncedPage !== bankFilters.page) {
+          setBankFilters((prev) => ({ ...prev, page: syncedPage }));
+          shouldRestoreBankScrollRef.current = false;
+        }
+      }
+      openQuestionInWorkspace(nextQ, { preserveBankScroll: true });
     }
   };
 
@@ -593,6 +694,58 @@ export default function App() {
               </button>
             </div>
           </div>
+
+          {/* Dedicated Curated Interview Sets Strip */}
+          <div className="px-4 sm:px-6 py-1.5 border-t border-subtle/60 bg-secondary/45 flex items-center gap-2 overflow-x-auto text-[11px]">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-muted whitespace-nowrap shrink-0">
+              Curated Sets:
+            </span>
+            {(
+              [
+                {
+                  id: 'leetcode-sql' as TrackId,
+                  label: `💎 LeetCode SQL (${(QUESTIONS_BY_TRACK['leetcode-sql'] || []).length})`,
+                },
+                {
+                  id: 'neetcode-sql' as TrackId,
+                  label: `⚡ NeetCode SQL (${(QUESTIONS_BY_TRACK['neetcode-sql'] || []).length})`,
+                },
+                {
+                  id: 'leetneet' as TrackId,
+                  label: `🎯 LeetNeet (${(QUESTIONS_BY_TRACK.leetneet || []).length})`,
+                },
+              ] as const
+            ).map((item) => {
+              const isCuratedActive =
+                (activeTab === 'bank' && selectedTrackId === item.id) ||
+                (activeTab === 'workspace' && activeQuestion.trackId === item.id);
+              const qs = QUESTIONS_BY_TRACK[item.id] || [];
+              const solvedCnt = qs.filter((q) => solvedSet.has(q.id)).length;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleSelectTrack(item.id)}
+                  className={`btn-tactile px-2.5 py-1 rounded-lg border whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors ${
+                    isCuratedActive
+                      ? 'bg-accent text-accent-contrast border-accent font-bold'
+                      : 'bg-card border-subtle text-primary hover:border-accent font-medium'
+                  }`}
+                >
+                  <span>{item.label}</span>
+                  {solvedCnt > 0 && (
+                    <span
+                      className={`font-mono text-[10px] tabular-nums ${
+                        isCuratedActive ? 'opacity-90' : 'text-accent font-semibold'
+                      }`}
+                    >
+                      · {solvedCnt}/{qs.length}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
         </header>
 
         {/* Main Content Container */}
@@ -657,7 +810,9 @@ export default function App() {
             {activeTab === 'bank' && (
               <QuestionBankView
                 selectedTrackId={selectedTrackId}
-                onSelectTrack={setSelectedTrackId}
+                onSelectTrack={handleSelectTrack}
+                filters={bankFilters}
+                onChangeFilters={handleUpdateBankFilters}
                 onOpenQuestion={openQuestionInWorkspace}
                 onOpenConcept={(c) => setActiveConceptDrawer(c)}
                 onOpenPattern={(pat) => setActivePatternDrawer(pat)}
@@ -669,6 +824,15 @@ export default function App() {
                 }
                 behavioralStoryBankTrigger={behavioralStoryBankTrigger}
                 onMarkBriefingRead={handleMarkBriefingRead}
+                onMarkTrackGuideRead={(trackId, read = true) =>
+                  setProgress((prev) => markTrackGuideRead(prev, trackId, read))
+                }
+                savedScrollY={bankScrollYRef.current}
+                shouldRestoreScroll={shouldRestoreBankScrollRef.current}
+                onDidRestoreScroll={() => {
+                  shouldRestoreBankScrollRef.current = false;
+                }}
+                lastOpenedQuestionId={lastOpenedQuestionId}
               />
             )}
 
@@ -767,21 +931,25 @@ export default function App() {
 
                     <div className="flex items-center gap-2 text-xs">
                       <button
+                        type="button"
                         disabled={activeIndex <= 0}
                         onClick={() => goNeighborQuestion(-1)}
-                        className="btn-tactile px-2.5 py-1 rounded-lg border border-subtle disabled:opacity-40 hover:border-accent flex items-center gap-1"
+                        className="btn-tactile px-2.5 py-1 rounded-lg border border-subtle bg-card disabled:opacity-40 hover:border-accent flex items-center gap-1 whitespace-nowrap shrink-0"
                       >
-                        <ChevronLeft className="w-3.5 h-3.5" /> Prev
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                        <span>Previous Question</span>
                       </button>
-                      <span className="font-mono text-muted tabular-nums">
+                      <span className="font-mono text-muted tabular-nums whitespace-nowrap">
                         {activeIndex + 1} / {trackQuestions.length}
                       </span>
                       <button
+                        type="button"
                         disabled={activeIndex >= trackQuestions.length - 1}
                         onClick={() => goNeighborQuestion(1)}
-                        className="btn-tactile px-2.5 py-1 rounded-lg border border-subtle disabled:opacity-40 hover:border-accent flex items-center gap-1"
+                        className="btn-tactile px-2.5 py-1 rounded-lg border border-subtle bg-card disabled:opacity-40 hover:border-accent flex items-center gap-1 whitespace-nowrap shrink-0"
                       >
-                        Next <ChevronRight className="w-3.5 h-3.5" />
+                        <span>Next Question</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
@@ -798,7 +966,20 @@ export default function App() {
                   />
                 )}
 
-                <div className={resolvedQuestContext && workspaceSubView === 'briefing' ? 'hidden' : ''}>
+                <div className={resolvedQuestContext && workspaceSubView === 'briefing' ? 'hidden' : 'space-y-4'}>
+                <StudySessionPanel
+                  key={`problem-session-${activeQuestion.id}`}
+                  session={getProblemStudySession(activeQuestion)}
+                  defaultOpen={true}
+                  isRead={(progress.readProblemGuideIds || []).includes(activeQuestion.id)}
+                  onToggleRead={(read) =>
+                    setProgress((prev) => markProblemGuideRead(prev, activeQuestion.id, read))
+                  }
+                  confidence={progress.questionConfidence?.[activeQuestion.id]}
+                  onSetConfidence={(tag) =>
+                    setProgress((prev) => setQuestionConfidence(prev, activeQuestion.id, tag))
+                  }
+                />
                 {activeQuestion.workspaceType === 'ide' && (
                   <IdeWorkspace
                     question={activeQuestion}
