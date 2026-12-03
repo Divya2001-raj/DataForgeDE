@@ -3,7 +3,11 @@ import { cleanTextForSpeech } from '../utils/speechVoice';
 import { getConceptGuide } from './concepts';
 import { DATASETS } from './datasets';
 import { DSA_PATTERN_GUIDES } from './dsaPatterns';
-import { getProblemStudyGuide } from './problemStudyGuides';
+import {
+  getProblemStudyGuide,
+  isAuthenticSolution,
+  stripPromptBoilerplate,
+} from './problemStudyGuides';
 import {
   resolveFiveDimensions,
   SelfContainedStudyGuide,
@@ -96,29 +100,31 @@ function normalizeForSpokenStudy(raw: string): string {
 function buildWhatItAsks(question: Question, guide: SelfContainedStudyGuide) {
   const dataset =
     question.customDataset || (question.datasetId ? DATASETS[question.datasetId] : undefined);
+  const cleanPrompt = stripPromptBoilerplate(question.prompt);
+  const isBespoke = cleanPrompt === question.prompt.trim();
 
   if (question.trackId === 'behavioral') {
     return {
       plainEnglishGoal: `The interviewer wants a real engineering story showing how you handled "${question.title}" with clear personal ownership ("I", not just "we"), pragmatic trade-offs, and measurable impact.`,
-      inputsAndSchema: `Context scope: ${question.concept} (${question.tags.join(', ')}). Anchor your response in a concrete project scale (e.g., TB volume, SLA targets, or cross-team dependencies).`,
+      inputsAndSchema: `Context scope: ${cleanPrompt}. Anchor your response in one real project with concrete scale (TB volume, SLA target, team count, or business stakes).`,
       expectedOutput:
-        'A crisp 2–3 minute STAR+L / CARL narrative covering Situation, your exact Action, quantified Business/SLA Result, and one honest blameless Reflection.',
+        'A crisp 2–3 minute STAR+L narrative covering Situation, your exact Action ("I"), quantified Result, and one honest blameless Learning.',
     };
   }
 
   if (question.workspaceType === 'conceptual') {
     return {
-      plainEnglishGoal: `Explain the internal mechanics and production trade-offs behind "${question.title}" clearly enough that an interviewer trusts you to debug or architect it under load.`,
-      inputsAndSchema: `Core domain: ${question.concept}. Focus topics: ${question.tags.join(', ')}.`,
+      plainEnglishGoal: `Explain how "${question.title}" works internally and which trade-offs matter most at scale.`,
+      inputsAndSchema: `Core focus: ${cleanPrompt}`,
       expectedOutput:
-        'Structured breakdown: (1) how the storage/compute mechanism works internally, (2) failure modes & edge cases, (3) concrete alternative comparison & cost/latency impact.',
+        'Clear plain-English breakdown: (1) how the mechanism works under the hood, (2) failure modes & edge cases, (3) concrete alternative trade-offs.',
     };
   }
 
   if (question.workspaceType === 'architecture') {
     return {
-      plainEnglishGoal: `Design a reliable, production-grade pipeline for "${question.title}"—covering ingress, stateful/batch processing, storage layout, failure recovery, and cost control.`,
-      inputsAndSchema: `${question.architectureSpec?.scenario || guide.bigPicture.whyItMatters} Constraints: ${(question.architectureSpec?.scaleConstraints || []).slice(0, 2).join('; ') || 'High-throughput bursts with strict SLA freshness.'}`,
+      plainEnglishGoal: `Design a reliable, production-grade pipeline for "${question.title}"—covering ingress, processing, storage layout, failure recovery, and cost control.`,
+      inputsAndSchema: `${question.architectureSpec?.scenario || cleanPrompt} Constraints: ${(question.architectureSpec?.scaleConstraints || []).slice(0, 2).join('; ') || 'Burst traffic with strict SLA freshness.'}`,
       expectedOutput:
         'Connected end-to-end architecture diagram + explicit trade-off defense (idempotency, Dead-Letter Queue, partition/clustering layout, and SLA alerting).',
     };
@@ -127,10 +133,10 @@ function buildWhatItAsks(question: Question, guide: SelfContainedStudyGuide) {
   if (question.workspaceType === 'modeling') {
     const starterNames = (question.modelingSpec?.starterTables || []).map((t) => t.name).join(', ');
     return {
-      plainEnglishGoal: `Design a warehouse schema for "${question.title}" that guarantees zero double-counting, accurate historical point-in-time attribution, and fast BI slicing.`,
-      inputsAndSchema: `${question.modelingSpec?.businessContext || guide.bigPicture.whyItMatters}${starterNames ? ` Starter tables: ${starterNames}.` : ''}`,
+      plainEnglishGoal: `Design a warehouse schema for "${question.title}" that guarantees zero double-counting, accurate historical attribution, and fast BI slicing.`,
+      inputsAndSchema: `${question.modelingSpec?.businessContext || cleanPrompt}${starterNames ? ` Starter tables: ${starterNames}.` : ''}`,
       expectedOutput:
-        'Normalized Star/Bridge Schema with explicit atomic Fact grain, Surrogate Keys (SK), SCD Type 2 effective dates, and date-partition/cluster keys.',
+        'Normalized Star/Bridge/Vault schema with explicit 1-row atomic grain, Surrogate Keys, history strategy, and partition/cluster keys.',
     };
   }
 
@@ -138,35 +144,39 @@ function buildWhatItAsks(question: Question, guide: SelfContainedStudyGuide) {
     const firstEx = question.examples?.[0];
     const outCols = firstEx?.outputTable?.columns.join(', ');
     return {
-      plainEnglishGoal: `Write a clean SQL query for "${question.title}". ${question.prompt}`,
+      plainEnglishGoal: isBespoke
+        ? cleanPrompt
+        : `Write a clean SQL query solving "${question.title}" cleanly on edge cases (NULLs, duplicates, ties, zero matches).`,
       inputsAndSchema: dataset
-        ? `Runnable SQLite schema "${dataset.name}" containing table(s): ${dataset.tablePreviewNames.join(', ')}. Inspect exact column names in the Schema tab before joining.`
-        : `Relational input tables supporting ${question.concept}.`,
-      expectedOutput: outCols
+        ? `Runnable SQLite schema "${dataset.name}" containing table(s): ${dataset.tablePreviewNames.join(', ')}. Check exact column names and sample rows in the Schema tab first.`
+        : `Relational tables modeled around "${cleanPrompt}".`,
+      expectedOutput: outCols && isBespoke
         ? `Deterministic result rows returning columns (${outCols}) while safely handling NULLs, duplicates, ties, and zero-division.`
-        : `Deterministic query output answering the metric cleanly with safe NULL handling, duplicate prevention, and predictable ORDER BY.`,
+        : `Deterministic query output answering "${question.title}" cleanly with safe NULL handling, duplicate prevention, and predictable ORDER BY.`,
     };
   }
 
   if (question.language === 'pyspark') {
     return {
-      plainEnglishGoal: `Implement or optimize distributed Spark logic for "${question.title}" so executors stay memory-safe, skew-free, and avoid unnecessary shuffles.`,
-      inputsAndSchema: `Distributed Spark DataFrame/stream inputs around ${question.concept} (${question.tags.join(', ')}). Constraints: ${(question.constraints || []).slice(0, 2).join(' ') || 'Multi-TB skewed keys with bounded executor RAM.'}`,
+      plainEnglishGoal: `Implement or tune distributed Spark logic for "${question.title}" so executors stay memory-safe, skew-free, and avoid unnecessary shuffles.`,
+      inputsAndSchema: `Spark DataFrame/stream problem: ${cleanPrompt}.`,
       expectedOutput:
-        'Deterministic PySpark transformation (or fixed script) avoiding OOM, disk spill, and driver bottlenecks while keeping data quality intact.',
+        'Deterministic, skew-safe PySpark transformation avoiding OOM, disk spill, Python UDF bottlenecks, and tiny-file explosions.',
     };
   }
 
   const pattern = question.dsaPattern ? DSA_PATTERN_GUIDES[question.dsaPattern] : undefined;
   const ex = question.examples?.[0];
   return {
-    plainEnglishGoal: `Implement a clean Python solution for "${question.title}". ${question.prompt}`,
+    plainEnglishGoal: isBespoke
+      ? cleanPrompt
+      : `Implement a clean, memory-safe Python solution for "${question.title}".`,
     inputsAndSchema: ex?.inputText
-      ? `Typical input shape: ${ex.inputText}. Constraints: ${(question.constraints || []).slice(0, 2).join('; ') || 'Handle large inputs within linear/log-linear bounds.'}`
-      : `Python function/pipeline input around ${question.concept}.`,
+      ? `Typical input shape: ${ex.inputText}.`
+      : `Python input stream/data structure for: ${cleanPrompt}.`,
     expectedOutput: ex?.outputText
       ? `Expected return format: ${ex.outputText}${pattern ? ` (target ${pattern.complexityTemplate.time} time, ${pattern.complexityTemplate.space} space).` : '.'}`
-      : `Deterministic, type-safe return value passing standard, empty, and edge-case tests.`,
+      : `Deterministic, type-safe return value passing standard, empty, duplicate, and boundary tests.`,
   };
 }
 
@@ -269,10 +279,20 @@ function buildAlternativePhrasings(question: Question): string[] {
   ];
 }
 
-function buildSpotTheBug(question: Question): SpotTheBugComparison {
-  const blob = `${question.title} ${question.prompt} ${question.solutionCode || ''} ${question.tags.join(' ')}`.toLowerCase();
+function buildSpotTheBug(question: Question, guide: SelfContainedStudyGuide): SpotTheBugComparison {
+  const cleanPrompt = stripPromptBoilerplate(question.prompt);
+  const hasAuthenticSol = isAuthenticSolution(question);
+  const termNames = guide.glossaryTerms.map((g) => g.term).join(' ');
+  const blob = [
+    question.title,
+    cleanPrompt,
+    hasAuthenticSol ? question.solutionCode || '' : '',
+    termNames,
+  ]
+    .join(' ')
+    .toLowerCase();
 
-  if (question.buggyCode && question.solutionCode) {
+  if (question.buggyCode && question.solutionCode && hasAuthenticSol) {
     return {
       trapTitle: 'Buggy Draft vs. Clean Production Fix',
       buggySnippet: question.buggyCode.trim(),
@@ -286,7 +306,7 @@ function buildSpotTheBug(question: Question): SpotTheBugComparison {
   }
 
   if (question.language === 'sql' || question.datasetId) {
-    if (blob.includes('not exists') || blob.includes('not in') || blob.includes('anti-join')) {
+    if (/\b(?:not exists|not in|anti-join)\b/.test(blob)) {
       return {
         trapTitle: 'Silent Zero-Row Bug with NOT IN + Nullable Subquery',
         buggySnippet: `-- TRAP: If ANY row in sub_table has a NULL id, NOT IN returns 0 rows!\nSELECT id FROM main_table\nWHERE id NOT IN (SELECT fk_id FROM sub_table);`,
@@ -299,7 +319,7 @@ function buildSpotTheBug(question: Question): SpotTheBugComparison {
       };
     }
 
-    if (blob.includes('left join') || blob.includes('zero-revenue') || blob.includes('zero-impression') || blob.includes('cancelled')) {
+    if (/\b(?:left join|outer join|zero-revenue|zero-impression|zero completed|including 0)\b/.test(blob)) {
       return {
         trapTitle: 'Filtering the Right Table in WHERE Quietly Breaks LEFT JOIN',
         buggySnippet: `-- TRAP: Filtering t.status in WHERE deletes unmatched NULL rows!\nSELECT z.zone_name, COUNT(t.trip_id)\nFROM zones z LEFT JOIN trips t ON z.h3_index = t.h3_index\nWHERE t.status = 'COMPLETED' GROUP BY 1;`,
@@ -312,7 +332,7 @@ function buildSpotTheBug(question: Question): SpotTheBugComparison {
       };
     }
 
-    if (blob.includes('last_value')) {
+    if (/\blast_value\b/.test(blob)) {
       return {
         trapTitle: 'LAST_VALUE() Default Frame Only Looks Up to CURRENT ROW',
         buggySnippet: `-- TRAP: Default frame is RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW!\nSELECT user_id,\n  LAST_VALUE(channel) OVER (PARTITION BY user_id ORDER BY event_ts) AS last_ch\nFROM events;`,
@@ -325,7 +345,7 @@ function buildSpotTheBug(question: Question): SpotTheBugComparison {
       };
     }
 
-    if (blob.includes('scd') || blob.includes('effective_from') || blob.includes('point-in-time')) {
+    if (/\b(?:scd|effective_from|effective_to|point-in-time|is_current|bi-temporal)\b/.test(blob)) {
       return {
         trapTitle: 'Filtering is_current = 1 Overwrites Historical Attribution',
         buggySnippet: `-- TRAP: Attributes February Gold orders to March Platinum tier!\nSELECT c.tier, SUM(o.amount)\nFROM orders o JOIN customers c ON o.customer_id = c.customer_id\nWHERE c.is_current = 1 GROUP BY 1;`,
@@ -338,7 +358,7 @@ function buildSpotTheBug(question: Question): SpotTheBugComparison {
       };
     }
 
-    if (blob.includes('sargable') || blob.includes('pruning') || blob.includes('clustering') || blob.includes('micro-partition')) {
+    if (/\b(?:sargable|partition pruning|micro-partition|clustering)\b/.test(blob)) {
       return {
         trapTitle: 'Wrapping Partition/Cluster Column in DATE() Disables Pruning',
         buggySnippet: `-- TRAP: Forces a full-table scan across every micro-partition!\nSELECT * FROM fact_events\nWHERE DATE(event_ts) = '2026-11-01';`,
@@ -351,7 +371,7 @@ function buildSpotTheBug(question: Question): SpotTheBugComparison {
       };
     }
 
-    if (blob.includes('unnest') || blob.includes('json_each') || blob.includes('array')) {
+    if (/\b(?:unnest|json_each|json array|array-of-structs|repeated field)\b/.test(blob)) {
       return {
         trapTitle: 'CROSS JOIN UNNEST() Silently Drops Parent Rows With Empty Arrays',
         buggySnippet: `-- TRAP: Orders with empty tags [] vanish completely!\nSELECT o.order_id, tag\nFROM orders_nested o CROSS JOIN UNNEST(o.tags) AS tag;`,
@@ -371,7 +391,7 @@ function buildSpotTheBug(question: Question): SpotTheBugComparison {
         'Without `100.0 *` and `NULLIF(..., 0)`, ratios fail or truncate to 0; without a unique tie-breaker in `ORDER BY`, `ROW_NUMBER()` is non-deterministic across distributed runs.',
       cleanFix:
         'Force float math (`100.0 * ...`), guard denominators with `NULLIF(denom, 0)`, and add a secondary tie-breaker key (`ORDER BY ts, event_id`).',
-      fixedSnippet: question.solutionCode?.trim() ||
+      fixedSnippet: (hasAuthenticSol && question.solutionCode?.trim()) ||
         `SELECT id,\n  ROUND(100.0 * SUM(clicks) / NULLIF(COUNT(imps), 0), 2) AS ctr_pct\nFROM events GROUP BY id;`,
       codeLanguage: 'sql',
     };
@@ -466,10 +486,13 @@ function buildRecap60s(
 
 const DEFINITION_MCQ_BANK: Array<{
   matchKeywords: string[];
+  requireSql?: boolean;
+  excludeTracks?: string[];
   mcq: Omit<StudyDefinitionMcq, 'id'>;
 }> = [
   {
-    matchKeywords: ['event time', 'event_ts', 'late event', 'watermark', 'allowed lateness'],
+    matchKeywords: ['event time', 'event-time', 'event_ts', 'time axes'],
+    excludeTracks: ['dsa', 'leetneet', 'behavioral'],
     mcq: {
       term: 'Event Time',
       question: 'Which timestamp represents Event Time in a streaming pipeline?',
@@ -490,28 +513,52 @@ const DEFINITION_MCQ_BANK: Array<{
     },
   },
   {
-    matchKeywords: ['ingestion time', 'ingest_ts', 'publish_time', 'watermark', 'event time'],
+    matchKeywords: ['ingestion time', 'ingestion-time', 'ingest_ts', 'ingested_at', 'publish_time', '_partitiontime', 'time axes'],
+    excludeTracks: ['dsa', 'leetneet', 'behavioral'],
     mcq: {
-      term: 'Ingestion Time vs. Processing Time',
-      question: 'Why do production pipelines stamp Ingestion Time at the broker separately from Processing Time?',
+      term: 'Ingestion Time',
+      question: 'Why do production pipelines stamp Ingestion Time at the broker separately from Event Time and Processing Time?',
       options: [
-        'Broker Ingestion Time stays fixed during downstream replays/backfills, whereas worker Processing Time shifts to the replay clock',
-        'Ingestion Time automatically fixes client mobile clock drift into historical timezones',
+        'Broker Ingestion Time stays fixed during replays and safely partitions Bronze tables without skipping late offline events',
+        'Ingestion Time automatically fixes broken client device clocks back to local timezone',
         'Processing Time can only measure batch CSV jobs and never runs in Kafka or Spark',
-        'Ingestion Time replaces the need for Event Time watermarks in session windows',
+        'Ingestion Time replaces the need for Event Time windows in business revenue reports',
       ],
       correctIndex: 0,
-      explanation: 'Ingestion Time (`publish_time` / `LogAppendTime`) is fixed at platform ingress, while Processing Time reflects current worker wall-clock during execution.',
+      explanation: 'Ingestion Time (`publish_time` / `LogAppendTime`) is fixed at platform ingress so incremental Bronze loads never skip late-arriving data.',
       wrongExplanations: [
-        'Correct: Broker Ingestion Time stays immutable across replays, unlike worker Processing Time.',
-        'Ingestion Time reflects broker arrival, not the original client clock.',
+        'Correct: Broker Ingestion Time stays immutable across replays and avoids missing late mobile traffic.',
+        'Ingestion Time records broker arrival time, not the original user event clock.',
         'Processing Time applies to both streaming workers and batch jobs.',
-        'Event-time session windows still rely on payload `event_ts` + watermarks.',
+        'Business KPIs still aggregate by Event Time (`event_ts`).',
       ],
     },
   },
   {
-    matchKeywords: ['watermark', 'allowed lateness', 'dataflow', 'flink', 'structured streaming'],
+    matchKeywords: ['processing time', 'processing-time', 'processed_at', 'wall-clock', 'wall clock', 'time axes'],
+    excludeTracks: ['dsa', 'leetneet', 'behavioral'],
+    mcq: {
+      term: 'Processing Time',
+      question: 'Why is Processing Time (`CURRENT_TIMESTAMP()` on the worker) unsafe for calculating historical business revenue windows?',
+      options: [
+        'Replaying yesterday’s topic today shifts every worker timestamp to today, making historical backfills non-deterministic',
+        'Workers in different availability zones refuse to store timestamps in UTC',
+        'Processing Time requires holding an in-memory watermark for every user forever',
+        'Streaming SQL engines forbid projecting Processing Time for operational audit columns',
+      ],
+      correctIndex: 0,
+      explanation: 'Processing Time depends on when workers happen to run; always use Event Time (`event_ts`) for business windows and Processing Time only for audit latency telemetry.',
+      wrongExplanations: [
+        'Correct: Replays shift Processing Time to today, breaking backfill determinism.',
+        'Compute workers standardize audit stamps in UTC cleanly.',
+        'Processing Time actually needs zero watermarks—that is why it cannot handle late events accurately.',
+        '`processed_at` is widely used for operational worker throughput monitoring.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['watermark', 'allowed lateness', 'side output', 'late event', 'late arrival'],
+    excludeTracks: ['dsa', 'leetneet', 'behavioral'],
     mcq: {
       term: 'Watermarks & Allowed Lateness',
       question: 'What happens to an out-of-order record arriving AFTER the watermark + allowed lateness window has expired?',
@@ -532,9 +579,10 @@ const DEFINITION_MCQ_BANK: Array<{
     },
   },
   {
-    matchKeywords: ['data semantics', 'semantics', 'exactly-once', 'at-least-once', 'at-most-once', 'kafka', 'pubsub'],
+    matchKeywords: ['data semantics', 'delivery semantics', 'exactly-once', 'at-least-once', 'at-most-once'],
+    excludeTracks: ['dsa', 'leetneet', 'behavioral'],
     mcq: {
-      term: 'Data Semantics',
+      term: 'Data Delivery Semantics',
       question: 'How do most analytical lakehouses achieve effective Exactly-Once results over At-Least-Once message delivery?',
       options: [
         'Pairing At-Least-Once consumer retries with deterministic `event_id` deduplication and idempotent `MERGE INTO` sinks',
@@ -553,7 +601,8 @@ const DEFINITION_MCQ_BANK: Array<{
     },
   },
   {
-    matchKeywords: ['broadcast', 'map-side', 'small table'],
+    matchKeywords: ['broadcast join', 'broadcast', 'f.broadcast', 'autobroadcastjointhreshold'],
+    excludeTracks: ['behavioral', 'dsa', 'leetneet'],
     mcq: {
       term: 'Broadcast Join',
       question: 'When is a PySpark Broadcast Join (`F.broadcast(dim)`) appropriate, and what is its main risk?',
@@ -574,7 +623,8 @@ const DEFINITION_MCQ_BANK: Array<{
     },
   },
   {
-    matchKeywords: ['skew', 'straggler', 'hot key', 'salt', 'salting'],
+    matchKeywords: ['key skew', 'data skew', 'straggler', 'hot key', 'salting', 'salt'],
+    excludeTracks: ['behavioral', 'dsa', 'leetneet'],
     mcq: {
       term: 'Key Skew & Salting',
       question: 'Why does adding 200 more shuffle partitions FAIL to fix single-key Data Skew on its own?',
@@ -595,7 +645,30 @@ const DEFINITION_MCQ_BANK: Array<{
     },
   },
   {
-    matchKeywords: ['pagination', 'cursor', 'keyset', 'offset', 'api'],
+    matchKeywords: ['multiple actions', 'lazy evaluation', '.persist()', '.cache()'],
+    excludeTracks: ['behavioral', 'dsa', 'leetneet'],
+    mcq: {
+      term: 'Spark Lazy Evaluation & Caching',
+      question: 'What happens in Spark if you call `df.count()` and then `df.write.parquet(...)` on an uncached transformed DataFrame?',
+      options: [
+        'Spark recomputes the entire upstream DAG (reads + shuffles) twice unless intermediate state is persisted or aggregated in 1 pass',
+        'Spark automatically keeps every DataFrame permanently cached in RAM after the first Action',
+        'The `.write` call fails unless `.collect()` runs before it',
+        'Catalyst converts the second Action into a Zero-Copy Clone automatically',
+      ],
+      correctIndex: 0,
+      explanation: 'Transformations are lazy recipes; each uncached Action re-evaluates the full lineage from source storage.',
+      wrongExplanations: [
+        'Correct: Every separate Action triggers lineage execution unless explicitly persisted.',
+        'Spark does NOT persist DataFrames across Actions unless `.cache()` or `.persist()` is called.',
+        'Never call `.collect()` on large DataFrames—it crashes the Driver.',
+        'Actions do not create Lakehouse clones automatically.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['pagination', 'paginate', 'keyset', 'page_token', 'next_cursor'],
+    excludeTracks: ['behavioral'],
     mcq: {
       term: 'Pagination (Offset vs Keyset / Cursor)',
       question: 'Why is Keyset / Cursor pagination preferred over `OFFSET` for large warehouse exports and REST APIs?',
@@ -616,7 +689,8 @@ const DEFINITION_MCQ_BANK: Array<{
     },
   },
   {
-    matchKeywords: ['incremental', 'delta processing', 'insert_overwrite', 'is_incremental', 'cdc'],
+    matchKeywords: ['delta processing', 'processing mode', 'is_incremental', 'insert_overwrite', 'full refresh'],
+    excludeTracks: ['behavioral', 'dsa', 'leetneet'],
     mcq: {
       term: 'Delta Processing Mode',
       question: 'What is the defining advantage of Delta / Incremental Processing Mode over daily Full-Table Refresh?',
@@ -637,7 +711,8 @@ const DEFINITION_MCQ_BANK: Array<{
     },
   },
   {
-    matchKeywords: ['scd', 'effective_from', 'effective_to', 'is_current', 'surrogate'],
+    matchKeywords: ['scd', 'scd type 2', 'effective_from', 'effective_to', 'surrogate key'],
+    excludeTracks: ['behavioral', 'dsa', 'leetneet'],
     mcq: {
       term: 'SCD Type 2',
       question: 'How must historical Fact events join to an SCD Type 2 Dimension table for accurate historical reporting?',
@@ -658,7 +733,8 @@ const DEFINITION_MCQ_BANK: Array<{
     },
   },
   {
-    matchKeywords: ['left join', 'outer join', 'cancelled', 'zero-impression', 'preserve'],
+    matchKeywords: ['left join', 'outer join'],
+    requireSql: true,
     mcq: {
       term: 'LEFT JOIN Filter Placement',
       question: 'What happens if you filter a right-table column (`WHERE right_tbl.status = "COMPLETED"`) after a `LEFT JOIN`?',
@@ -680,6 +756,7 @@ const DEFINITION_MCQ_BANK: Array<{
   },
   {
     matchKeywords: ['not exists', 'not in', 'anti-join'],
+    requireSql: true,
     mcq: {
       term: 'NOT EXISTS vs. NOT IN',
       question: 'Why does `WHERE id NOT IN (SELECT fk_id FROM sub)` silently return 0 rows when `sub` contains one NULL?',
@@ -700,9 +777,76 @@ const DEFINITION_MCQ_BANK: Array<{
     },
   },
   {
-    matchKeywords: ['rows between', 'range between', 'last_value', 'rolling', 'moving', 'window'],
+    matchKeywords: ['having', 'group by'],
+    requireSql: true,
     mcq: {
-      term: 'ROWS BETWEEN vs. RANGE BETWEEN',
+      term: 'GROUP BY & HAVING',
+      question: 'When writing SQL aggregations, what is the key difference between `WHERE` and `HAVING`?',
+      options: [
+        '`WHERE` filters individual rows BEFORE grouping; `HAVING` filters grouped buckets AFTER `GROUP BY` runs',
+        '`HAVING` runs before `JOIN` while `WHERE` runs after `ORDER BY`',
+        '`WHERE` can filter on `SUM()` totals without writing a subquery or CTE',
+        '`HAVING` removes duplicate columns automatically like `DISTINCT`',
+      ],
+      correctIndex: 0,
+      explanation: 'SQL filters raw rows with `WHERE`, builds buckets with `GROUP BY`, and filters aggregate results (`COUNT(*) > 1`) with `HAVING`.',
+      wrongExplanations: [
+        'Correct: `WHERE` acts pre-aggregation on rows; `HAVING` acts post-aggregation on groups.',
+        'Execution order is `FROM/JOIN -> WHERE -> GROUP BY -> HAVING -> SELECT -> ORDER BY`.',
+        '`WHERE` cannot inspect `SUM()` or `COUNT()` directly because groups have not been formed yet.',
+        '`HAVING` filters group aggregates, not column projections.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['coalesce', 'nullif', 'float division', 'round('],
+    requireSql: true,
+    mcq: {
+      term: 'COALESCE(), NULLIF() & Float Math',
+      question: 'Why do production SQL ratio queries combine `100.0 * numerator / NULLIF(denom, 0)` with `COALESCE(..., 0)`?',
+      options: [
+        '`100.0 *` prevents integer truncation (`1/2 = 0`), `NULLIF(..., 0)` avoids zero-division crashes, and `COALESCE` formats NULLs cleanly as `0`',
+        '`NULLIF(denom, 0)` converts `0` into `1` silently so division returns the numerator',
+        '`COALESCE` removes duplicate rows across `LEFT JOIN` matches automatically',
+        'SQL engines always cast integer `/` integer to floating-point automatically in SQLite',
+      ],
+      correctIndex: 0,
+      explanation: 'Combining float promotion (`100.0 *`), zero-division protection (`NULLIF`), and fallback (`COALESCE`) keeps metrics accurate and crash-proof.',
+      wrongExplanations: [
+        'Correct: Float promotion + `NULLIF` + `COALESCE` handles precision, zero divisors, and empty joins safely.',
+        '`NULLIF(0, 0)` returns `NULL`, NOT `1`—returning `NULL` prevents false division by `1`.',
+        '`COALESCE` substitutes `NULL` expressions, rather than deduplicating rows.',
+        'SQLite, Postgres, and Redshift perform integer floor division (`1 / 2 = 0`) unless promoted with `1.0 *`.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['lag(', 'lead(', 'sessionization', 'previous row'],
+    requireSql: true,
+    mcq: {
+      term: 'LAG() & LEAD() Window Navigation',
+      question: 'What happens on the very first row of each user’s partition when calling `LAG(event_ts) OVER (PARTITION BY user_id ORDER BY event_ts)`?',
+      options: [
+        'It returns `NULL` because there is no prior row inside that user’s partition—so session logic must check `prev_ts IS NULL`',
+        'It wraps around and reads the previous user’s last timestamp from the partition above',
+        'SQL throws an out-of-bounds runtime error on partitions with fewer than 2 rows',
+        'It automatically returns `' + "'1970-01-01'" + '` unless a `HAVING` clause is present',
+      ],
+      correctIndex: 0,
+      explanation: 'The first row of each partition has no prior row so `LAG()` returns `NULL` (or the 3rd default argument if supplied). Always handle `prev_ts IS NULL` as a new session start!',
+      wrongExplanations: [
+        'Correct: `PARTITION BY` isolates each group and returns `NULL` on row 1.',
+        '`PARTITION BY` guarantees boundaries never cross between different users.',
+        'Single-row partitions work cleanly and return `NULL` (or optional default).',
+        '`LAG()` returns `NULL` unless you explicitly pass a 3rd fallback argument.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['rows between', 'range between', 'last_value', 'rolling', 'moving average', 'window frame'],
+    requireSql: true,
+    mcq: {
+      term: 'ROWS BETWEEN & LAST_VALUE()',
       question: 'Why does `LAST_VALUE(col) OVER (PARTITION BY id ORDER BY ts)` return the current row’s value unless you add a frame?',
       options: [
         'Default window frame with ORDER BY is `RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW`, hiding future rows',
@@ -721,7 +865,8 @@ const DEFINITION_MCQ_BANK: Array<{
     },
   },
   {
-    matchKeywords: ['row_number', 'dense_rank', 'rank(', 'dedup', 'top-n', 'qualify'],
+    matchKeywords: ['dense_rank', 'rank(', 'row_number', 'dense ties'],
+    requireSql: true,
     mcq: {
       term: 'ROW_NUMBER() vs. RANK() vs. DENSE_RANK()',
       question: 'For scores `[100, 100, 90]`, what ranks does `DENSE_RANK()` produce vs `RANK()`?',
@@ -742,7 +887,8 @@ const DEFINITION_MCQ_BANK: Array<{
     },
   },
   {
-    matchKeywords: ['grain', 'fan-out', 'fact', 'bridge', 'kimball'],
+    matchKeywords: ['atomic grain', 'fan-out', 'bridge table', 'star schema', 'data vault'],
+    excludeTracks: ['behavioral', 'dsa', 'leetneet'],
     mcq: {
       term: 'Atomic Grain & Join Fan-Out',
       question: 'What causes silent 2x-10x revenue inflation when joining a parent orders table to child line items?',
@@ -763,7 +909,8 @@ const DEFINITION_MCQ_BANK: Array<{
     },
   },
   {
-    matchKeywords: ['parquet', 'columnar', 'micro-partition', 'clustering', 'sargable', 'pruning', 'bigquery'],
+    matchKeywords: ['partition pruning', 'micro-partition', 'sargable', 'clustering', 'parquet', 'row group'],
+    excludeTracks: ['behavioral', 'dsa', 'leetneet'],
     mcq: {
       term: 'Columnar Pruning & Sargable Predicates',
       question: 'Why does `WHERE DATE(event_ts) = "2026-11-01"` disable partition/micro-partition pruning?',
@@ -784,7 +931,30 @@ const DEFINITION_MCQ_BANK: Array<{
     },
   },
   {
-    matchKeywords: ['zero-copy', 'shallow clone', 'clone'],
+    matchKeywords: ['_delta_log', 'delta lake', 'optimistic concurrency'],
+    excludeTracks: ['behavioral', 'dsa', 'leetneet'],
+    mcq: {
+      term: 'Delta Lake `_delta_log` & OCC',
+      question: 'How does Delta Lake support concurrent writers on S3/GCS without centralized database locks?',
+      options: [
+        'Optimistic Concurrency Control checks `_delta_log` file conflicts at commit time, allowing disjoint partition writes cleanly',
+        'Forces every writer to lock the entire S3 bucket exclusively across all regions',
+        'Allows partial Parquet blocks to be overwritten without logging metadata commits',
+        'Stores all table data inside JSON `_delta_log` files instead of Parquet',
+      ],
+      correctIndex: 0,
+      explanation: 'Delta’s ordered `_delta_log` checks commit isolation via OCC so disjoint partitions (`replaceWhere`) succeed concurrently while real conflicts retry.',
+      wrongExplanations: [
+        'Correct: `_delta_log` conditional atomic puts validate file-level isolation optimistically.',
+        'Object storage avoids heavy whole-table pessimistic locks via OCC.',
+        'Immutability + atomic JSON commit entries ensure readers never see torn writes.',
+        '`_delta_log` stores lightweight metadata file pointers; actual table rows stay compressed in Parquet.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['zero-copy', 'shallow clone'],
+    excludeTracks: ['behavioral', 'dsa', 'leetneet'],
     mcq: {
       term: 'Zero-Copy Cloning',
       question: 'How does Zero-Copy Cloning create a dev copy of a 5TB table in seconds without duplicating storage immediately?',
@@ -806,6 +976,7 @@ const DEFINITION_MCQ_BANK: Array<{
   },
   {
     matchKeywords: ['time travel', 'time-travel', 'version as of', 'vacuum'],
+    excludeTracks: ['behavioral', 'dsa', 'leetneet'],
     mcq: {
       term: 'Time Travel & VACUUM Retention',
       question: 'Why is running `VACUUM ... RETAIN 0 HOURS` on a live production Delta/Iceberg table dangerous?',
@@ -827,6 +998,7 @@ const DEFINITION_MCQ_BANK: Array<{
   },
   {
     matchKeywords: ['cdc', 'change data capture', 'debezium', 'binlog', 'wal'],
+    excludeTracks: ['behavioral', 'dsa', 'leetneet'],
     mcq: {
       term: 'Change Data Capture (CDC)',
       question: 'Why does log-based CDC (reading WAL/binlog via Debezium) outperform periodic `SELECT *` polling on OLTP databases?',
@@ -847,7 +1019,8 @@ const DEFINITION_MCQ_BANK: Array<{
     },
   },
   {
-    matchKeywords: ['idempoten', 'dedup', 'backfill', 're-run'],
+    matchKeywords: ['idempoten', 'dedup', 'backfill'],
+    excludeTracks: ['dsa', 'leetneet'],
     mcq: {
       term: 'Idempotency & Deterministic Deduplication',
       question: 'What guarantees an ETL task remains idempotent across Airflow retries or duplicate webhook replays?',
@@ -869,6 +1042,7 @@ const DEFINITION_MCQ_BANK: Array<{
   },
   {
     matchKeywords: ['backpressure', 'dead-letter', 'dlq', 'poison pill', 'maxoffsetspertrigger'],
+    excludeTracks: ['dsa', 'leetneet'],
     mcq: {
       term: 'Backpressure & Dead-Letter Queue (DLQ)',
       question: 'How should a streaming consumer handle a single corrupt JSON payload ("poison pill") under heavy load?',
@@ -889,9 +1063,10 @@ const DEFINITION_MCQ_BANK: Array<{
     },
   },
   {
-    matchKeywords: ['partitioning', 'partitioned', 'partition pruning', 'table-partitioning'],
+    matchKeywords: ['table partitioning', 'over-partition', 'hidden partitioning', 'partitioned by'],
+    excludeTracks: ['behavioral', 'dsa', 'leetneet'],
     mcq: {
-      term: 'Table Partitioning & Pruning',
+      term: 'Table Partitioning',
       question: 'Why does partitioning a multi-TB table directly by `user_id` (100M distinct keys) hurt lakehouse performance?',
       options: [
         'Creates millions of tiny metadata directories/files whose open/LIST overhead destroys query planning speed',
@@ -910,7 +1085,8 @@ const DEFINITION_MCQ_BANK: Array<{
     },
   },
   {
-    matchKeywords: ['compaction', 'compact', 'small file', 'small-file', 'bin-packing', 'optimize'],
+    matchKeywords: ['compaction', 'small-file', 'small file', 'bin-packing', 'optimize'],
+    excludeTracks: ['behavioral', 'dsa', 'leetneet'],
     mcq: {
       term: 'Small-File Compaction (OPTIMIZE)',
       question: 'Why do high-frequency streaming writes to Iceberg/Delta require periodic asynchronous `OPTIMIZE` compaction?',
@@ -931,27 +1107,268 @@ const DEFINITION_MCQ_BANK: Array<{
     },
   },
   {
-    matchKeywords: ['hash', 'two sum', 'sliding window', 'two pointers', 'binary search', 'heap', 'topological', 'tree', 'dp', 'trie'],
+    matchKeywords: ['hybrid search', 'rrf', 'reciprocal rank', 'bm25', 'cross-encoder', 'rerank'],
+    excludeTracks: ['behavioral'],
     mcq: {
-      term: 'Algorithmic Complexity & Invariant',
-      question: 'Why do streaming pipelines & coding rounds replace O(N^2) nested checks with Hash Maps / Sliding Windows / Heaps?',
+      term: 'Hybrid Search & RRF',
+      question: 'In Enterprise RAG with Hybrid Search + RRF, when MUST user document permissions (ACLs) be applied?',
       options: [
-        'Maintains O(1) lookup or O(log K) order statistics so throughput scales cleanly as N hits millions',
-        'Converts recursive Python DFS calls into SQL window functions automatically',
-        'Eliminates the need to handle empty `[]` or single-element boundary inputs',
-        'Forces all Python lists to copy into nested arrays on every loop iteration',
+        'BEFORE selecting Top-K vector/BM25 candidates, so unauthorized docs never crowd out permitted results or leak snippets',
+        'Only after the LLM finishes generating the final paragraph',
+        'Inside the RRF constant denominator by raising `k` from `60` to `600`',
+        'Never needed because vector embeddings do not retain document text',
       ],
       correctIndex: 0,
-      explanation: 'Hash sets (`dict`/`set`), sliding windows (`deque`), and heaps (`heapq`) cut per-element work from O(N) down to O(1) or O(log K).',
+      explanation: 'Filtering ACL permissions post-Top-K drops permitted recall and risks prompt leaks; always pre-filter or enforce ACLs before Top-K scoring.',
       wrongExplanations: [
-        'Correct: Linear/log-linear invariants prevent quadratic blowups on large datasets.',
-        'Data structures optimize Python/compute loops rather than rewriting them to SQL.',
-        'You must always verify empty, 1-element, and duplicate edge cases explicitly.',
-        'The goal is eliminating nested O(N^2) copies and scans.',
+        'Correct: Enforce document ACLs inside retrieval before Top-K truncation.',
+        'Filtering post-generation still wastes prompt context slots and leaks retrieved chunks to the model.',
+        'The RRF constant `k = 60` smooths rank decay and has nothing to do with user security ACLs.',
+        'Chunks stored alongside vectors return raw text directly into LLM prompts.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['adk', 'mcp', 'a2a', 'model armor', 'agentic'],
+    excludeTracks: ['behavioral'],
+    mcq: {
+      term: 'Agentic AI (`MCP`, `A2A`, `ADK`, `Model Armor`)',
+      question: 'In a Google Cloud Agentic AI architecture, what distinct role does `MCP` play compared to `Model Armor`?',
+      options: [
+        '`MCP` standardizes how an agent calls tools (like sandboxed SQL); `Model Armor` screens prompts/responses for injection & PII',
+        '`MCP` encrypts Parquet files at rest while `Model Armor` schedules Airflow DAGs',
+        '`Model Armor` creates HNSW vector indexes while `MCP` replaces BigQuery SQL slots',
+        'Both are identical aliases for inter-agent HTTP webhooks',
+      ],
+      correctIndex: 0,
+      explanation: 'MCP connects agents safely to external tools/data; A2A delegates across agents; Model Armor protects against prompt injection and PII leaks.',
+      wrongExplanations: [
+        'Correct: MCP is the standardized tool protocol, whereas Model Armor acts as the safety/PII firewall.',
+        'Cloud KMS handles storage encryption; Composer/Airflow handles DAGs.',
+        'AlloyDB/Vertex Vector Search manages HNSW/ScaNN indexes.',
+        'Delegation between independent agents is A2A, separate from MCP and Model Armor.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['asof', 'point-in-time', 'label leakage', 'training-serving skew', 'feature store'],
+    excludeTracks: ['behavioral'],
+    mcq: {
+      term: 'ASOF Join & Label Leakage',
+      question: 'What inequality constraint guarantees zero future Label Leakage when joining historical features to ML training labels?',
+      options: [
+        'Require `feature_ts <= label_ts` (paired with a staleness lookback cap) inside an `ASOF JOIN` / Feature Store backfill',
+        'Join on `is_current = 1` so every training label sees today’s sharpest customer score',
+        'Compute training averages offline in Python Pandas using `future_window`',
+        'Sort labels descending and take `MAX(feature_value)` across the entire table',
+      ],
+      correctIndex: 0,
+      explanation: 'A valid ML training example may only use features computed AT OR BEFORE prediction/label time (`feature_ts <= label_ts`).',
+      wrongExplanations: [
+        'Correct: Point-in-time `feature_ts <= label_ts` blocks future leakage cleanly.',
+        'Using `is_current = 1` leaks future outcomes straight into training features.',
+        'Peeking at future labels invalidates offline accuracy metrics completely.',
+        '`MAX(feature_value)` ignores temporal ordering and leaks future values.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['h3', 's2', 'geospatial', 'st_dwithin', 'st_contains', 'dbscan', 'geotiff', 'pmtiles'],
+    excludeTracks: ['behavioral'],
+    mcq: {
+      term: 'Spatial Grid Indexing (`H3` / `S2`)',
+      question: 'Why do production geospatial pipelines index GPS coordinates into `H3` or `S2` cell IDs before joining zones?',
+      options: [
+        'Turns expensive `O(N*M)` polygon geometry math into fast `O(N)` integer equijoins & clustered scans',
+        'Converts spherical latitude/longitude coordinates into unweighted 2D flat pixels',
+        'Eliminates hot-shard skew in dense downtown zones without needing salting or resolution tuning',
+        'Stores satellite video frames natively inside VARCHAR SQL columns',
+      ],
+      correctIndex: 0,
+      explanation: 'Mapping `(lat, lng)` to compact 64-bit `H3`/`S2` cell integers unlocks instant bucket joins and fast spatial pre-filtering before `ST_DWITHIN`.',
+      wrongExplanations: [
+        'Correct: Integer cell equijoins cut compute massively over raw polygon intersections.',
+        'H3/S2 project onto the spherical earth without naive planar distortion.',
+        'Busy downtown/airport cells still cause skew unless resolution/salting is tuned.',
+        'Raster/video tiles belong in Cloud Storage (COGs) / Object Tables.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['generator', 'yield', 'lazy generator'],
+    excludeTracks: ['behavioral'],
+    mcq: {
+      term: 'Python Generators (`yield`)',
+      question: 'Why do multi-GB log & JSONL parsers in Python rely on `yield` generators rather than building a list of parsed rows?',
+      options: [
+        'Processes one record lazily at a time in constant `O(1)` memory instead of loading all 50GB into RAM at once',
+        'Automatically distributes Python threads across 200 Spark executors without serialization',
+        'Allows indexing arbitrary elements via `gen[-1]` and calling `len(gen)` multiple times',
+        'Skips UTF-8 decoding errors without raising or catching exceptions',
+      ],
+      correctIndex: 0,
+      explanation: 'Generators yield one item per loop iteration so even 100GB streams stay within a tiny constant memory budget.',
+      wrongExplanations: [
+        'Correct: `yield` keeps working memory constant (`O(1)`) regardless of file size.',
+        '`yield` stays in a single Python process and does not auto-distribute across Spark.',
+        'Generators are single-pass iterators—you cannot call `len()` or random index them.',
+        'You still must guard/DLQ malformed lines inside the generator loop explicitly.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['hash map', 'hash set', 'contains duplicate', 'two sum', 'anagram', 'consecutive sequence'],
+    excludeTracks: ['behavioral'],
+    mcq: {
+      term: 'Hash Map / Hash Set (`O(1)` Lookup)',
+      question: 'What algorithmic speedup does a Hash Map (`dict`) or Hash Set (`set`) deliver in Two Sum / Duplicate / Anagram problems?',
+      options: [
+        'Drops `O(N^2)` nested list searches to `O(N)` single-pass time using `O(1)` average lookup and `O(N)` space',
+        'Eliminates extra `O(N)` memory completely by sorting arrays in `O(1)` space without touching values',
+        'Allows mutable Python `list` objects to be used directly as dictionary keys',
+        'Guarantees sorted iteration without ever hashing elements',
+      ],
+      correctIndex: 0,
+      explanation: 'Trading `O(N)` memory for `O(1)` hash lookups converts slow nested loops into linear `O(N)` passes.',
+      wrongExplanations: [
+        'Correct: Average `O(1)` membership/complement lookup makes the scan `O(N)` total.',
+        'Hash structures require `O(N)` memory; `O(1)` extra space generally requires Two Pointers on sorted inputs.',
+        'Python dictionary keys must be immutable/hashable (e.g., `tuple`, `str`, `int`, never `list`).',
+        'Hash buckets do not order keys sorted numerically—use a heap or sort when order is needed.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['two pointers', 'sliding window', 'deque', 'valid parentheses', 'stack', 'binary search', 'min-heap', 'topological', 'dynamic programming', 'bfs', 'dfs', 'bst', 'trie', 'backtracking', 'bit manipulation'],
+    excludeTracks: ['behavioral'],
+    mcq: {
+      term: 'Optimal DSA Pattern Selection',
+      question: 'Why do interviews test invariants like Sliding Window, Monotonic Stack, Heap, Binary Search, or Topological Sort?',
+      options: [
+        'Each pattern reuses prior state or ordering so per-step work shrinks from `O(N^2)` brute force to `O(N)` or `O(N log N)`',
+        'Rewriting loops as recursive DFS automatically makes every Python program run in `O(1)` space',
+        'Every `heapq` priority queue in Python acts as a Max-Heap by default without negation',
+        'Sliding Window shrinks `left` even on arrays with arbitrary negative numbers in Subarray Sum = K',
+      ],
+      correctIndex: 0,
+      explanation: 'Choosing the matching structural invariant (two pointers, monotonic window, min-heap, in-degree Kahn’s DAG BFS) eliminates redundant nested rescans.',
+      wrongExplanations: [
+        'Correct: Reusing sorted order, hash counts, heaps, or DAG indegrees drops quadratic brute force cleanly.',
+        'Recursion allocates `O(H)` call-stack frames rather than `O(1)` space.',
+        'Python `heapq` is strictly a Min-Heap; negate values (`-x`) when simulating a Max-Heap.',
+        'Negative numbers break monotonic window sums—prefix-sum + Hash Map handles negatives cleanly.',
+      ],
+    },
+  },
+  {
+    matchKeywords: ['star+l', 'personal ownership', 'navigating severe ambiguity', 'stakeholder alignment', 'blameless postmortem'],
+    mcq: {
+      term: 'STAR+L & Googleyness Rubric',
+      question: 'When answering a behavioral or leadership scenario under STAR+L, what is the single strongest signal interviewers score?',
+      options: [
+        'Clear personal ownership ("I" vs vague "we"), data-backed trade-offs weighed, quantified outcomes, and 1 systemic learning',
+        'Claiming the project succeeded with zero disagreements, zero mistakes, and zero ambiguity',
+        'Speaking only about hypothetical best practices without naming any real project or metric',
+        'Assigning blame cleanly to the downstream client or junior engineer who missed the edge case',
+      ],
+      correctIndex: 0,
+      explanation: 'High-signal behavioral answers own specific decisions ("I"), explain trade-offs objectively, cite before/after numbers, and institutionalize blameless guardrails.',
+      wrongExplanations: [
+        'Correct: Personal ownership + quantified impact + honest blameless reflection differentiate senior candidates.',
+        'Real engineering involves ambiguity and trade-offs; claiming zero friction sounds rehearsed and low-signal.',
+        'Hypothetical textbook rules without a concrete project provide no behavioral evidence.',
+        'Blaming teammates is an immediate Googleyness red flag—focus on systemic fixes instead.',
       ],
     },
   },
 ];
+
+function containsMcqKeyword(haystack: string, kw: string): boolean {
+  const lowerKw = kw.toLowerCase();
+  if (/^[a-z0-9_ .-]+$/.test(lowerKw)) {
+    const escaped = lowerKw.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return new RegExp(`(?:^|[^a-z0-9_])${escaped}(?:$|[^a-z0-9_])`).test(haystack);
+  }
+  return haystack.includes(lowerKw);
+}
+
+const DOMAIN_DISTRACTOR_POOLS: Record<string, [string, string, string, string]> = {
+  sql: [
+    'Wraps indexed filter columns inside SQL functions (`WHERE DATE(ts) = ...`), forcing full-table scans',
+    'Joins nullable subqueries with `NOT IN (...)` without `IS NULL` guards, silently returning zero rows on NULLs',
+    'Uses integer division (`clicks / imps`) and omits `NULLIF(..., 0)` so metrics round to zero or crash',
+    'Filters the optional right table inside outer `WHERE` after a `LEFT JOIN`, silently dropping zero-match rows',
+  ],
+  pyspark: [
+    'Collects huge multi-TB distributed partitions to the Driver with `.collect()`, causing instant Driver OOM',
+    'Uses row-by-row Python UDFs instead of native `F.*` expressions, breaking Catalyst/Photon vectorization',
+    'Increases shuffle partitions to 2,000 without salting hot keys or isolating NULLs, leaving 1 straggler stuck',
+    'Triggers multiple uncached Actions (`count()`, `write()`) back-to-back, recomputing the entire DAG repeatedly',
+  ],
+  dsa: [
+    'Re-scans the array linearly inside nested loops (`O(N^2)`), timing out when inputs exceed 50,000 items',
+    'Mutates a `list` inside an unordered `dict` key or pops from `list.pop(0)` in `O(N)` instead of using `deque`',
+    'Skips empty (`[]`), single-element, and duplicate tie-breaker base cases until runtime crashes occur',
+    'Recurses deeply without memoization (`O(2^N)`) or boundary loop checks (`<` vs `<=`)',
+  ],
+  behavioral: [
+    'Relies solely on vague team pronouns ("we decided") with zero concrete metrics or personal actions explained',
+    'Answers purely with hypothetical textbook advice without referencing any real production incident or project',
+    'Blames external stakeholders or junior engineers rather than establishing blameless systemic guardrails',
+    'Builds for months behind closed doors without aligning early on measurable success criteria or trade-offs',
+  ],
+  modeling: [
+    'Joins order header facts directly to child line items without unifying grain, multiplying totals silently',
+    'Overwrites historical dimension attributes in place or filters `is_current = 1` on past revenue reports',
+    'Stores pre-divided percentages in Fact rows instead of raw additive numerators and denominators',
+    'Connects dashboards directly to un-indexed Data Vault Satellites without Point-in-Time (PIT) marts',
+  ],
+  streaming: [
+    'Groups historical business windows using worker wall-clock Processing Time rather than payload Event Time',
+    'Appends retried messages blindly via raw `INSERT INTO` without key deduplication or idempotent sinks',
+    'Throws unhandled poison-pill exceptions so every malformed JSON crashes consumers in an infinite retry loop',
+    'Holds unbounded open window state in executor RAM forever without setting Watermarks or Allowed Lateness',
+  ],
+  genai: [
+    'Applies user ACL permission checks AFTER Top-K retrieval truncation, dropping authorized results or leaking text',
+    'Splits documents arbitrarily mid-sentence or mid-table without preserving Markdown headings or section overlap',
+    'Lets agentic LLM loops execute arbitrary write-enabled SQL queries without `dryRun` caps or Model Armor',
+    'Relies purely on dense vector similarity, missing exact error codes and part numbers caught by BM25 + RRF',
+  ],
+  ml: [
+    'Includes future post-outcome attributes in training features, inflating offline AUC while failing live inference',
+    'Computes feature aggregations with offline SQL that differs subtly from live Python inference calculations',
+    'Leaves brand-new entities as raw `NULL`s without a hierarchical `User -> Segment -> Global` cold-start fallback',
+    'Ignores zero-bin smoothing in `PSI` drift formulas, throwing division/log errors during traffic shifts',
+  ],
+  geospatial: [
+    'Runs naive Euclidean distance directly on raw latitude/longitude degrees, distorting distances near poles',
+    'Executes un-indexed `O(N * M)` polygon geometry joins across billions of GPS pings without H3/S2 pre-filtering',
+    'Splits spatial tiles cleanly along boundaries without epsilon halo borders, slicing edge clusters in half',
+    'Serves millions of separate tiny PNG raster files instead of single-archive PMTiles or Cloud-Optimized GeoTIFFs',
+  ],
+  general: [
+    'Buffers multi-GB unbounded streams fully into Python memory instead of streaming incrementally with constant state',
+    'Ignores duplicate retries, type mismatches, and malformed inputs until silent downstream corruption occurs',
+    'Hardcodes secrets or raw interpolated user strings inside dynamic templates without parameterized binding',
+    'Uses process-randomized `hash()` or naive `OFFSET` paging that drifts between runs and concurrent writes',
+  ],
+};
+
+function pickDomainDistractorPool(question: Question): [string, string, string, string] {
+  if (question.trackId === 'behavioral') return DOMAIN_DISTRACTOR_POOLS.behavioral;
+  if (question.trackId === 'leetneet' || question.trackId === 'dsa') return DOMAIN_DISTRACTOR_POOLS.dsa;
+  if (question.language === 'pyspark' || question.trackId === 'pyspark') return DOMAIN_DISTRACTOR_POOLS.pyspark;
+  if (question.language === 'sql' || question.datasetId) return DOMAIN_DISTRACTOR_POOLS.sql;
+  if (question.trackId === 'modeling' || question.workspaceType === 'modeling') return DOMAIN_DISTRACTOR_POOLS.modeling;
+  if (question.trackId === 'genai') return DOMAIN_DISTRACTOR_POOLS.genai;
+  if (question.trackId === 'mlfeatures') return DOMAIN_DISTRACTOR_POOLS.ml;
+  if (question.trackId === 'geospatial') return DOMAIN_DISTRACTOR_POOLS.geospatial;
+  if (/\b(?:streaming|kafka|pub\/?sub|watermark|allowed lateness|event time|dlq|cdc|dataflow)\b/i.test(`${question.concept} ${question.title}`)) {
+    return DOMAIN_DISTRACTOR_POOLS.streaming;
+  }
+  return DOMAIN_DISTRACTOR_POOLS.general;
+}
 
 function buildDefinitionMcqs(
   question: Question,
@@ -959,19 +1376,25 @@ function buildDefinitionMcqs(
 ): StudyDefinitionMcq[] {
   const results: StudyDefinitionMcq[] = [];
   const usedTerms = new Set<string>();
-  const combinedBlob = [
-    question.title,
-    question.concept,
-    question.tags.join(' '),
-    question.prompt,
+  const cleanPrompt = stripPromptBoilerplate(question.prompt);
+  const hasAuthenticSol = isAuthenticSolution(question);
+  const isSqlQuestion = question.language === 'sql' || Boolean(question.datasetId);
+
+  const matchBlob = [
     guide.glossaryTerms.map((g) => `${g.term} ${g.category}`).join(' '),
+    question.title,
+    cleanPrompt,
+    hasAuthenticSol ? question.solutionCode || '' : '',
   ]
-    .join(' ')
+    .join(' \n ')
     .toLowerCase();
 
   for (let i = 0; i < DEFINITION_MCQ_BANK.length && results.length < 3; i++) {
     const entry = DEFINITION_MCQ_BANK[i];
-    if (entry.matchKeywords.some((kw) => combinedBlob.includes(kw))) {
+    if (entry.excludeTracks?.includes(question.trackId)) continue;
+    if (entry.requireSql && !isSqlQuestion) continue;
+
+    if (entry.matchKeywords.some((kw) => containsMcqKeyword(matchBlob, kw))) {
       const key = entry.mcq.term.toLowerCase();
       if (!usedTerms.has(key)) {
         usedTerms.add(key);
@@ -983,14 +1406,9 @@ function buildDefinitionMcqs(
     }
   }
 
-  // Deterministically synthesize definition MCQs from the problem's own glossary terms until 3 items exist
+  // Synthesize remaining MCQs directly from THIS question's own glossary cards with domain-coherent unique distractors
   const terms = guide.glossaryTerms;
-  const fallbackDistractors = [
-    'Rewrites historical dimension records in place without keeping timestamps or previous state versions',
-    'Forces a full-table scan across all partitions with Python UDF serialization on every row',
-    'Converts the pipeline into At-Most-Once delivery by dropping unacknowledged retry batches',
-    'Skips NULL and tie-breaker checks so query planners pick arbitrary rows across workers',
-  ];
+  const domainDistractors = pickDomainDistractorPool(question);
 
   let cursor = 0;
   while (results.length < 3 && cursor < terms.length) {
@@ -1001,24 +1419,47 @@ function buildDefinitionMcqs(
     usedTerms.add(key);
 
     const dims = resolveFiveDimensions(t);
-    const otherTerms = terms.filter((x) => x.term !== t.term);
-    const d1 =
-      otherTerms[0]
-        ? resolveFiveDimensions(otherTerms[0]).whatItIs
-        : fallbackDistractors[0];
-    const d2 =
-      otherTerms[1]
-        ? resolveFiveDimensions(otherTerms[1]).whatItIs
-        : fallbackDistractors[1];
-    const d3 = fallbackDistractors[(cursor + question.number) % fallbackDistractors.length];
+    const otherTerms = terms.filter(
+      (x) => x.term !== t.term && resolveFiveDimensions(x).whatItIs !== dims.whatItIs
+    );
+
+    const candidates: Array<{ text: string; reason: string }> = [];
+    const seenOpt = new Set<string>([dims.whatItIs.toLowerCase()]);
+
+    for (const ot of otherTerms) {
+      const text = resolveFiveDimensions(ot).whatItIs;
+      const norm = text.toLowerCase();
+      if (!seenOpt.has(norm)) {
+        seenOpt.add(norm);
+        candidates.push({
+          text,
+          reason: `Incorrect — that describes ${ot.term}, not ${t.term}.`,
+        });
+      }
+    }
+    for (let j = 0; j < domainDistractors.length; j++) {
+      const text = domainDistractors[(j + cursor + question.number) % domainDistractors.length];
+      const norm = text.toLowerCase();
+      if (!seenOpt.has(norm)) {
+        seenOpt.add(norm);
+        candidates.push({
+          text,
+          reason: `Incorrect — ${dims.tradeOff}`,
+        });
+      }
+    }
+
+    const d1 = candidates[0] || { text: domainDistractors[0], reason: `Incorrect — ${dims.tradeOff}` };
+    const d2 = candidates[1] || { text: domainDistractors[1], reason: `Incorrect — ${dims.tradeOff}` };
+    const d3 = candidates[2] || { text: domainDistractors[2], reason: `Incorrect — ${dims.tradeOff}` };
 
     const rotate = (question.number + results.length) % 4;
-    const baseOptions = [dims.whatItIs, d1, d2, d3];
+    const baseOptions = [dims.whatItIs, d1.text, d2.text, d3.text];
     const baseWrong = [
       `Correct: ${dims.whyUsed}`,
-      `Incorrect — that describes ${otherTerms[0]?.term || 'a different mechanism'}, not ${t.term}.`,
-      `Incorrect — that describes ${otherTerms[1]?.term || 'an anti-pattern'}, not ${t.term}.`,
-      `Incorrect — ${dims.tradeOff}`,
+      d1.reason,
+      d2.reason,
+      d3.reason,
     ];
     const rotatedOptions: [string, string, string, string] = [
       baseOptions[(0 - rotate + 4) % 4],
@@ -1036,7 +1477,7 @@ function buildDefinitionMcqs(
     results.push({
       id: `${question.id}-def-mcq-${results.length + 1}`,
       term: t.term,
-      question: `Which plain-English definition accurately describes "${t.term}"?`,
+      question: `Which plain-English explanation accurately describes "${t.term}"?`,
       options: rotatedOptions,
       correctIndex: rotate as 0 | 1 | 2 | 3,
       explanation: `${dims.whatItIs} (${dims.whyUsed})`,
@@ -1053,7 +1494,7 @@ export function getProblemStudySession(question: Question): QuestionStudySession
   const definitionMcqs = buildDefinitionMcqs(question, guide);
   const whatItAsks = buildWhatItAsks(question, guide);
   const alternativePhrasings = buildAlternativePhrasings(question);
-  const spotTheBug = buildSpotTheBug(question);
+  const spotTheBug = buildSpotTheBug(question, guide);
   const recap60s = buildRecap60s(question, whatItAsks, guide, spotTheBug);
 
   const followUp = question.followUps?.[0] || {
