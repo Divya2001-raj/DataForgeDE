@@ -12,9 +12,11 @@ import {
   Play,
   RotateCcw,
   Search,
+  SlidersHorizontal,
   Sparkles,
   Square,
   Volume2,
+  X,
   XCircle,
 } from 'lucide-react';
 import { CompanyRoleId, getGoogleRoleSpec } from '../data/companyWise';
@@ -128,6 +130,7 @@ export const CompanyWiseMcqPanel: React.FC<CompanyWiseMcqPanelProps> = ({
   const [questionJumpInput, setQuestionJumpInput] = useState<string>('');
   const [activeMcqId, setActiveMcqId] = useState<string>(() => roleMcqs[0]?.id || '');
   const [confirmReset, setConfirmReset] = useState<boolean>(false);
+  const [showMoreFilters, setShowMoreFilters] = useState<boolean>(false);
 
   const activeCardRef = useRef<HTMLDivElement | null>(null);
   const directoryTopRef = useRef<HTMLDivElement | null>(null);
@@ -790,8 +793,8 @@ export const CompanyWiseMcqPanel: React.FC<CompanyWiseMcqPanelProps> = ({
           </div>
         </div>
 
-        {/* Search + Difficulty + Status + Confidence Filters */}
-        <div className="pt-2.5 border-t border-subtle flex flex-wrap items-center gap-2">
+        {/* Search + Difficulty Pills + Collapsible More Filters */}
+        <div className="pt-2.5 border-t border-subtle flex flex-wrap items-center gap-2.5 relative">
           <div className="relative flex-1 min-w-[210px]">
             <Search className="w-3.5 h-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -817,7 +820,7 @@ export const CompanyWiseMcqPanel: React.FC<CompanyWiseMcqPanelProps> = ({
                     setDifficultyFilter(d);
                     setPage(1);
                   }}
-                  className={`px-2 py-1 rounded text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
                     active
                       ? d === 'Easy'
                         ? 'badge-easy'
@@ -829,48 +832,115 @@ export const CompanyWiseMcqPanel: React.FC<CompanyWiseMcqPanelProps> = ({
                       : 'text-muted hover:text-primary'
                   }`}
                 >
-                  {d === 'ALL'
-                    ? 'All Diffs'
-                    : `${d === 'Easy' ? '🟢' : d === 'Medium' ? '🟡' : '🔴'} ${d}`}
+                  {d === 'ALL' ? 'All' : d}
                 </button>
               );
             })}
           </div>
 
-          <div className="flex items-center gap-1 p-0.5 rounded-lg border border-subtle bg-canvas">
-            {(['all', 'unanswered', 'incorrect', 'correct'] as const).map((st) => (
-              <button
-                key={st}
-                type="button"
-                onClick={() => {
-                  setStatusFilter(st);
-                  setPage(1);
-                }}
-                className={`px-2 py-1 rounded text-xs font-medium capitalize transition-colors whitespace-nowrap shrink-0 ${
-                  statusFilter === st
-                    ? 'bg-accent text-accent-contrast'
-                    : 'text-muted hover:text-primary'
-                }`}
-              >
-                {st}
-              </button>
-            ))}
-          </div>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowMoreFilters((v) => !v)}
+              aria-expanded={showMoreFilters}
+              className={`btn-tactile px-3 py-1.5 rounded-lg border text-xs font-medium flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                showMoreFilters || statusFilter !== 'all' || confidenceFilter !== 'ALL'
+                  ? 'border-accent text-accent bg-secondary'
+                  : 'border-subtle bg-canvas text-primary hover:border-accent'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>More Filters</span>
+              {(statusFilter !== 'all' || confidenceFilter !== 'ALL') && (
+                <span className="font-mono text-[11px] font-semibold">
+                  ({(statusFilter !== 'all' ? 1 : 0) + (confidenceFilter !== 'ALL' ? 1 : 0)})
+                </span>
+              )}
+            </button>
 
-          <select
-            value={confidenceFilter}
-            onChange={(e) => {
-              setConfidenceFilter(e.target.value as 'ALL' | StudyConfidenceTag);
-              setPage(1);
-            }}
-            aria-label="Filter 100 MCQs by Confidence Tag"
-            className="px-2.5 py-1.5 text-xs rounded-lg border border-subtle bg-canvas text-primary focus:outline-none focus:border-accent max-w-[175px]"
-          >
-            <option value="ALL">All Confidence Tags</option>
-            <option value="Confident">Confident</option>
-            <option value="Edge-Case Trap">Edge-Case Trap</option>
-            <option value="Needs Revisit">Needs Revisit</option>
-          </select>
+            {showMoreFilters && (
+              <>
+                <div
+                  aria-hidden="true"
+                  onClick={() => setShowMoreFilters(false)}
+                  className="fixed inset-0 z-30"
+                />
+                <div className="absolute right-0 mt-2 w-72 rounded-xl border border-subtle bg-card shadow-soft p-3.5 space-y-3.5 z-40 text-xs">
+                  <div className="flex items-center justify-between pb-2 border-b border-subtle">
+                    <span className="font-semibold text-primary">More MCQ Filters</span>
+                    <button
+                      type="button"
+                      onClick={() => setShowMoreFilters(false)}
+                      aria-label="Close MCQ filters"
+                      className="text-muted hover:text-primary"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="text-[11px] font-medium text-muted">Status</div>
+                    <div className="grid grid-cols-2 gap-1 p-0.5 rounded-lg border border-subtle bg-canvas">
+                      {(['all', 'unanswered', 'incorrect', 'correct'] as const).map((st) => (
+                        <button
+                          key={st}
+                          type="button"
+                          onClick={() => {
+                            setStatusFilter(st);
+                            setPage(1);
+                          }}
+                          className={`px-2 py-1 rounded-md capitalize font-medium transition-colors ${
+                            statusFilter === st
+                              ? 'bg-accent text-accent-contrast'
+                              : 'text-muted hover:text-primary'
+                          }`}
+                        >
+                          {st}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="cw-mcq-conf-select"
+                      className="block text-[11px] font-medium text-muted"
+                    >
+                      Confidence Tag
+                    </label>
+                    <select
+                      id="cw-mcq-conf-select"
+                      value={confidenceFilter}
+                      onChange={(e) => {
+                        setConfidenceFilter(e.target.value as 'ALL' | StudyConfidenceTag);
+                        setPage(1);
+                      }}
+                      className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-subtle bg-canvas text-primary focus:outline-none focus:border-accent"
+                    >
+                      <option value="ALL">All Confidence Tags</option>
+                      <option value="Confident">Confident</option>
+                      <option value="Edge-Case Trap">Edge-Case Trap</option>
+                      <option value="Needs Revisit">Needs Revisit</option>
+                    </select>
+                  </div>
+
+                  {(statusFilter !== 'all' || confidenceFilter !== 'ALL') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setStatusFilter('all');
+                        setConfidenceFilter('ALL');
+                        setPage(1);
+                      }}
+                      className="w-full py-1.5 rounded-lg border border-subtle text-muted hover:text-primary text-[11px] font-medium"
+                    >
+                      Reset Extra Filters
+                    </button>
+                  )}
+                </div>
+              </>
+            )}
+          </div>
         </div>
       </section>
 
@@ -905,7 +975,7 @@ export const CompanyWiseMcqPanel: React.FC<CompanyWiseMcqPanelProps> = ({
               <span aria-hidden="true">·</span>
               <span className="font-semibold text-accent">{activeMcq.conceptTag}</span>
               <span
-                className={`px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${
+                className={`px-2 py-0.5 rounded-md text-[11px] font-medium whitespace-nowrap ${
                   activeMcq.difficulty === 'Easy'
                     ? 'badge-easy'
                     : activeMcq.difficulty === 'Medium'
@@ -913,11 +983,6 @@ export const CompanyWiseMcqPanel: React.FC<CompanyWiseMcqPanelProps> = ({
                     : 'badge-hard'
                 }`}
               >
-                {activeMcq.difficulty === 'Easy'
-                  ? '🟢'
-                  : activeMcq.difficulty === 'Medium'
-                  ? '🟡'
-                  : '🔴'}{' '}
                 {activeMcq.difficulty}
               </span>
             </div>
@@ -942,7 +1007,7 @@ export const CompanyWiseMcqPanel: React.FC<CompanyWiseMcqPanelProps> = ({
                 ) : (
                   <>
                     <Volume2 className="w-3.5 h-3.5 text-accent" />
-                    <span>🔊 Read Full</span>
+                    <span>Read Full</span>
                   </>
                 )}
               </button>
@@ -1299,7 +1364,7 @@ export const CompanyWiseMcqPanel: React.FC<CompanyWiseMcqPanelProps> = ({
 
                   <div className="flex items-center gap-2 shrink-0">
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[11px] font-semibold whitespace-nowrap ${
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-medium whitespace-nowrap ${
                         q.difficulty === 'Easy'
                           ? 'badge-easy'
                           : q.difficulty === 'Medium'
@@ -1307,11 +1372,6 @@ export const CompanyWiseMcqPanel: React.FC<CompanyWiseMcqPanelProps> = ({
                           : 'badge-hard'
                       }`}
                     >
-                      {q.difficulty === 'Easy'
-                        ? '🟢'
-                        : q.difficulty === 'Medium'
-                        ? '🟡'
-                        : '🔴'}{' '}
                       {q.difficulty}
                     </span>
 

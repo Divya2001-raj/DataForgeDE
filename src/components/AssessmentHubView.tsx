@@ -1154,11 +1154,11 @@ export const AssessmentHubView: React.FC<AssessmentHubViewProps> = ({
                       className={`px-2.5 py-0.5 rounded-md text-[10px] font-mono font-bold backdrop-blur-md border flex items-center gap-1.5 ${
                         voiceCallActive
                           ? isInterviewerSpeaking
-                            ? 'bg-accent/25 border-accent/65 text-white'
+                            ? 'bg-slate-950/80 border-accent/70 text-white'
                             : aiThinking
-                            ? 'bg-amber-500/20 border-amber-400/60 text-amber-100'
-                            : 'bg-[#10B981]/25 border-[#10B981]/60 text-emerald-100'
-                          : 'bg-black/70 border-[#10B981]/50 text-emerald-100'
+                            ? 'bg-slate-950/80 border-amber-400/70 text-amber-100'
+                            : 'bg-slate-950/80 border-[#10B981]/70 text-emerald-100'
+                          : 'bg-slate-950/80 border-[#10B981]/50 text-emerald-100'
                       }`}
                     >
                       <span

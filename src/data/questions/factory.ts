@@ -34,6 +34,11 @@ export interface QuestionSeed {
   approaches?: QuestionApproach[];
   followUps?: FollowUpItem[];
   testCases?: IdeTestCase[];
+  leetcodeNumber?: number;
+  alternateTitles?: string[];
+  alternatePromptWordings?: string[];
+  approachType?: string;
+  variantOfId?: string;
   architectureSpec?: ArchitectureSpec;
   modelingSpec?: ModelingSpec;
   conceptualSpec?: ConceptualSpec;
@@ -60,7 +65,9 @@ export function buildTrackQuestions(
     const id = `${trackId}-${String(num).padStart(3, '0')}`;
     const workspaceType = seed.workspaceType || defaultWorkspace;
     const language = seed.language || defaultLanguage;
-    const datasetId = seed.datasetId || defaultDatasetId;
+    const datasetId = seed.customDataset
+      ? seed.datasetId
+      : seed.datasetId || defaultDatasetId;
 
     const prompt =
       seed.prompt ||
@@ -81,11 +88,39 @@ export function buildTrackQuestions(
       if (language === 'sql') {
         const ds = datasetId || 'ecommerce_orders';
         const defaults = getDefaultSqlTemplates(ds, seed.title, seed.concept);
-        starterCode = starterCode || defaults.starter;
+        if (!starterCode && seed.customDataset) {
+          const tables = seed.customDataset.tablePreviewNames.join(', ');
+          const firstTbl = seed.customDataset.tablePreviewNames[0] || 'records';
+          starterCode = `-- ${seed.title}\n-- Concept: ${seed.concept}\n-- Tables: ${tables}\n-- Write your SQL query below:\n\nSELECT *\nFROM ${firstTbl}\nLIMIT 10;`;
+        } else {
+          starterCode = starterCode || defaults.starter;
+        }
         solutionCode = solutionCode || defaults.solution;
         testCases = testCases || defaults.tests;
         examples = examples || defaults.examples;
-        approaches = approaches || defaults.approaches;
+        if (!approaches && seed.solutionCode) {
+          approaches = [
+            {
+              name: seed.approachType
+                ? `Optimized · ${seed.approachType}`
+                : `Optimized Solution · ${seed.title}`,
+              tier: 'Optimized',
+              intuition:
+                prompt ||
+                `Implements ${seed.title} cleanly using ${seed.concept} without redundant scans.`,
+              walkthrough: [
+                `Apply ${seed.approachType || seed.concept} over the input schema.`,
+                'Guard against NULLs, duplicate retries, and zero-division edge cases.',
+                'Return deterministic ordered output matching expected columns.',
+              ],
+              complexity: 'O(N log N) / partition-pruned',
+              costProfile: `Optimized for ${seed.concept}`,
+              code: seed.solutionCode,
+            },
+          ];
+        } else {
+          approaches = approaches || defaults.approaches;
+        }
         constraints = constraints || defaults.constraints;
       } else if (language === 'pyspark') {
         const defaults = getDefaultPySparkTemplates(seed.title, seed.concept);
@@ -94,7 +129,26 @@ export function buildTrackQuestions(
         solutionCode = solutionCode || defaults.solution;
         testCases = testCases || defaults.tests;
         examples = examples || defaults.examples;
-        approaches = approaches || defaults.approaches;
+        if (!approaches && seed.solutionCode) {
+          approaches = [
+            {
+              name: seed.approachType
+                ? `Optimized · ${seed.approachType}`
+                : `Optimized Solution · ${seed.title}`,
+              tier: 'Optimized',
+              intuition: prompt || seed.title,
+              walkthrough: [
+                `Implement ${seed.approachType || seed.concept} across partitions.`,
+                'Handle empty partitions, NULL keys, and skewed records cleanly.',
+              ],
+              complexity: 'O(N) local partition scan / bounded state',
+              costProfile: `Minimizes wide shuffles for ${seed.concept}`,
+              code: seed.solutionCode,
+            },
+          ];
+        } else {
+          approaches = approaches || defaults.approaches;
+        }
         constraints = constraints || defaults.constraints;
       } else {
         const defaults = getDefaultPythonTemplates(seed.title, seed.concept, trackId === 'dsa');
@@ -103,7 +157,26 @@ export function buildTrackQuestions(
         solutionCode = solutionCode || defaults.solution;
         testCases = testCases || defaults.tests;
         examples = examples || defaults.examples;
-        approaches = approaches || defaults.approaches;
+        if (!approaches && seed.solutionCode) {
+          approaches = [
+            {
+              name: seed.approachType
+                ? `Optimized · ${seed.approachType}`
+                : `Optimized Solution · ${seed.title}`,
+              tier: 'Optimized',
+              intuition: prompt || seed.title,
+              walkthrough: [
+                `Apply ${seed.approachType || seed.concept} cleanly.`,
+                'Handle empty inputs, malformed payloads, and boundary conditions deterministically.',
+              ],
+              complexity: 'O(N) / bounded memory',
+              costProfile: `Designed for ${seed.concept}`,
+              code: seed.solutionCode,
+            },
+          ];
+        } else {
+          approaches = approaches || defaults.approaches;
+        }
         constraints = constraints || defaults.constraints;
       }
     }
@@ -234,6 +307,11 @@ export function buildTrackQuestions(
       language,
       datasetId,
       customDataset: seed.customDataset,
+      leetcodeNumber: seed.leetcodeNumber,
+      alternateTitles: seed.alternateTitles,
+      alternatePromptWordings: seed.alternatePromptWordings,
+      approachType: seed.approachType,
+      variantOfId: seed.variantOfId,
       starterCode,
       buggyCode,
       solutionCode,

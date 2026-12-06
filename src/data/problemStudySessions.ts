@@ -1411,11 +1411,24 @@ function buildDefinitionMcqs(
   const domainDistractors = pickDomainDistractorPool(question);
 
   let cursor = 0;
+  const isTermAlreadyTested = (candidate: string): boolean => {
+    const low = candidate.toLowerCase();
+    if (usedTerms.has(low)) return true;
+    const candTokens = low.split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+    if (candTokens.length === 0) return false;
+    for (const u of usedTerms) {
+      const uTokens = new Set(u.split(/[^a-z0-9]+/).filter((w) => w.length >= 3));
+      const overlap = candTokens.filter((w) => uTokens.has(w)).length;
+      if (overlap >= Math.min(2, candTokens.length)) return true;
+    }
+    return false;
+  };
+
   while (results.length < 3 && cursor < terms.length) {
     const t = terms[cursor];
     cursor += 1;
     const key = t.term.toLowerCase();
-    if (usedTerms.has(key)) continue;
+    if (isTermAlreadyTested(t.term)) continue;
     usedTerms.add(key);
 
     const dims = resolveFiveDimensions(t);
@@ -1482,6 +1495,64 @@ function buildDefinitionMcqs(
       correctIndex: rotate as 0 | 1 | 2 | 3,
       explanation: `${dims.whatItIs} (${dims.whyUsed})`,
       wrongExplanations: rotatedWrong,
+    });
+  }
+
+  // Fallback guarantee: ensure >= 2 MCQs if overlapping tokens skipped secondary cards
+  let fbCursor = 0;
+  while (results.length < 2 && fbCursor < terms.length) {
+    const t = terms[fbCursor];
+    fbCursor += 1;
+    const key = t.term.toLowerCase();
+    if (usedTerms.has(key)) continue;
+    usedTerms.add(key);
+
+    const dims = resolveFiveDimensions(t);
+    const otherTerms = terms.filter(
+      (x) => x.term !== t.term && resolveFiveDimensions(x).whatItIs !== dims.whatItIs
+    );
+    const candidates: Array<{ text: string; reason: string }> = [];
+    const seenOpt = new Set<string>([dims.whatItIs.toLowerCase()]);
+    for (const ot of otherTerms) {
+      const text = resolveFiveDimensions(ot).whatItIs;
+      const norm = text.toLowerCase();
+      if (!seenOpt.has(norm)) {
+        seenOpt.add(norm);
+        candidates.push({ text, reason: `Incorrect — that describes ${ot.term}, not ${t.term}.` });
+      }
+    }
+    for (let j = 0; j < domainDistractors.length; j++) {
+      const text = domainDistractors[(j + fbCursor + question.number) % domainDistractors.length];
+      const norm = text.toLowerCase();
+      if (!seenOpt.has(norm)) {
+        seenOpt.add(norm);
+        candidates.push({ text, reason: `Incorrect — ${dims.tradeOff}` });
+      }
+    }
+    const d1 = candidates[0] || { text: domainDistractors[0], reason: `Incorrect — ${dims.tradeOff}` };
+    const d2 = candidates[1] || { text: domainDistractors[1], reason: `Incorrect — ${dims.tradeOff}` };
+    const d3 = candidates[2] || { text: domainDistractors[2], reason: `Incorrect — ${dims.tradeOff}` };
+    const rotate = (question.number + results.length) % 4;
+    const baseOptions = [dims.whatItIs, d1.text, d2.text, d3.text];
+    const baseWrong = [`Correct: ${dims.whyUsed}`, d1.reason, d2.reason, d3.reason];
+    results.push({
+      id: `${question.id}-def-mcq-${results.length + 1}`,
+      term: t.term,
+      question: `Which plain-English explanation accurately describes "${t.term}"?`,
+      options: [
+        baseOptions[(0 - rotate + 4) % 4],
+        baseOptions[(1 - rotate + 4) % 4],
+        baseOptions[(2 - rotate + 4) % 4],
+        baseOptions[(3 - rotate + 4) % 4],
+      ],
+      correctIndex: rotate as 0 | 1 | 2 | 3,
+      explanation: `${dims.whatItIs} (${dims.whyUsed})`,
+      wrongExplanations: [
+        baseWrong[(0 - rotate + 4) % 4],
+        baseWrong[(1 - rotate + 4) % 4],
+        baseWrong[(2 - rotate + 4) % 4],
+        baseWrong[(3 - rotate + 4) % 4],
+      ],
     });
   }
 

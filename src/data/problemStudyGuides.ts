@@ -1685,3 +1685,8 @@ export function getProblemStudyGuide(question: Question): SelfContainedStudyGuid
     edgeCases: buildProblemEdgeCases(question, cleanPrompt, hasAuthenticSol, trimmedGlossary),
   };
 }
+
+export function buildQuestionStudyCards(question: Question): StudyGuideTermDetail[] {
+  return getProblemStudyGuide(question).glossaryTerms;
+}
+

@@ -1,20 +1,48 @@
 export type Difficulty = 'Easy' | 'Medium' | 'Hard';
 
 export type ThemeId =
-  | 'coquette-aesthetic'
-  | 'lavender-dream'
-  | 'clean-girl'
-  | 'dark-cherry'
-  | 'midnight-luxury'
-  | 'cyber-neon'
-  | 'chocolate-cream'
-  | 'retro-sporty'
-  | 'sporty-minimalist'
-  | 'sunset-energy'
-  | 'ocean-blue'
-  | 'matcha-girl';
+  | 'warm-oat-sage'
+  | 'rose-quartz-blush'
+  | 'mint-sky-breeze'
+  | 'lavender-lilac-clay'
+  | 'lemon-honey-clay'
+  | 'obsidian-plum-dark'
+  | 'midnight-slate-cyan'
+  | 'velvet-espresso-crimson'
+  | 'forest-night-emerald'
+  | 'nocturne-indigo-coral'
+  | 'plum-velvet'
+  | 'obsidian-crimson'
+  | 'deep-ocean-slate'
+  | 'nordic-frost'
+  | 'warm-oat-clay'
+  | 'sage-botanical'
+  | 'lavender-mist'
+  | 'peach-sunset'
+  | 'butter-cream'
+  | 'sky-breeze'
+  | 'rose-quartz'
+  | 'mint-macaron'
+  | 'kyoto-matcha'
+  | 'editorial-parchment'
+  | 'monochrome-ink'
+  | 'stealth-graphite'
+  | 'cyber-violet'
+  | 'emerald-night'
+  | 'amber-dusk'
+  | 'solar-flare-dark'
+  | 'aurora-borealis'
+  | 'cotton-candy-clay'
+  | 'sandstone-desert'
+  | 'glacier-ice'
+  | 'plum-berry'
+  | 'forest-moss'
+  | 'copper-patina'
+  | 'porcelain-indigo'
+  | 'cocoa-mocha'
+  | 'high-contrast-daylight';
 
-export type ThemeCollection = 'soft' | 'dark' | 'energy';
+export type ThemeCollection = 'dark' | 'pastel' | 'editorial' | 'monochrome';
 
 export interface ThemeSchedulerConfig {
   enabled: boolean;
@@ -24,19 +52,36 @@ export interface ThemeSchedulerConfig {
 }
 
 export type FontPreset =
-  | 'modern'
-  | 'editorial'
-  | 'classic'
-  | 'geometric-pro'
-  | 'swiss-grid'
-  | 'neo-grotesque'
-  | 'sharp-tech'
-  | 'humanist-crisp'
-  | 'executive-serif'
-  | 'compact-terminal'
-  | 'nordic-clean'
-  | 'high-contrast'
-  | 'mono-hacker';
+  | 'plus-jakarta-sans'
+  | 'inter'
+  | 'dm-sans'
+  | 'outfit'
+  | 'manrope'
+  | 'space-grotesk'
+  | 'work-sans'
+  | 'sora'
+  | 'rubik'
+  | 'poppins'
+  | 'nunito'
+  | 'figtree'
+  | 'lexend'
+  | 'atkinson-hyperlegible'
+  | 'bricolage-grotesque'
+  | 'be-vietnam-pro'
+  | 'barlow'
+  | 'ibm-plex-sans'
+  | 'source-sans-3'
+  | 'merriweather-sans'
+  | 'fraunces'
+  | 'newsreader'
+  | 'lora'
+  | 'playfair-display'
+  | 'jetbrains-mono'
+  | 'fira-code'
+  | 'source-code-pro'
+  | 'space-mono'
+  | 'ibm-plex-mono'
+  | 'inconsolata';
 
 export type WorkspaceType = 'ide' | 'architecture' | 'modeling' | 'conceptual';
 
@@ -181,6 +226,18 @@ export interface ConceptualSpec {
   sampleOutline: string;
 }
 
+export type ProvenanceTag =
+  | 'candidate_reported'
+  | 'original_practice'
+  | 'architecture_exercise';
+
+export type QuestionStatus =
+  | 'Not Started'
+  | 'In Progress'
+  | 'Solved'
+  | 'Needs Revision'
+  | 'Mastered';
+
 export interface Question {
   id: string;
   number: number;
@@ -200,6 +257,9 @@ export interface Question {
   leetcodeNumber?: number;
   alternateTitles?: string[];
   alternatePromptWordings?: string[];
+  approachType?: string;
+  variantOfId?: string;
+  sourceType?: ProvenanceTag;
   starterCode?: string;
   buggyCode?: string;
   solutionCode?: string;
@@ -422,6 +482,55 @@ export interface BlindSpotRecord {
 
 export type StudyConfidenceTag = 'Confident' | 'Edge-Case Trap' | 'Needs Revisit';
 
+export interface CloudStageConfigItem {
+  id: string;
+  title: string;
+  pillar:
+    | 'Data Pipelines & Streaming'
+    | 'Warehousing & Analytics'
+    | 'AI/ML & Vertex AI'
+    | 'Cloud Architecture & Governance'
+    | 'Customer Solutioning & Behavioral';
+  duration: string;
+  enabled: boolean;
+  focusSummary: string;
+  mappedTrackIds: TrackId[];
+}
+
+export interface JobApplicationRecord {
+  id: string;
+  company: string;
+  roleTitle: string;
+  stage: 'Saved' | 'Applied' | 'Recruiter Screen' | 'Technical Loop' | 'Onsite / Final' | 'Offer';
+  location: string;
+  jdText: string;
+  targetDate: string;
+  nextStepNote: string;
+  updatedAt: string;
+}
+
+export interface KnowledgeBookmark {
+  id: string;
+  itemType: 'question' | 'concept' | 'cheat-sheet';
+  refId: string;
+  title: string;
+  technology: string;
+  company: string;
+  summary: string;
+  createdAt: string;
+}
+
+export interface MistakeLogEntry {
+  id: string;
+  questionId?: string;
+  title: string;
+  technology: string;
+  company: string;
+  rootCause: string;
+  fixTakeaway: string;
+  createdAt: string;
+}
+
 export interface UserProgressState {
   solvedQuestionIds: string[];
   attemptedQuestionIds: string[];
@@ -449,6 +558,23 @@ export interface UserProgressState {
   readTrackGuideIds?: string[];
   readProblemGuideIds?: string[];
   questionConfidence?: Record<string, StudyConfidenceTag>;
+  questionStatuses?: Record<string, QuestionStatus>;
+  completedCareerStages?: string[];
+  cloudStagesConfig?: CloudStageConfigItem[];
+  jobApplications?: JobApplicationRecord[];
+  knowledgeBookmarks?: KnowledgeBookmark[];
+  mistakeLogs?: MistakeLogEntry[];
+  sprintPaused?: boolean;
+  studyPlanHorizon?: 30 | 60 | 90;
+  studyPlanCompletedTaskIds?: string[];
+  lastActiveContext?: {
+    tab: 'bank' | 'leetneet' | 'companywise';
+    trackId: TrackId;
+    page: number;
+    questionId?: string;
+    companyRoleId?: 'data-engineer' | 'cloud-engineer-data-ai';
+    updatedAt: string;
+  };
 }
 
 export interface McqGlossaryTerm {
@@ -530,6 +656,7 @@ export interface QuestionBankFilterState {
   selectedConcept: string;
   selectedPattern: 'ALL' | DsaPattern;
   selectedSubCluster: string;
+  selectedApproachType: string;
   statusFilter: 'all' | 'solved' | 'unsolved';
   confidenceFilter: 'ALL' | StudyConfidenceTag;
   page: number;

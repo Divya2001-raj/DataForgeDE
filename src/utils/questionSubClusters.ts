@@ -16,6 +16,7 @@ export interface SubClusteredQuestionItem {
     title: string;
     difficulty: Difficulty;
     listIndex: number;
+    isAlternateApproach?: boolean;
   } | null;
   listIndex: number; // 1-based sequential index within ordered list
 }
@@ -330,10 +331,19 @@ export function organizeQuestionsBySubCluster(
 ): SubClusteredQuestionItem[] {
   if (questions.length === 0) return [];
 
+  const byId = new Map<string, Question>();
+  for (const q of questions) {
+    byId.set(q.id, q);
+  }
+
   const groups = new Map<string, { label: string; firstNum: number; items: Question[] }>();
 
   for (const q of questions) {
-    const label = getQuestionSubCluster(q, trackId);
+    // Keep variants in the same sub-cluster as their base problem when present
+    const baseQ = q.variantOfId ? byId.get(q.variantOfId) : undefined;
+    const label = baseQ
+      ? getQuestionSubCluster(baseQ, trackId)
+      : getQuestionSubCluster(q, trackId);
     const existing = groups.get(label);
     if (existing) {
       existing.items.push(q);
@@ -349,26 +359,62 @@ export function organizeQuestionsBySubCluster(
   let runningListIndex = 0;
 
   for (const group of orderedGroups) {
-    const sortedItems = [...group.items].sort((a, b) => {
-      const diffDelta = (DIFF_RANK[a.difficulty] || 2) - (DIFF_RANK[b.difficulty] || 2);
-      if (diffDelta !== 0) return diffDelta;
-      return a.number - b.number;
-    });
+    const baseItems = group.items
+      .filter((q) => !q.variantOfId || !group.items.some((x) => x.id === q.variantOfId))
+      .sort((a, b) => {
+        const diffDelta = (DIFF_RANK[a.difficulty] || 2) - (DIFF_RANK[b.difficulty] || 2);
+        if (diffDelta !== 0) return diffDelta;
+        return a.number - b.number;
+      });
+
+    const variantsByBase = new Map<string, Question[]>();
+    for (const q of group.items) {
+      if (q.variantOfId && group.items.some((x) => x.id === q.variantOfId)) {
+        const list = variantsByBase.get(q.variantOfId) || [];
+        list.push(q);
+        variantsByBase.set(q.variantOfId, list);
+      }
+    }
+
+    const sortedItems: Question[] = [];
+    for (const base of baseItems) {
+      sortedItems.push(base);
+      const variants = variantsByBase.get(base.id) || [];
+      variants.sort((a, b) => a.number - b.number);
+      for (const v of variants) {
+        sortedItems.push(v);
+      }
+    }
 
     const groupTotal = sortedItems.length;
+    const listIndexById = new Map<string, { title: string; difficulty: Difficulty; listIndex: number }>();
     let prevMeta: SubClusteredQuestionItem['buildsOn'] = null;
 
     sortedItems.forEach((q, idx) => {
       runningListIndex += 1;
+      const baseMeta = q.variantOfId ? listIndexById.get(q.variantOfId) : undefined;
       const item: SubClusteredQuestionItem = {
         question: q,
         subCluster: group.label,
         subClusterIndex: idx + 1,
         subClusterTotal: groupTotal,
-        buildsOn: prevMeta,
+        buildsOn: baseMeta
+          ? {
+              id: q.variantOfId!,
+              title: baseMeta.title,
+              difficulty: baseMeta.difficulty,
+              listIndex: baseMeta.listIndex,
+              isAlternateApproach: true,
+            }
+          : prevMeta,
         listIndex: runningListIndex,
       };
       result.push(item);
+      listIndexById.set(q.id, {
+        title: q.title,
+        difficulty: q.difficulty,
+        listIndex: runningListIndex,
+      });
       prevMeta = {
         id: q.id,
         title: q.title,

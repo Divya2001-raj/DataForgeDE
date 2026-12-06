@@ -5,6 +5,12 @@ import { ALL_QUESTIONS, QUESTIONS_BY_TRACK } from './data/questions';
 import { DATASETS } from './data/datasets';
 import { buildWeakSpotCustomMock } from './data/googleMocks';
 import {
+  EXPLICIT_TECH_MODULE_SHORTCUTS,
+  GOOGLE_DE_16_STAGES,
+  TIER1_COMPANIES,
+} from './data/careerTracks';
+import { STUDY_PLAN_TASKS, StudyPlanTask } from './data/studyPlan';
+import {
   COMPANY_WISE_PAGE_SIZE,
   CompanyRoleId,
   CompanySectionId,
@@ -12,6 +18,7 @@ import {
   createDefaultCompanyWiseFilters,
   filterCompanyWiseEntries,
   getGoogleRoleSpec,
+  GOOGLE_REAL_QUESTIONS,
 } from './data/companyWise';
 import {
   createDefaultBankFilters,
@@ -30,9 +37,11 @@ import {
   MockInterviewRound,
   Question,
   QuestionBankFilterState,
+  QuestionStatus,
   SchemaRelation,
   SchemaTable,
   Sm2ReviewItem,
+  StudyConfidenceTag,
   StudyNote,
   ThemeId,
   ThemeSchedulerConfig,
@@ -42,11 +51,16 @@ import {
 import {
   addDiscussionComment,
   addGeneratedDsaQuestion,
+  addMistakeLog,
   addStudyNote,
-  clearBlindSpots,
   deleteCarlStory,
+  deleteJobApplication,
+  deleteMistakeLog,
   deleteStudyNote,
+  exportProgressJson,
   FONT_PRESETS,
+  getDefaultTargetInterviewDate,
+  getResolvedQuestionStatus,
   getScheduledThemeForHour,
   loadFontPreset,
   loadProgress,
@@ -56,60 +70,300 @@ import {
   markMcqBriefingRead,
   markProblemGuideRead,
   markQuestBriefingRead,
-  markTrackGuideRead,
   recordMcqAnswer,
   recordMockAttempt,
   recordQuestionSubmission,
+  resetAllProgress,
   resetMcqSetProgress,
   saveCarlStory,
+  saveCloudStagesConfig,
   saveFontPreset,
+  saveLastActiveContext,
   saveProviderSettings,
   saveTheme,
   saveThemeScheduler,
   setQuestionConfidence,
+  setQuestionStatus,
+  setStudyPlanHorizon,
   THEME_OPTIONS,
-  updateTargetInterviewDate,
+  toggleCareerStage,
+  toggleKnowledgeBookmark,
+  toggleStudyPlanTask,
+  updateDailyTarget,
+  upsertJobApplication,
 } from './utils/storage';
-import { findQuestContextByQuestionId, QuestLevelContext } from './data/questBriefings';
+import { QuestLevelContext } from './data/questBriefings';
 import { getProblemStudySession } from './data/problemStudySessions';
 import { DashboardView } from './components/DashboardView';
+import { StudyPlanView } from './components/StudyPlanView';
+import { CareerTracksView } from './components/CareerTracksView';
 import { QuestRoadmapView } from './components/QuestRoadmapView';
-import { QuestStudyBriefingView } from './components/QuestStudyBriefingView';
-import { StudySessionPanel } from './components/StudySessionPanel';
 import { IntegratedStudyPanel } from './components/IntegratedStudyPanel';
 import { QuestionBankView } from './components/QuestionBankView';
 import { McqBankView } from './components/McqBankView';
+import { RoleMcqsHubView } from './components/RoleMcqsHubView';
+import { MockRevisionView } from './components/MockRevisionView';
+import { JobTrackerNotesView } from './components/JobTrackerNotesView';
 import { CompanyWiseView } from './components/CompanyWiseView';
 import { ConceptDrawer } from './components/ConceptDrawer';
 import { PatternMasterclassDrawer } from './components/PatternMasterclassDrawer';
 import { StudyCopilotDrawer, CopilotContextSnapshot } from './components/StudyCopilotDrawer';
-import { AssessmentHubView } from './components/AssessmentHubView';
-import { ThemeSwitcherPopover } from './components/ThemeSwitcherPopover';
 import { ThemeStudioModal } from './components/ThemeStudioModal';
+import { ThemeSwitcherPopover } from './components/ThemeSwitcherPopover';
 import { IdeWorkspace } from './components/workspaces/IdeWorkspace';
 import { ArchitectureWorkspace } from './components/workspaces/ArchitectureWorkspace';
 import { ModelingWorkspace } from './components/workspaces/ModelingWorkspace';
 import { ConceptualWorkspace } from './components/workspaces/ConceptualWorkspace';
-import { AnimeCharacterAvatar } from './components/visuals/AnimeCharacterAvatar';
-import { SatinBowSvg } from './components/visuals/SatinBowSvg';
-import { ArrowLeft, BookOpen, Check, ChevronDown, ChevronLeft, ChevronRight, Palette, Settings, Sparkles, Type, X } from 'lucide-react';
+import { AnimatedConceptDiagram } from './components/visuals/AnimatedConceptDiagram';
+import {
+  ArrowLeft,
+  Bell,
+  Bookmark,
+  BookOpen,
+  Boxes,
+  Briefcase,
+  Building2,
+  CalendarClock,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Clock,
+  Cloud,
+  Code2,
+  Compass,
+  Cpu,
+  Database,
+  Download,
+  Flame,
+  HardDrive,
+  Layers,
+  LayoutDashboard,
+  Lightbulb,
+  Menu,
+  Palette,
+  Search,
+  Snowflake,
+  Sparkles,
+  Terminal,
+  Trophy,
+  Type,
+  Workflow,
+  X,
+} from 'lucide-react';
 
 type AppTab =
   | 'dashboard'
-  | 'quests'
+  | 'study-plan'
+  | 'career-tracks'
   | 'bank'
-  | 'mcq'
+  | 'leetneet'
   | 'companywise'
-  | 'workspace'
-  | 'assessments';
-type WorkspaceViewMode =
-  | 'question'
-  | 'study'
-  | 'integrated'
-  | 'workspace'
-  | 'solution'
-  | 'submissions'
-  | 'discuss';
+  | 'role-mcqs'
+  | 'assessments'
+  | 'tracker-notes'
+  | 'quests'
+  | 'mcq'
+  | 'workspace';
+
+type WorkspaceReturnTab =
+  | 'dashboard'
+  | 'study-plan'
+  | 'career-tracks'
+  | 'bank'
+  | 'leetneet'
+  | 'companywise'
+  | 'assessments'
+  | 'tracker-notes';
+
+type WorkspaceViewMode = 'solve' | 'learn' | 'solution';
+
+const QUESTION_STATUS_OPTIONS: QuestionStatus[] = [
+  'Not Started',
+  'In Progress',
+  'Solved',
+  'Needs Revision',
+  'Mastered',
+];
+
+const ROUTE_TITLES: Record<AppTab, string> = {
+  dashboard: 'Preparation Dashboard',
+  'study-plan': 'Dedicated Study Plan (30 / 60 / 90 Days)',
+  'career-tracks': 'Career Tracks & Role Maps',
+  bank: 'Technical Modules',
+  leetneet: 'LeetNeet (53) Coding Set',
+  companywise: 'CompanyWise Interview Banks',
+  'role-mcqs': '100 Role MCQs & Drills',
+  assessments: 'Mock Interviews & Revision',
+  'tracker-notes': 'Job Tracker, JD Analyzer & Notes',
+  quests: 'Google Cloud DE Quest Roadmap',
+  mcq: 'Topic MCQ Bank',
+  workspace: 'Practice Workspace',
+};
+
+interface SidebarModuleItem {
+  id: string;
+  trackId: TrackId;
+  title: string;
+  subtitle: string;
+  color: string;
+  icon: React.ComponentType<{ className?: string }>;
+  isMoreTopics?: boolean;
+}
+
+const SIDEBAR_CORE_MODULES: SidebarModuleItem[] = [
+  {
+    id: 'mod-sql',
+    trackId: 'sql',
+    title: 'SQL',
+    subtitle: 'Practice & Notes',
+    color: '#38BDF8',
+    icon: Database,
+  },
+  {
+    id: 'mod-python',
+    trackId: 'python',
+    title: 'Python',
+    subtitle: 'Coding Practice',
+    color: '#34D399',
+    icon: Terminal,
+  },
+  {
+    id: 'mod-dsa',
+    trackId: 'leetneet',
+    title: 'DSA',
+    subtitle: 'Problems & Patterns',
+    color: '#A78BFA',
+    icon: Code2,
+  },
+  {
+    id: 'mod-modeling',
+    trackId: 'modeling',
+    title: 'Data Modelling',
+    subtitle: 'Design & Model',
+    color: '#EC4899',
+    icon: Boxes,
+  },
+  {
+    id: 'mod-sysdesign',
+    trackId: 'sysdesign',
+    title: 'System Design',
+    subtitle: 'Build Big',
+    color: '#F59E0B',
+    icon: Layers,
+  },
+  {
+    id: 'mod-concepts',
+    trackId: 'concepts',
+    title: 'DE Concepts',
+    subtitle: 'Core Concepts',
+    color: '#8B5CF6',
+    icon: Lightbulb,
+  },
+  {
+    id: 'mod-cloud',
+    trackId: 'cloud',
+    title: 'Cloud',
+    subtitle: 'AWS · GCP · Azure',
+    color: '#22D3EE',
+    icon: Cloud,
+  },
+  {
+    id: 'mod-snowflake',
+    trackId: 'snowflake',
+    title: 'Snowflake',
+    subtitle: 'Hands-on & Concepts',
+    color: '#60A5FA',
+    icon: Snowflake,
+  },
+  {
+    id: 'mod-databricks',
+    trackId: 'databricks',
+    title: 'Databricks',
+    subtitle: 'Spark & Lakehouse',
+    color: '#FB923C',
+    icon: Cpu,
+  },
+  {
+    id: 'mod-more',
+    trackId: 'dataops',
+    title: 'More Topics',
+    subtitle: '(Airflow, dbt, etc.)',
+    color: '#F472B6',
+    icon: Workflow,
+    isMoreTopics: true,
+  },
+];
+
+const MORE_TOPIC_ITEMS: Array<{ trackId: TrackId; label: string; badge: string }> = [
+  { trackId: 'dataops', label: 'dbt, Airflow & DataOps', badge: 'CI/CD' },
+  { trackId: 'pyspark', label: 'PySpark & Streaming', badge: 'Spark' },
+  { trackId: 'genai', label: 'GenAI, RAG & Vertex AI', badge: 'AI/LLM' },
+  { trackId: 'mlfeatures', label: 'ML Feature Stores', badge: 'MLOps' },
+  { trackId: 'geospatial', label: 'Geospatial & H3/S2', badge: 'Geo' },
+  { trackId: 'behavioral', label: 'Behavioral & CARL', badge: 'Loop' },
+  { trackId: 'dsa', label: 'Full DSA Bank', badge: 'Core' },
+  { trackId: 'leetcode-sql', label: 'LeetCode SQL 50', badge: 'SQL' },
+  { trackId: 'neetcode-sql', label: 'NeetCode SQL Set', badge: 'SQL' },
+];
+
+function hexToRgbString(hex: string): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return '224, 109, 83';
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return `${r}, ${g}, ${b}`;
+}
+
+function getAccentContrast(hex: string): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return '#FFFFFF';
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return lum > 0.62 ? '#111827' : '#FFFFFF';
+}
+
+function shiftHexBrightness(hex: string, delta: number): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return hex;
+  const clamp = (v: number) => Math.max(0, Math.min(255, v));
+  const r = clamp(parseInt(clean.slice(0, 2), 16) + delta);
+  const g = clamp(parseInt(clean.slice(2, 4), 16) + delta);
+  const b = clamp(parseInt(clean.slice(4, 6), 16) + delta);
+  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
+}
+
+const MascotBuddySvg: React.FC = () => (
+  <svg
+    viewBox="0 0 64 64"
+    className="w-11 h-11 shrink-0"
+    aria-hidden="true"
+  >
+    <defs>
+      <linearGradient id="buddyGrad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="var(--accent-primary)" />
+        <stop offset="100%" stopColor="var(--accent-secondary)" />
+      </linearGradient>
+    </defs>
+    <rect x="10" y="14" width="44" height="38" rx="16" fill="url(#buddyGrad)" />
+    <circle cx="24" cy="31" r="3.5" fill="#FFFFFF" />
+    <circle cx="40" cy="31" r="3.5" fill="#FFFFFF" />
+    <circle cx="25" cy="31" r="1.4" fill="#1A1523" />
+    <circle cx="41" cy="31" r="1.4" fill="#1A1523" />
+    <path
+      d="M26 39 C29 43, 35 43, 38 39"
+      stroke="#FFFFFF"
+      strokeWidth="2.6"
+      strokeLinecap="round"
+      fill="none"
+    />
+    <path d="M32 6 L34 12 L40 12 L35 16 L37 22 L32 18 L27 22 L29 16 L24 12 L30 12 Z" fill="#F59E0B" />
+  </svg>
+);
 
 export default function App() {
   const [schedulerConfig, setSchedulerConfig] = useState<ThemeSchedulerConfig>(() =>
@@ -124,20 +378,39 @@ export default function App() {
   });
   const [previewTheme, setPreviewTheme] = useState<ThemeId | null>(null);
   const [showThemeMenu, setShowThemeMenu] = useState(false);
-  const [showSettingsMenu, setShowSettingsMenu] = useState(false);
+  const [showThemePopover, setShowThemePopover] = useState(false);
+  const [studioInitialTab, setStudioInitialTab] = useState<'themes' | 'fonts' | 'backup'>('themes');
+  const [showProgressPopover, setShowProgressPopover] = useState(false);
+  const [showNotificationsPopover, setShowNotificationsPopover] = useState(false);
+  const [showMoreTopics, setShowMoreTopics] = useState(false);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [avatarImgFailed, setAvatarImgFailed] = useState(false);
   const [fontPreset, setFontPreset] = useState<FontPreset>(() => loadFontPreset());
-  const [showFontMenu, setShowFontMenu] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<AppTab>('bank');
+  const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
+  const [careerSubTab, setCareerSubTab] = useState<'tier1' | 'google-de' | 'google-ce'>('tier1');
+  const [roleMcqInitialMode, setRoleMcqInitialMode] = useState<'de-100' | 'ce-100' | 'track-mcqs'>(
+    'de-100'
+  );
   const [selectedTrackId, setSelectedTrackId] = useState<TrackId>('sql');
+
+  const [globalSearchQuery, setGlobalSearchQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+
   const [bankFilters, setBankFilters] = useState<QuestionBankFilterState>(() =>
     createDefaultBankFilters()
   );
   const bankScrollYRef = useRef<number>(0);
   const shouldRestoreBankScrollRef = useRef<boolean>(false);
+
+  const [leetneetFilters, setLeetneetFilters] = useState<QuestionBankFilterState>(() =>
+    createDefaultBankFilters()
+  );
+  const leetneetScrollYRef = useRef<number>(0);
+  const shouldRestoreLeetneetScrollRef = useRef<boolean>(false);
+
   const [lastOpenedQuestionId, setLastOpenedQuestionId] = useState<string | null>(null);
 
-  // CompanyWise (Google roles/rounds/sections) state & scroll preservation
   const [companyRoleId, setCompanyRoleId] = useState<CompanyRoleId>('data-engineer');
   const [companyRoundId, setCompanyRoundId] = useState<string | 'ALL'>('ALL');
   const [companySectionId, setCompanySectionId] = useState<CompanySectionId>('all');
@@ -147,7 +420,8 @@ export default function App() {
   );
   const companyScrollYRef = useRef<number>(0);
   const shouldRestoreCompanyScrollRef = useRef<boolean>(false);
-  const [workspaceReturnTab, setWorkspaceReturnTab] = useState<'bank' | 'companywise'>('bank');
+
+  const [workspaceReturnTab, setWorkspaceReturnTab] = useState<WorkspaceReturnTab>('bank');
 
   const [mcqTrackId, setMcqTrackId] = useState<TrackId>('concepts');
   const [activeQuestion, setActiveQuestion] = useState<Question>(QUESTIONS_BY_TRACK.sql[0]);
@@ -155,8 +429,10 @@ export default function App() {
   const [customMockOverride, setCustomMockOverride] = useState<MockInterviewRound | null>(null);
   const [launchPlainTextDocMode, setLaunchPlainTextDocMode] = useState(false);
   const [activeQuestContext, setActiveQuestContext] = useState<QuestLevelContext | null>(null);
-  const [workspaceSubView, setWorkspaceSubView] = useState<'challenge' | 'briefing'>('challenge');
-  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceViewMode>('question');
+  const [workspaceMode, setWorkspaceMode] = useState<WorkspaceViewMode>('solve');
+  const [solutionApproachIdx, setSolutionApproachIdx] = useState(0);
+  const [showSubmissionsAndNotes, setShowSubmissionsAndNotes] = useState(false);
+  const [discussionInput, setDiscussionInput] = useState('');
   const [behavioralStoryBankTrigger, setBehavioralStoryBankTrigger] = useState(0);
 
   const [progress, setProgress] = useState<UserProgressState>(() => loadProgress());
@@ -184,20 +460,65 @@ export default function App() {
     [previewTheme]
   );
 
+  const activeFontMeta = useMemo(
+    () => FONT_PRESETS.find((f) => f.id === fontPreset) || FONT_PRESETS[0],
+    [fontPreset]
+  );
+
+  // Sync active theme live into CSS custom properties + html.dark
   useEffect(() => {
     const root = document.documentElement;
     const meta = THEME_OPTIONS.find((t) => t.id === effectiveTheme) || THEME_OPTIONS[0];
-    if (meta.isDark) {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
+    root.classList.toggle('dark', meta.isDark);
     root.setAttribute('data-theme', effectiveTheme);
+
+    const accentRgb = hexToRgbString(meta.accent);
+    const defaultHero = meta.isDark
+      ? shiftHexBrightness(meta.elevated, 6)
+      : shiftHexBrightness(meta.secondary, 4);
+    const defaultKpi1 = meta.isDark ? meta.card : meta.sidebar;
+    const defaultKpi2 = meta.isDark ? shiftHexBrightness(meta.card, 4) : meta.secondary;
+    const defaultKpi3 = meta.isDark ? shiftHexBrightness(meta.elevated, -2) : meta.elevated;
+    const defaultKpi4 = meta.isDark ? meta.sidebar : shiftHexBrightness(meta.sidebar, 8);
+
+    root.style.setProperty('--bg-frame', meta.frame);
+    root.style.setProperty('--bg-canvas', meta.canvas);
+    root.style.setProperty('--bg-surface', meta.surface);
+    root.style.setProperty('--bg-elevated', meta.elevated);
+    root.style.setProperty('--bg-card', meta.card);
+    root.style.setProperty('--bg-sidebar', meta.sidebar);
+    root.style.setProperty('--bg-secondary', meta.secondary);
+    root.style.setProperty('--bg-editor', meta.isDark ? shiftHexBrightness(meta.frame, -4) : shiftHexBrightness(meta.surface, 3));
+    root.style.setProperty('--bg-hero', meta.heroBg || defaultHero);
+    root.style.setProperty('--bg-kpi-1', meta.kpi1 || defaultKpi1);
+    root.style.setProperty('--bg-kpi-2', meta.kpi2 || defaultKpi2);
+    root.style.setProperty('--bg-kpi-3', meta.kpi3 || defaultKpi3);
+    root.style.setProperty('--bg-kpi-4', meta.kpi4 || defaultKpi4);
+    root.style.setProperty('--border-subtle', meta.border);
+    root.style.setProperty('--text-primary', meta.text);
+    root.style.setProperty('--text-secondary', meta.textSecondary);
+    root.style.setProperty('--text-muted', meta.textSecondary);
+    root.style.setProperty('--accent-primary', meta.accent);
+    root.style.setProperty('--accent-hover', shiftHexBrightness(meta.accent, meta.isDark ? 12 : -14));
+    root.style.setProperty('--accent-ink', meta.isDark ? shiftHexBrightness(meta.accent, 18) : shiftHexBrightness(meta.accent, -16));
+    root.style.setProperty('--accent-secondary', meta.secondaryAccent);
+    root.style.setProperty('--accent-contrast', getAccentContrast(meta.accent));
+    root.style.setProperty('--accent-rgb', accentRgb);
+    root.style.setProperty('--accent-glow', `rgba(${accentRgb}, ${meta.isDark ? 0.34 : 0.24})`);
   }, [effectiveTheme]);
 
   useEffect(() => {
     saveTheme(theme);
   }, [theme]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute('data-font-preset', fontPreset);
+    root.style.setProperty('--app-font-heading', activeFontMeta.headingFont);
+    root.style.setProperty('--app-font-body', activeFontMeta.bodyFont);
+    root.style.setProperty('--app-font-mono', activeFontMeta.monoFont);
+    saveFontPreset(fontPreset);
+  }, [fontPreset, activeFontMeta]);
 
   useEffect(() => {
     saveThemeScheduler(schedulerConfig);
@@ -210,16 +531,6 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [schedulerConfig]);
 
-  const activeFontMeta = useMemo(
-    () => FONT_PRESETS.find((f) => f.id === fontPreset) || FONT_PRESETS[0],
-    [fontPreset]
-  );
-
-  useEffect(() => {
-    document.documentElement.setAttribute('data-font-preset', fontPreset);
-    saveFontPreset(fontPreset);
-  }, [fontPreset]);
-
   const cancelStudyVoice = useCallback(() => {
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
@@ -230,22 +541,102 @@ export default function App() {
     }
   }, []);
 
+  const navigateTab = useCallback(
+    (tab: AppTab) => {
+      cancelStudyVoice();
+      setActiveTab(tab);
+      setMobileSidebarOpen(false);
+      setShowProgressPopover(false);
+      setShowNotificationsPopover(false);
+      setShowThemePopover(false);
+    },
+    [cancelStudyVoice]
+  );
+
+  const openAppearanceStudio = (tab: 'themes' | 'fonts' | 'backup') => {
+    setStudioInitialTab(tab);
+    setShowProgressPopover(false);
+    setShowThemePopover(false);
+    setShowThemeMenu(true);
+  };
+
+  const hasMountedNavSyncRef = useRef(false);
+  useEffect(() => {
+    if (!hasMountedNavSyncRef.current) {
+      hasMountedNavSyncRef.current = true;
+      return;
+    }
+    if (activeTab !== 'bank' && activeTab !== 'leetneet' && activeTab !== 'companywise') {
+      return;
+    }
+    const nextTab = activeTab;
+    const nextTrack: TrackId = nextTab === 'leetneet' ? 'leetneet' : selectedTrackId;
+    const nextPage =
+      nextTab === 'leetneet'
+        ? leetneetFilters.page
+        : nextTab === 'companywise'
+        ? companyFilters.page
+        : bankFilters.page;
+
+    setProgress((prev) => {
+      const cur = prev.lastActiveContext;
+      if (
+        cur &&
+        cur.tab === nextTab &&
+        cur.trackId === nextTrack &&
+        cur.page === nextPage &&
+        cur.companyRoleId === (nextTab === 'companywise' ? companyRoleId : cur.companyRoleId)
+      ) {
+        return prev;
+      }
+      return saveLastActiveContext(prev, {
+        tab: nextTab,
+        trackId: nextTrack,
+        page: nextPage,
+        questionId: cur?.questionId,
+        companyRoleId: nextTab === 'companywise' ? companyRoleId : cur?.companyRoleId,
+        updatedAt: new Date().toISOString(),
+      });
+    });
+  }, [
+    activeTab,
+    selectedTrackId,
+    bankFilters.page,
+    leetneetFilters.page,
+    companyFilters.page,
+    companyRoleId,
+  ]);
+
   const openQuestionInWorkspace = (
     q: Question,
     options?: {
       plainTextDocMode?: boolean;
       questContext?: QuestLevelContext;
       preserveBankScroll?: boolean;
-      sourceTab?: 'bank' | 'companywise';
+      sourceTab?: WorkspaceReturnTab;
     }
   ) => {
     cancelStudyVoice();
-    const resolvedSourceTab =
+    const resolvedSourceTab: WorkspaceReturnTab =
       options?.sourceTab ||
       (activeTab === 'companywise'
         ? 'companywise'
+        : activeTab === 'leetneet'
+        ? 'leetneet'
+        : activeTab === 'study-plan'
+        ? 'study-plan'
+        : activeTab === 'career-tracks'
+        ? 'career-tracks'
+        : activeTab === 'assessments'
+        ? 'assessments'
+        : activeTab === 'tracker-notes'
+        ? 'tracker-notes'
+        : activeTab === 'dashboard'
+        ? 'dashboard'
         : activeTab === 'workspace'
         ? workspaceReturnTab
+        : q.trackId === 'leetneet'
+        ? 'leetneet'
         : 'bank');
     setWorkspaceReturnTab(resolvedSourceTab);
 
@@ -256,6 +647,13 @@ export default function App() {
       shouldRestoreBankScrollRef.current = false;
     }
 
+    if (activeTab === 'leetneet') {
+      leetneetScrollYRef.current = window.scrollY;
+      shouldRestoreLeetneetScrollRef.current = true;
+    } else if (!options?.preserveBankScroll) {
+      shouldRestoreLeetneetScrollRef.current = false;
+    }
+
     if (activeTab === 'companywise') {
       companyScrollYRef.current = window.scrollY;
       shouldRestoreCompanyScrollRef.current = true;
@@ -263,7 +661,11 @@ export default function App() {
       shouldRestoreCompanyScrollRef.current = false;
     }
 
-    if (resolvedSourceTab !== 'companywise' && q.trackId !== selectedTrackId) {
+    if (
+      resolvedSourceTab === 'bank' &&
+      q.trackId !== 'leetneet' &&
+      q.trackId !== selectedTrackId
+    ) {
       setSelectedTrackId(q.trackId);
       setBankFilters(createDefaultBankFilters());
       bankScrollYRef.current = 0;
@@ -271,10 +673,44 @@ export default function App() {
     }
 
     setLastOpenedQuestionId(q.id);
+    const nextContextTab: 'bank' | 'leetneet' | 'companywise' =
+      resolvedSourceTab === 'companywise'
+        ? 'companywise'
+        : resolvedSourceTab === 'leetneet'
+        ? 'leetneet'
+        : 'bank';
+    const nextTrackId =
+      nextContextTab === 'leetneet'
+        ? 'leetneet'
+        : nextContextTab === 'bank' && q.trackId !== 'leetneet'
+        ? q.trackId
+        : selectedTrackId;
+    const nextPage =
+      nextContextTab === 'leetneet'
+        ? leetneetFilters.page
+        : nextContextTab === 'companywise'
+        ? companyFilters.page
+        : nextContextTab === 'bank' && q.trackId !== selectedTrackId
+        ? 1
+        : bankFilters.page;
+
+    setProgress((prev) =>
+      saveLastActiveContext(prev, {
+        tab: nextContextTab,
+        trackId: nextTrackId,
+        page: nextPage,
+        questionId: q.id,
+        companyRoleId: nextContextTab === 'companywise' ? companyRoleId : undefined,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+
     setLaunchPlainTextDocMode(Boolean(options?.plainTextDocMode));
     setActiveQuestContext(options?.questContext || null);
-    setWorkspaceSubView('challenge');
-    setWorkspaceMode('question');
+    setWorkspaceMode('solve');
+    setSolutionApproachIdx(0);
+    setShowSubmissionsAndNotes(false);
+    setDiscussionInput('');
     setActiveQuestion(q);
     setCodeBuffer(q.starterCode || '');
     setConceptualBuffer('');
@@ -283,6 +719,7 @@ export default function App() {
     setSchemaTables(q.modelingSpec?.starterTables || []);
     setSchemaRelations([]);
     setActiveTab('workspace');
+    setMobileSidebarOpen(false);
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
@@ -290,19 +727,71 @@ export default function App() {
     setProgress((prev) => markQuestBriefingRead(prev, levelId, read));
   };
 
-  const handleSelectTrack = (trackId: TrackId) => {
+  const handleSelectTrack = (
+    trackId: TrackId,
+    options?: { preservePage?: boolean; confidence?: StudyConfidenceTag }
+  ) => {
     cancelStudyVoice();
+    setMobileSidebarOpen(false);
+    if (trackId === 'leetneet') {
+      if (!options?.preservePage) {
+        setLeetneetFilters(createDefaultBankFilters());
+      }
+      if (options?.confidence) {
+        setLeetneetFilters((prev) => ({
+          ...prev,
+          confidenceFilter: options.confidence!,
+          page: 1,
+        }));
+      }
+      leetneetScrollYRef.current = 0;
+      shouldRestoreLeetneetScrollRef.current = false;
+      setActiveTab('leetneet');
+      return;
+    }
     if (trackId !== selectedTrackId) {
       setSelectedTrackId(trackId);
-      setBankFilters(createDefaultBankFilters());
+      setBankFilters({
+        ...createDefaultBankFilters(),
+        ...(options?.confidence ? { confidenceFilter: options.confidence } : {}),
+      });
       bankScrollYRef.current = 0;
       shouldRestoreBankScrollRef.current = false;
-    } else {
+    } else if (options?.confidence) {
+      setBankFilters((prev) => ({
+        ...prev,
+        confidenceFilter: options.confidence!,
+        page: 1,
+      }));
+      bankScrollYRef.current = 0;
+      shouldRestoreBankScrollRef.current = false;
+    } else if (!options?.preservePage) {
       setBankFilters((prev) => ({ ...prev, page: 1 }));
       bankScrollYRef.current = 0;
       shouldRestoreBankScrollRef.current = false;
     }
     setActiveTab('bank');
+  };
+
+  const handleLaunchStudyPlanTask = (task: StudyPlanTask) => {
+    if (task.actionType === 'leetneet') {
+      handleSelectTrack('leetneet');
+    } else if (task.actionType === 'role-mcqs') {
+      setRoleMcqInitialMode(task.targetTrackId === 'genai' ? 'ce-100' : 'de-100');
+      navigateTab('role-mcqs');
+    } else if (task.actionType === 'mocks') {
+      setCustomMockOverride(null);
+      setActiveMockNumber(null);
+      navigateTab('assessments');
+    } else if (task.actionType === 'career-tracks') {
+      setCareerSubTab('google-de');
+      navigateTab('career-tracks');
+    } else if (task.actionType === 'companywise') {
+      handleSelectCompanyRole('cloud-engineer-data-ai');
+      navigateTab('companywise');
+    } else {
+      handleSelectTrack(task.targetTrackId);
+    }
   };
 
   const handleUpdateBankFilters = useCallback(
@@ -314,6 +803,7 @@ export default function App() {
           next.selectedConcept !== prev.selectedConcept ||
           next.selectedPattern !== prev.selectedPattern ||
           next.selectedSubCluster !== prev.selectedSubCluster ||
+          next.selectedApproachType !== prev.selectedApproachType ||
           next.statusFilter !== prev.statusFilter ||
           next.confidenceFilter !== prev.confidenceFilter ||
           next.selectedDiffs.join('|') !== prev.selectedDiffs.join('|') ||
@@ -328,46 +818,79 @@ export default function App() {
     []
   );
 
-  const handleSelectCompanyRole = useCallback((nextRole: CompanyRoleId) => {
-    cancelStudyVoice();
-    setCompanyRoleId(nextRole);
-    setCompanyRoundId('ALL');
-    setCompanySectionId('all');
-    setCompanyRoleRelatedSubjectId('all');
-    setCompanyFilters(createDefaultCompanyWiseFilters());
-    companyScrollYRef.current = 0;
-    shouldRestoreCompanyScrollRef.current = false;
-  }, [cancelStudyVoice]);
+  const handleUpdateLeetneetFilters = useCallback(
+    (updater: (prev: QuestionBankFilterState) => QuestionBankFilterState) => {
+      setLeetneetFilters((prev) => {
+        const next = updater(prev);
+        const filterChanged =
+          next.searchQuery !== prev.searchQuery ||
+          next.selectedConcept !== prev.selectedConcept ||
+          next.selectedPattern !== prev.selectedPattern ||
+          next.selectedSubCluster !== prev.selectedSubCluster ||
+          next.selectedApproachType !== prev.selectedApproachType ||
+          next.statusFilter !== prev.statusFilter ||
+          next.confidenceFilter !== prev.confidenceFilter ||
+          next.selectedDiffs.join('|') !== prev.selectedDiffs.join('|') ||
+          next.selectedCompanies.join('|') !== prev.selectedCompanies.join('|');
+        if (filterChanged || next.page !== prev.page) {
+          leetneetScrollYRef.current = 0;
+          shouldRestoreLeetneetScrollRef.current = false;
+        }
+        return filterChanged ? { ...next, page: 1 } : next;
+      });
+    },
+    []
+  );
 
-  const handleSelectCompanyRound = useCallback((nextRound: string | 'ALL') => {
-    cancelStudyVoice();
-    setCompanyRoundId(nextRound);
-    setCompanySectionId('all');
-    setCompanyRoleRelatedSubjectId('all');
-    setCompanyFilters((prev) => ({ ...prev, page: 1 }));
-    companyScrollYRef.current = 0;
-    shouldRestoreCompanyScrollRef.current = false;
-  }, [cancelStudyVoice]);
+  const handleSelectCompanyRole = useCallback(
+    (nextRole: CompanyRoleId) => {
+      cancelStudyVoice();
+      setCompanyRoleId(nextRole);
+      setCompanyRoundId('ALL');
+      setCompanySectionId('all');
+      setCompanyRoleRelatedSubjectId('all');
+      setCompanyFilters(createDefaultCompanyWiseFilters());
+      companyScrollYRef.current = 0;
+      shouldRestoreCompanyScrollRef.current = false;
+    },
+    [cancelStudyVoice]
+  );
 
-  const handleSelectCompanySection = useCallback((nextSection: CompanySectionId) => {
-    cancelStudyVoice();
-    setCompanySectionId(nextSection);
-    setCompanyRoleRelatedSubjectId('all');
-    setCompanyRoundId((prevRound) => {
-      if (prevRound === 'ALL' || nextSection === 'all' || nextSection === '100-mcqs') {
-        return nextSection === '100-mcqs' ? 'ALL' : prevRound;
-      }
-      const role = getGoogleRoleSpec(companyRoleId);
-      const roundMeta = role.rounds.find((r) => r.id === prevRound);
-      if (roundMeta && !roundMeta.sectionsCovered.includes(nextSection)) {
-        return 'ALL';
-      }
-      return prevRound;
-    });
-    setCompanyFilters((prev) => ({ ...prev, page: 1 }));
-    companyScrollYRef.current = 0;
-    shouldRestoreCompanyScrollRef.current = false;
-  }, [cancelStudyVoice, companyRoleId]);
+  const handleSelectCompanyRound = useCallback(
+    (nextRound: string | 'ALL') => {
+      cancelStudyVoice();
+      setCompanyRoundId(nextRound);
+      setCompanySectionId('all');
+      setCompanyRoleRelatedSubjectId('all');
+      setCompanyFilters((prev) => ({ ...prev, page: 1 }));
+      companyScrollYRef.current = 0;
+      shouldRestoreCompanyScrollRef.current = false;
+    },
+    [cancelStudyVoice]
+  );
+
+  const handleSelectCompanySection = useCallback(
+    (nextSection: CompanySectionId) => {
+      cancelStudyVoice();
+      setCompanySectionId(nextSection);
+      setCompanyRoleRelatedSubjectId('all');
+      setCompanyRoundId((prevRound) => {
+        if (prevRound === 'ALL' || nextSection === 'all' || nextSection === '100-mcqs') {
+          return nextSection === '100-mcqs' ? 'ALL' : prevRound;
+        }
+        const role = getGoogleRoleSpec(companyRoleId);
+        const roundMeta = role.rounds.find((r) => r.id === prevRound);
+        if (roundMeta && !roundMeta.sectionsCovered.includes(nextSection)) {
+          return 'ALL';
+        }
+        return prevRound;
+      });
+      setCompanyFilters((prev) => ({ ...prev, page: 1 }));
+      companyScrollYRef.current = 0;
+      shouldRestoreCompanyScrollRef.current = false;
+    },
+    [cancelStudyVoice, companyRoleId]
+  );
 
   const handleSelectCompanyRoleRelatedSubject = useCallback(
     (nextSubjectId: string) => {
@@ -441,7 +964,7 @@ export default function App() {
       const mockNum = match ? Number(match[1]) : 1;
       setCustomMockOverride(null);
       setActiveMockNumber(mockNum);
-      setActiveTab('assessments');
+      navigateTab('assessments');
       return;
     }
     const q = ALL_QUESTIONS.find((x) => x.id === item.itemId);
@@ -454,7 +977,7 @@ export default function App() {
     const customMock = buildWeakSpotCustomMock(weakTrackIds);
     setCustomMockOverride(customMock);
     setActiveMockNumber(null);
-    setActiveTab('assessments');
+    navigateTab('assessments');
   };
 
   const triggerCopilotPrompt = (prompt: string, conceptOverride?: string) => {
@@ -487,6 +1010,11 @@ export default function App() {
     return filterQuestionsForBank(base, selectedTrackId, bankFilters, progress);
   }, [selectedTrackId, dsaCoreQuestions, bankFilters, progress]);
 
+  const activeLeetneetFilteredQuestions = useMemo(() => {
+    const base = QUESTIONS_BY_TRACK.leetneet || [];
+    return filterQuestionsForBank(base, 'leetneet', leetneetFilters, progress);
+  }, [leetneetFilters, progress]);
+
   const activeCompanyFilteredQuestions = useMemo(
     () =>
       filterCompanyWiseEntries(
@@ -515,6 +1043,12 @@ export default function App() {
       return activeCompanyFilteredQuestions;
     }
     if (
+      workspaceReturnTab === 'leetneet' &&
+      activeLeetneetFilteredQuestions.some((q) => q.id === activeQuestion.id)
+    ) {
+      return activeLeetneetFilteredQuestions;
+    }
+    if (
       activeQuestion.trackId === selectedTrackId &&
       activeBankFilteredQuestions.some((q) => q.id === activeQuestion.id)
     ) {
@@ -524,10 +1058,16 @@ export default function App() {
       activeQuestion.trackId === 'dsa'
         ? dsaCoreQuestions
         : QUESTIONS_BY_TRACK[activeQuestion.trackId] || ALL_QUESTIONS;
-    return filterQuestionsForBank(raw, activeQuestion.trackId, createDefaultBankFilters(), progress);
+    return filterQuestionsForBank(
+      raw,
+      activeQuestion.trackId,
+      createDefaultBankFilters(),
+      progress
+    );
   }, [
     workspaceReturnTab,
     activeCompanyFilteredQuestions,
+    activeLeetneetFilteredQuestions,
     activeQuestion,
     selectedTrackId,
     activeBankFilteredQuestions,
@@ -546,6 +1086,12 @@ export default function App() {
         if (syncedPage !== companyFilters.page) {
           setCompanyFilters((prev) => ({ ...prev, page: syncedPage }));
           shouldRestoreCompanyScrollRef.current = false;
+        }
+      } else if (workspaceReturnTab === 'leetneet') {
+        const syncedPage = Math.floor(nextIdx / QUESTION_BANK_PAGE_SIZE) + 1;
+        if (syncedPage !== leetneetFilters.page) {
+          setLeetneetFilters((prev) => ({ ...prev, page: syncedPage }));
+          shouldRestoreLeetneetScrollRef.current = false;
         }
       } else if (nextQ.trackId === selectedTrackId) {
         const syncedPage = Math.floor(nextIdx / QUESTION_BANK_PAGE_SIZE) + 1;
@@ -570,34 +1116,28 @@ export default function App() {
   );
 
   const copilotContext: CopilotContextSnapshot = useMemo(() => {
-    const effectiveTrackId = activeTab === 'mcq' ? mcqTrackId : selectedTrackId;
+    const effectiveTrackId =
+      activeTab === 'mcq' || activeTab === 'role-mcqs'
+        ? mcqTrackId
+        : activeTab === 'leetneet'
+        ? 'leetneet'
+        : selectedTrackId;
     const trackMeta = TRACKS.find((t) => t.id === effectiveTrackId);
     const dataset = activeQuestion.datasetId ? DATASETS[activeQuestion.datasetId] : undefined;
     const isWorkspace = activeTab === 'workspace';
-    const isMcq = activeTab === 'mcq' && activeMcqQuestion && activeMcqSet;
+    const isMcq = (activeTab === 'mcq' || activeTab === 'role-mcqs') && activeMcqQuestion && activeMcqSet;
 
     return {
       view:
-        activeTab === 'dashboard'
-          ? 'Progress & Readiness Dashboard'
-          : activeTab === 'quests'
-          ? 'Google Cloud DE Quest Roadmap'
-          : activeTab === 'bank'
-          ? `${TRACKS.length}-Track Question Bank`
-          : activeTab === 'mcq'
-          ? 'Interview-Grade MCQ Bank'
-          : activeTab === 'companywise'
-          ? `CompanyWise · Google (${getGoogleRoleSpec(companyRoleId).title})`
-          : activeTab === 'assessments'
-          ? activeMockNumber || customMockOverride
-            ? `Live Google Mock ${customMockOverride ? 'Custom Weak-Spot' : `#${activeMockNumber}`}`
-            : 'Assessment Hub'
-          : `${activeQuestion.workspaceType.toUpperCase()} Practice Workspace`,
+        ROUTE_TITLES[activeTab] ||
+        `${activeQuestion.workspaceType.toUpperCase()} Practice Workspace`,
       trackName: trackMeta?.name,
       questionTitle: isWorkspace
         ? activeQuestion.title
         : isMcq
-        ? `Set #${String(activeMcqSet.setNumber).padStart(2, '0')} Q${String(activeMcqQuestion.numberInSet).padStart(2, '0')}: ${activeMcqSet.title}`
+        ? `Set #${String(activeMcqSet.setNumber).padStart(2, '0')} Q${String(
+            activeMcqQuestion.numberInSet
+          ).padStart(2, '0')}: ${activeMcqSet.title}`
         : undefined,
       questionPrompt: isWorkspace
         ? activeQuestion.prompt
@@ -634,8 +1174,6 @@ export default function App() {
     activeQuestion,
     activeMcqQuestion,
     activeMcqSet,
-    activeMockNumber,
-    customMockOverride,
     activeConceptDrawer,
     codeBuffer,
     conceptualBuffer,
@@ -646,858 +1184,1790 @@ export default function App() {
 
   const solvedSet = useMemo(() => new Set(progress.solvedQuestionIds), [progress.solvedQuestionIds]);
 
-  return (
-    <div className="min-h-screen bg-frame text-primary p-2 sm:p-4 lg:p-6 transition-colors duration-300">
-      <div className="max-w-[1440px] mx-auto rounded-[28px] bg-surface border border-subtle shadow-soft overflow-x-clip flex flex-col min-h-[calc(100vh-3rem)] transition-colors duration-300">
-        {/* Top Navigation Bar */}
-        <header className="sticky top-0 z-30 border-b border-subtle bg-surface/95 backdrop-blur-md rounded-t-[28px]">
-          <div className="px-4 sm:px-6 h-14 flex items-center justify-between gap-2.5 xl:gap-4">
-            <button
-              onClick={() => setActiveTab('bank')}
-              className="text-sm lg:text-base font-display font-extrabold tracking-tight text-primary whitespace-nowrap shrink-0 flex items-center gap-1.5"
-            >
-              {effectiveTheme === 'coquette-aesthetic' ? (
-                <SatinBowSvg className="w-5 h-5 text-accent shrink-0" />
-              ) : (
-                <span className="text-accent">⚡</span>
-              )}
-              <span>DataForge DE</span>
-            </button>
+  const statusSummary = useMemo(() => {
+    let needsRevision = 0;
+    let mastered = 0;
+    const revisitQuestions: Question[] = [];
+    for (const q of ALL_QUESTIONS) {
+      const st = getResolvedQuestionStatus(progress, q.id);
+      if (st === 'Needs Revision') {
+        needsRevision += 1;
+        if (revisitQuestions.length < 6) revisitQuestions.push(q);
+      } else if (st === 'Mastered') {
+        mastered += 1;
+      }
+    }
+    return { needsRevision, mastered, revisitQuestions };
+  }, [progress]);
 
-            <nav className="flex items-center gap-2 lg:gap-3 xl:gap-4 text-xs lg:text-[13px] font-medium overflow-x-auto min-w-0">
-              {(
-                [
-                  { id: 'dashboard', label: '📊 Dashboard' },
-                  { id: 'quests', label: '🗺️ Quest Roadmap' },
-                  { id: 'bank', label: '📚 Question Bank' },
-                  { id: 'companywise', label: '🏢 CompanyWise' },
-                  { id: 'mcq', label: '📝 MCQ Bank' },
-                  { id: 'workspace', label: '⚡ Workspace' },
-                  { id: 'assessments', label: '🎯 Assessments' },
-                ] as const
-              ).map((nav) => {
-                const active = activeTab === nav.id;
-                return (
+  const dueSm2Items = useMemo(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    return Object.values(progress.sm2Queue || {})
+      .filter((item) => item.nextReviewDate <= today)
+      .sort((a, b) => a.nextReviewDate.localeCompare(b.nextReviewDate));
+  }, [progress.sm2Queue]);
+
+  const totalNotificationsCount = dueSm2Items.length + statusSummary.needsRevision;
+
+  const globalSearchResults = useMemo(() => {
+    const raw = globalSearchQuery.trim().toLowerCase();
+    if (raw.length < 2) return null;
+    const isHashMatch = raw.startsWith('#');
+    const numQuery = isHashMatch ? raw.slice(1) : raw;
+
+    const matchedQuestions = [...ALL_QUESTIONS, ...GOOGLE_REAL_QUESTIONS]
+      .filter((q, idx, arr) => arr.findIndex((x) => x.id === q.id) === idx)
+      .filter((q) => {
+        if (isHashMatch && q.leetcodeNumber) {
+          return String(q.leetcodeNumber) === numQuery;
+        }
+        return (
+          q.title.toLowerCase().includes(raw) ||
+          q.concept.toLowerCase().includes(raw) ||
+          q.tags.some((t) => t.toLowerCase().includes(raw)) ||
+          q.company.toLowerCase().includes(raw) ||
+          (q.leetcodeNumber && String(q.leetcodeNumber) === numQuery)
+        );
+      })
+      .slice(0, 6);
+
+    const matchedCompanies = TIER1_COMPANIES.filter(
+      (c) =>
+        c.name.toLowerCase().includes(raw) ||
+        c.coreStack.some((s) => s.toLowerCase().includes(raw))
+    ).slice(0, 4);
+
+    const matchedModules = EXPLICIT_TECH_MODULE_SHORTCUTS.filter(
+      (m) =>
+        m.label.toLowerCase().includes(raw) ||
+        m.shortLabel.toLowerCase().includes(raw) ||
+        m.description.toLowerCase().includes(raw)
+    );
+
+    const matchedStages = GOOGLE_DE_16_STAGES.filter(
+      (s) =>
+        s.title.toLowerCase().includes(raw) ||
+        s.coreConcepts.some((t) => t.toLowerCase().includes(raw))
+    ).slice(0, 3);
+
+    return {
+      questions: matchedQuestions,
+      companies: matchedCompanies,
+      modules: matchedModules,
+      stages: matchedStages,
+    };
+  }, [globalSearchQuery]);
+
+  const targetDateIso = progress.targetInterviewDate || getDefaultTargetInterviewDate();
+  const sprintDaysLeft = useMemo(() => {
+    const todayMs = new Date().setHours(0, 0, 0, 0);
+    const targetMs = new Date(`${targetDateIso}T00:00:00`).getTime();
+    return Math.max(1, Math.ceil((targetMs - todayMs) / (1000 * 60 * 60 * 24)));
+  }, [targetDateIso]);
+
+  const studyHorizon =
+    progress.studyPlanHorizon === 60 || progress.studyPlanHorizon === 90
+      ? progress.studyPlanHorizon
+      : 30;
+  const horizonTasksCount = useMemo(
+    () => STUDY_PLAN_TASKS.filter((t) => t.horizon === studyHorizon).length,
+    [studyHorizon]
+  );
+
+  const handleReturnFromWorkspace = () => {
+    cancelStudyVoice();
+    setActiveTab(workspaceReturnTab);
+  };
+
+  const handleQuickExportJson = () => {
+    const json = exportProgressJson(progress);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `dataforge-de-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const renderSidebarBody = () => (
+    <div className="flex flex-col h-full justify-between gap-4">
+      <div className="space-y-4">
+        {/* Top Avatar + Greeting (Reference-Locked) */}
+        <div className="px-1 pt-1 flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 clay-squircle overflow-hidden bg-elevated shrink-0">
+              {!avatarImgFailed ? (
+                <img
+                  src="/src/assets/images/avatar_divya_3d_1796571379183.jpg"
+                  alt="Divya 3D clay avatar"
+                  referrerPolicy="no-referrer"
+                  onError={() => setAvatarImgFailed(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center bg-accent text-accent-contrast font-display font-extrabold text-sm">
+                  D
+                </div>
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="font-display text-sm font-extrabold text-primary truncate">
+                Hi, Divya!
+              </div>
+              <div className="text-[11px] font-medium text-muted truncate">
+                DataForge DE · L4/L5
+              </div>
+            </div>
+          </div>
+          <span className="px-2 py-0.5 rounded-full bg-elevated border border-subtle text-[10px] font-bold text-accent shrink-0">
+            Local
+          </span>
+        </div>
+
+        {/* Workspace Navigation with Raised Clay Active Pill */}
+        <nav aria-label="Workspace Views" className="space-y-1.5">
+          {[
+            {
+              id: 'dashboard' as AppTab,
+              label: 'Dashboard',
+              icon: LayoutDashboard,
+              active: activeTab === 'dashboard',
+            },
+            {
+              id: 'study-plan' as AppTab,
+              label: 'Study Plan',
+              badge: `${studyHorizon}d`,
+              icon: CalendarClock,
+              active: activeTab === 'study-plan',
+            },
+            {
+              id: 'career-tracks' as AppTab,
+              label: 'Career Tracks',
+              badge: '16',
+              icon: Compass,
+              active: activeTab === 'career-tracks',
+            },
+            {
+              id: 'companywise' as AppTab,
+              label: 'CompanyWise',
+              badge: 'Google',
+              icon: Building2,
+              active:
+                activeTab === 'companywise' ||
+                (activeTab === 'workspace' && workspaceReturnTab === 'companywise'),
+            },
+            {
+              id: 'role-mcqs' as AppTab,
+              label: '100 Role MCQs',
+              icon: BookOpen,
+              active: activeTab === 'role-mcqs' || activeTab === 'mcq',
+            },
+            {
+              id: 'assessments' as AppTab,
+              label: 'Mocks & Revision',
+              icon: Trophy,
+              active: activeTab === 'assessments',
+            },
+            {
+              id: 'tracker-notes' as AppTab,
+              label: 'Job Tracker & Notes',
+              icon: Briefcase,
+              active: activeTab === 'tracker-notes',
+            },
+          ].map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigateTab(item.id)}
+                className={`w-full px-3.5 py-2.5 text-left text-xs flex items-center justify-between gap-2 transition-all cursor-pointer ${
+                  item.active
+                    ? 'clay-nav-active font-bold text-primary'
+                    : 'rounded-full border border-transparent text-muted hover:bg-elevated/55 hover:text-primary font-semibold'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Icon
+                    className={`w-4 h-4 shrink-0 ${
+                      item.active ? 'text-accent' : 'text-muted'
+                    }`}
+                  />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {item.badge && (
+                  <span className="px-2 py-0.5 rounded-full bg-secondary border border-subtle text-[10px] font-mono font-bold text-muted shrink-0">
+                    {item.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Practice Modules — 10 Squircle Clay Icon Entries */}
+        <div className="pt-2.5 border-t border-subtle space-y-1.5">
+          <div className="px-2 text-[10px] font-bold uppercase tracking-wider text-muted">
+            Practice Modules
+          </div>
+
+          <div className="space-y-1">
+            {SIDEBAR_CORE_MODULES.map((mod) => {
+              const Icon = mod.icon;
+              const isMoreActive =
+                mod.isMoreTopics &&
+                activeTab === 'bank' &&
+                MORE_TOPIC_ITEMS.some((m) => m.trackId === selectedTrackId);
+              const isSelected = mod.isMoreTopics
+                ? showMoreTopics || isMoreActive
+                : (mod.trackId === 'leetneet' &&
+                    (activeTab === 'leetneet' ||
+                      (activeTab === 'workspace' && workspaceReturnTab === 'leetneet'))) ||
+                  (activeTab === 'bank' && selectedTrackId === mod.trackId) ||
+                  (activeTab === 'workspace' &&
+                    workspaceReturnTab === 'bank' &&
+                    activeQuestion.trackId === mod.trackId);
+
+              return (
+                <div key={mod.id}>
                   <button
-                    key={nav.id}
+                    type="button"
                     onClick={() => {
-                      cancelStudyVoice();
-                      setActiveTab(nav.id);
+                      if (mod.isMoreTopics) {
+                        setShowMoreTopics((v) => !v);
+                      } else {
+                        handleSelectTrack(mod.trackId);
+                      }
                     }}
-                    className={`py-1.5 px-1 border-b-2 transition-colors whitespace-nowrap shrink-0 ${
-                      active
-                        ? 'border-accent text-primary font-semibold'
-                        : 'border-transparent text-muted hover:text-primary'
+                    className={`w-full px-2.5 py-2 text-left flex items-center gap-2.5 transition-all cursor-pointer ${
+                      isSelected
+                        ? 'clay-nav-active'
+                        : 'rounded-2xl border border-transparent hover:bg-elevated/55'
                     }`}
                   >
-                    {nav.label}
-                  </button>
-                );
-              })}
-            </nav>
-
-            <div className="flex items-center gap-1.5 shrink-0 relative">
-              {(showFontMenu || showSettingsMenu) && (
-                <div
-                  aria-hidden="true"
-                  onClick={() => {
-                    setShowFontMenu(false);
-                    setShowSettingsMenu(false);
-                  }}
-                  className="fixed inset-0 z-40"
-                />
-              )}
-
-              {/* Aa 13-Preset Typography Switcher */}
-              <div className="relative">
-                <button
-                  onClick={() => {
-                    setShowSettingsMenu(false);
-                    setShowFontMenu((v) => !v);
-                  }}
-                  aria-label="Switch Typography Preset"
-                  aria-expanded={showFontMenu}
-                  title={`Typography: ${activeFontMeta.label}`}
-                  className="btn-tactile px-2 py-1.5 rounded-xl border border-subtle bg-card hover:border-accent text-xs font-bold flex items-center gap-1 text-primary whitespace-nowrap"
-                >
-                  <Type className="w-3.5 h-3.5 text-accent" />
-                  <span>Aa</span>
-                  <ChevronDown className="w-3 h-3 text-muted" />
-                </button>
-                {showFontMenu && (
-                  <div className="absolute right-0 mt-2 w-80 sm:w-96 max-h-[72vh] flex flex-col rounded-2xl border border-subtle bg-surface shadow-soft z-50 overflow-hidden">
-                    <div className="px-3.5 py-2.5 border-b border-subtle bg-secondary flex items-center justify-between gap-2 shrink-0">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-muted">
-                        Typography Presets ({FONT_PRESETS.length})
-                      </span>
-                      <span className="text-[11px] font-semibold text-accent truncate">
-                        {activeFontMeta.label}
-                      </span>
+                    <div
+                      className="w-8 h-8 clay-squircle flex items-center justify-center shrink-0"
+                      style={{
+                        backgroundColor: `${mod.color}24`,
+                        color: mod.color,
+                      }}
+                    >
+                      <Icon className="w-4 h-4" />
                     </div>
-                    <div className="overflow-y-auto p-2 space-y-1.5">
-                      {FONT_PRESETS.map((fp) => {
-                        const selected = fontPreset === fp.id;
+                    <div className="min-w-0 flex-1 leading-tight">
+                      <div className="text-[12px] font-bold text-primary truncate">
+                        {mod.title}
+                      </div>
+                      <div className="text-[10px] text-muted truncate mt-0.5">
+                        {mod.subtitle}
+                      </div>
+                    </div>
+                    {mod.isMoreTopics ? (
+                      showMoreTopics ? (
+                        <ChevronUp className="w-3.5 h-3.5 text-muted shrink-0" />
+                      ) : (
+                        <ChevronDown className="w-3.5 h-3.5 text-muted shrink-0" />
+                      )
+                    ) : null}
+                  </button>
+
+                  {mod.isMoreTopics && showMoreTopics && (
+                    <div className="mt-1 ml-3 pl-2.5 border-l border-subtle space-y-1">
+                      {MORE_TOPIC_ITEMS.map((sub) => {
+                        const subActive = activeTab === 'bank' && selectedTrackId === sub.trackId;
                         return (
                           <button
-                            key={fp.id}
-                            onClick={() => {
-                              setFontPreset(fp.id);
-                              setShowFontMenu(false);
-                            }}
-                            className={`w-full text-left px-3 py-2.5 rounded-xl border transition-colors ${
-                              selected
-                                ? 'bg-secondary border-accent text-primary'
-                                : 'border-transparent hover:bg-card hover:border-subtle text-primary'
+                            key={sub.trackId}
+                            type="button"
+                            onClick={() => handleSelectTrack(sub.trackId)}
+                            className={`w-full px-2.5 py-1.5 rounded-full text-left text-[11px] flex items-center justify-between gap-2 cursor-pointer ${
+                              subActive
+                                ? 'bg-accent/15 text-accent font-bold'
+                                : 'text-muted hover:text-primary hover:bg-elevated/50'
                             }`}
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-card border border-subtle text-muted tabular-nums shrink-0">
-                                  {String(fp.order).padStart(2, '0')}
-                                </span>
-                                <span
-                                  className="text-sm font-bold truncate"
-                                  style={{ fontFamily: fp.headingFont }}
-                                >
-                                  {fp.label}
-                                </span>
-                              </div>
-                              {selected && <Check className="w-3.5 h-3.5 text-accent shrink-0" />}
-                            </div>
-                            <div
-                              className="mt-0.5 text-[10px] text-muted truncate"
-                              style={{ fontFamily: fp.bodyFont }}
-                            >
-                              {fp.desc}
-                            </div>
-                            <div className="mt-2 rounded-lg border border-subtle bg-card px-2.5 py-1.5 space-y-0.5">
-                              <div className="flex items-center justify-between gap-2">
-                                <span
-                                  className="text-[11px] font-semibold text-primary truncate"
-                                  style={{ fontFamily: fp.headingFont }}
-                                >
-                                  {fp.sampleHeadline}
-                                </span>
-                                <span
-                                  className="text-[10px] text-muted shrink-0"
-                                  style={{ fontFamily: fp.bodyFont }}
-                                >
-                                  UI Prose
-                                </span>
-                              </div>
-                              <div
-                                className="text-[10px] text-accent truncate"
-                                style={{ fontFamily: fp.monoFont }}
-                              >
-                                {fp.sampleCode}
-                              </div>
-                            </div>
+                            <span className="truncate">{sub.label}</span>
+                            <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-card border border-subtle shrink-0">
+                              {sub.badge}
+                            </span>
                           </button>
                         );
                       })}
                     </div>
-                  </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Bottom Highlight Promo / Sprint Card */}
+      <div className="clay-hero p-4 space-y-3">
+        <div className="flex items-center gap-2.5">
+          <MascotBuddySvg />
+          <div className="min-w-0">
+            <div className="font-display text-sm font-extrabold text-primary">
+              You&apos;ve got this!
+            </div>
+            <div className="text-[11px] font-medium text-muted leading-snug tabular-nums">
+              {sprintDaysLeft}d to target · {progress.solvedQuestionIds.length} solved
+            </div>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => navigateTab('study-plan')}
+          className="clay-btn-coral w-full py-2 px-3 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+        >
+          <CalendarClock className="w-3.5 h-3.5" />
+          <span>View {studyHorizon}-Day Plan</span>
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="min-h-screen bg-frame text-primary p-2 sm:p-4 lg:p-5 transition-colors duration-200">
+      {(showProgressPopover || showNotificationsPopover || showThemePopover) && (
+        <div
+          aria-hidden="true"
+          onClick={() => {
+            setShowProgressPopover(false);
+            setShowNotificationsPopover(false);
+            setShowThemePopover(false);
+          }}
+          className="fixed inset-0 z-20"
+        />
+      )}
+
+      {/* Mobile Slide-Out Sidebar Drawer */}
+      <AnimatePresence>
+        {mobileSidebarOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden flex">
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setMobileSidebarOpen(false)}
+              className="fixed inset-0 bg-black/50 backdrop-blur-xs"
+            />
+            <motion.aside
+              initial={{ x: -300 }}
+              animate={{ x: 0 }}
+              exit={{ x: -300 }}
+              transition={{ type: 'spring', damping: 28, stiffness: 320 }}
+              className="relative z-10 w-72 max-w-[85vw] h-full p-4 clay-sidebar rounded-none rounded-r-[24px] overflow-y-auto"
+            >
+              <div className="flex items-center justify-between mb-3">
+                <span className="font-display font-extrabold text-sm text-primary">
+                  DataForge DE
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setMobileSidebarOpen(false)}
+                  aria-label="Close navigation menu"
+                  className="clay-pill p-1.5 text-muted hover:text-primary"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              {renderSidebarBody()}
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
+
+      <div className="max-w-[1560px] mx-auto flex gap-4 lg:gap-5 items-start">
+        {/* Desktop Persistent Left Sidebar */}
+        <aside className="hidden lg:flex lg:w-72 shrink-0 sticky top-4 max-h-[calc(100vh-2rem)] overflow-y-auto clay-sidebar p-3.5 flex-col">
+          {renderSidebarBody()}
+        </aside>
+
+        {/* Right Main Column */}
+        <div className="flex-1 min-w-0 flex flex-col gap-4">
+          {/* Top Header Bar */}
+          <header className="sticky top-2 sm:top-4 z-30 clay-card px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <button
+                type="button"
+                onClick={() => setMobileSidebarOpen(true)}
+                aria-label="Open navigation menu"
+                className="lg:hidden clay-squircle bg-secondary p-2 text-primary shrink-0"
+              >
+                <Menu className="w-4 h-4" />
+              </button>
+              <div className="min-w-0">
+                <h1 className="font-display text-base sm:text-lg font-extrabold text-primary truncate">
+                  {activeTab === 'workspace' ? activeQuestion.title : ROUTE_TITLES[activeTab]}
+                </h1>
+              </div>
+            </div>
+
+            {/* Centered Global Pill Search */}
+            <div className="relative flex-1 max-w-md min-w-[210px]">
+              <div className="clay-inset flex items-center gap-2 px-3.5 py-2 rounded-full">
+                <Search className="w-4 h-4 text-muted shrink-0" />
+                <input
+                  type="text"
+                  value={globalSearchQuery}
+                  onFocus={() => setSearchFocused(true)}
+                  onBlur={() => window.setTimeout(() => setSearchFocused(false), 180)}
+                  onChange={(e) => setGlobalSearchQuery(e.target.value)}
+                  placeholder="Search SQL, Python, BigQuery, Vertex AI, companies, or #..."
+                  className="w-full bg-transparent text-xs text-primary placeholder:text-muted focus:outline-none"
+                />
+                {globalSearchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setGlobalSearchQuery('')}
+                    aria-label="Clear search"
+                    className="text-muted hover:text-primary"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
                 )}
               </div>
 
-              {/* 🎨 Theme Pill -> Opens Theme Customisation Studio */}
+              {searchFocused && globalSearchResults && (
+                <div className="absolute left-0 right-0 mt-2 clay-card p-3 z-50 max-h-[70vh] overflow-y-auto space-y-3 text-xs">
+                  {globalSearchResults.questions.length === 0 &&
+                  globalSearchResults.companies.length === 0 &&
+                  globalSearchResults.modules.length === 0 &&
+                  globalSearchResults.stages.length === 0 ? (
+                    <div className="py-3 text-center text-muted">
+                      No matching questions, companies, or modules found.
+                    </div>
+                  ) : (
+                    <>
+                      {globalSearchResults.questions.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-muted px-1">
+                            Practice Questions
+                          </div>
+                          {globalSearchResults.questions.map((q) => (
+                            <button
+                              key={q.id}
+                              type="button"
+                              onMouseDown={() => {
+                                setGlobalSearchQuery('');
+                                openQuestionInWorkspace(q);
+                              }}
+                              className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 cursor-pointer"
+                            >
+                              <span className="font-semibold text-primary truncate">
+                                {q.leetcodeNumber ? `#${q.leetcodeNumber} · ` : ''}
+                                {q.title}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-secondary border border-subtle text-[10px] font-bold text-accent shrink-0">
+                                {q.trackId.toUpperCase()}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {globalSearchResults.companies.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-muted px-1">
+                            Companies
+                          </div>
+                          {globalSearchResults.companies.map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onMouseDown={() => {
+                                setGlobalSearchQuery('');
+                                if (c.id === 'google') {
+                                  navigateTab('companywise');
+                                } else {
+                                  setCareerSubTab('tier1');
+                                  navigateTab('career-tracks');
+                                }
+                              }}
+                              className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 cursor-pointer"
+                            >
+                              <span className="font-semibold text-primary">{c.name}</span>
+                              <span className="text-[10px] font-bold text-accent">
+                                {c.tierLabel}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {globalSearchResults.modules.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-muted px-1">
+                            Technical Modules
+                          </div>
+                          {globalSearchResults.modules.map((m) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onMouseDown={() => {
+                                setGlobalSearchQuery('');
+                                handleSelectTrack(m.trackId);
+                                handleUpdateBankFilters((prev) => ({
+                                  ...prev,
+                                  searchQuery: m.searchHint || '',
+                                }));
+                              }}
+                              className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 cursor-pointer"
+                            >
+                              <span className="font-semibold text-primary">{m.label}</span>
+                              <span className="text-[10px] text-muted truncate max-w-[180px]">
+                                {m.shortLabel}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {globalSearchResults.stages.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-muted px-1">
+                            Google DE 16-Stage Roadmap
+                          </div>
+                          {globalSearchResults.stages.map((s) => (
+                            <button
+                              key={s.id}
+                              type="button"
+                              onMouseDown={() => {
+                                setGlobalSearchQuery('');
+                                setCareerSubTab('google-de');
+                                navigateTab('career-tracks');
+                              }}
+                              className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 cursor-pointer"
+                            >
+                              <span className="font-semibold text-primary">
+                                Stage {s.stageNumber}: {s.title}
+                              </span>
+                              <span className="text-[10px] text-accent font-bold shrink-0">
+                                {s.phase}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Right Controls: Theme Switcher, Circular Notifications & Profile/Progress Pill */}
+            <div className="flex items-center gap-2 shrink-0">
+              <div className="hidden sm:flex clay-pill px-3 py-1.5 text-xs font-bold text-primary items-center gap-1.5 tabular-nums">
+                <Flame className="w-3.5 h-3.5 text-amber-500 animate-flame-glow" />
+                <span>{progress.streakDays}d</span>
+              </div>
+
               <ThemeSwitcherPopover
-                isOpen={showThemeMenu}
+                isOpen={showThemePopover}
                 onToggle={() => {
-                  setShowFontMenu(false);
-                  setShowSettingsMenu(false);
-                  setShowThemeMenu((v) => !v);
+                  setShowThemePopover((v) => !v);
+                  setShowNotificationsPopover(false);
+                  setShowProgressPopover(false);
                 }}
+                onClose={() => setShowThemePopover(false)}
                 activeTheme={theme}
                 previewTheme={previewTheme}
+                onSelectTheme={(id) => {
+                  setPreviewTheme(null);
+                  setTheme(id);
+                }}
+                onOpenStudio={(tab) => openAppearanceStudio(tab)}
               />
 
-              {/* ⚙️ Settings Menu (Settings -> Appearance / AI Provider) */}
+              {/* Circular Notifications Pill */}
               <div className="relative">
                 <button
                   type="button"
                   onClick={() => {
-                    setShowFontMenu(false);
-                    setShowSettingsMenu((v) => !v);
+                    setShowNotificationsPopover((v) => !v);
+                    setShowProgressPopover(false);
+                    setShowThemePopover(false);
                   }}
-                  aria-label="Open Settings"
-                  aria-expanded={showSettingsMenu}
-                  title="Settings → Appearance & AI"
-                  className="btn-tactile p-1.5 rounded-xl border border-subtle bg-card hover:border-accent text-muted hover:text-primary flex items-center justify-center shrink-0"
+                  aria-label="Study Reminders and Revisions"
+                  className="clay-pill w-9 h-9 flex items-center justify-center text-primary relative cursor-pointer"
                 >
-                  <Settings className="w-3.5 h-3.5" />
-                </button>
-                {showSettingsMenu && (
-                  <div className="absolute right-0 mt-2 w-60 rounded-2xl border border-subtle bg-surface shadow-soft z-50 overflow-hidden p-1.5 space-y-1 text-xs">
-                    <div className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-wider text-muted border-b border-subtle">
-                      Settings
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowSettingsMenu(false);
-                        setShowThemeMenu(true);
-                      }}
-                      className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 font-semibold text-primary"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Palette className="w-3.5 h-3.5 text-accent" />
-                        Appearance (Theme Studio)
-                      </span>
-                      <span className="text-[10px] text-accent">12</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowSettingsMenu(false);
-                        setShowFontMenu(true);
-                      }}
-                      className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 font-semibold text-primary"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Type className="w-3.5 h-3.5 text-accent" />
-                        Typography Pairing
-                      </span>
-                      <span className="text-[10px] text-muted">Aa</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowSettingsMenu(false);
-                        setCopilotOpen(true);
-                      }}
-                      className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 font-semibold text-primary"
-                    >
-                      <span className="flex items-center gap-2">
-                        <Sparkles className="w-3.5 h-3.5 text-accent" />
-                        AI Provider &amp; Copilot
-                      </span>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <button
-                onClick={() => setCopilotOpen(true)}
-                className="btn-tactile px-3 py-1.5 rounded-xl bg-accent text-accent-contrast text-xs font-bold hover:bg-accent-hover flex items-center gap-1.5 whitespace-nowrap shrink-0"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Study AI</span>
-              </button>
-            </div>
-          </div>
-
-          {/* Dedicated Curated Interview Sets Strip */}
-          <div className="px-4 sm:px-6 py-1.5 border-t border-subtle/60 bg-secondary/45 flex items-center gap-2 overflow-x-auto text-[11px]">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted whitespace-nowrap shrink-0">
-              Curated Sets:
-            </span>
-            {(
-              [
-                {
-                  id: 'leetcode-sql' as TrackId,
-                  label: `💎 LeetCode SQL (${(QUESTIONS_BY_TRACK['leetcode-sql'] || []).length})`,
-                },
-                {
-                  id: 'neetcode-sql' as TrackId,
-                  label: `⚡ NeetCode SQL (${(QUESTIONS_BY_TRACK['neetcode-sql'] || []).length})`,
-                },
-                {
-                  id: 'leetneet' as TrackId,
-                  label: `🎯 LeetNeet (${(QUESTIONS_BY_TRACK.leetneet || []).length})`,
-                },
-              ] as const
-            ).map((item) => {
-              const isCuratedActive =
-                (activeTab === 'bank' && selectedTrackId === item.id) ||
-                (activeTab === 'workspace' && activeQuestion.trackId === item.id);
-              const qs = QUESTIONS_BY_TRACK[item.id] || [];
-              const solvedCnt = qs.filter((q) => solvedSet.has(q.id)).length;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handleSelectTrack(item.id)}
-                  className={`btn-tactile px-2.5 py-1 rounded-lg border whitespace-nowrap shrink-0 flex items-center gap-1.5 transition-colors ${
-                    isCuratedActive
-                      ? 'bg-accent text-accent-contrast border-accent font-bold'
-                      : 'bg-card border-subtle text-primary hover:border-accent font-medium'
-                  }`}
-                >
-                  <span>{item.label}</span>
-                  {solvedCnt > 0 && (
-                    <span
-                      className={`font-mono text-[10px] tabular-nums ${
-                        isCuratedActive ? 'opacity-90' : 'text-accent font-semibold'
-                      }`}
-                    >
-                      · {solvedCnt}/{qs.length}
+                  <Bell className="w-4 h-4 text-accent" />
+                  {totalNotificationsCount > 0 && (
+                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-accent text-accent-contrast text-[9px] font-mono font-bold flex items-center justify-center tabular-nums">
+                      {totalNotificationsCount}
                     </span>
                   )}
                 </button>
-              );
-            })}
-          </div>
-        </header>
 
-        {/* Main Content Container */}
-        <main className="flex-1 w-full px-4 sm:px-6 py-6">
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={activeTab}
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-          >
-            {activeTab === 'dashboard' && (
-              <DashboardView
-                progress={progress}
-                onSelectTrack={handleSelectTrack}
-                onOpenQuests={() => setActiveTab('quests')}
-                onOpenMcq={() => setActiveTab('mcq')}
-                onOpenAssessments={() => {
-                  setCustomMockOverride(null);
-                  setActiveMockNumber(null);
-                  setActiveTab('assessments');
-                }}
-                onLaunchMock={(num) => {
-                  setCustomMockOverride(null);
-                  setActiveMockNumber(num);
-                  setActiveTab('assessments');
-                }}
-                onOpenConcept={(c) => setActiveConceptDrawer(c)}
-                onPinNote={handlePinNote}
-                onStartSm2Review={handleStartSm2Review}
-                onLaunchWeakSpotMock={handleLaunchWeakSpotMock}
-                onUpdateTargetDate={(iso) =>
-                  setProgress((prev) => updateTargetInterviewDate(prev, iso))
-                }
-                onClearBlindSpots={() =>
-                  setProgress((prev) => clearBlindSpots(prev))
-                }
-              />
-            )}
-
-            {activeTab === 'quests' && (
-              <QuestRoadmapView
-                progress={progress}
-                onMarkBriefingRead={handleMarkBriefingRead}
-                onOpenQuestion={openQuestionInWorkspace}
-                onLaunchMock={(num, questCtx) => {
-                  setActiveQuestContext(questCtx || null);
-                  setCustomMockOverride(null);
-                  setActiveMockNumber(num);
-                  setActiveTab('assessments');
-                }}
-                onOpenCarlBank={(questCtx) => {
-                  setActiveQuestContext(questCtx || null);
-                  setSelectedTrackId('behavioral');
-                  setBehavioralStoryBankTrigger((n) => n + 1);
-                  setActiveTab('bank');
-                }}
-              />
-            )}
-
-            {activeTab === 'bank' && (
-              <QuestionBankView
-                selectedTrackId={selectedTrackId}
-                onSelectTrack={handleSelectTrack}
-                filters={bankFilters}
-                onChangeFilters={handleUpdateBankFilters}
-                onOpenQuestion={openQuestionInWorkspace}
-                onOpenConcept={(c) => setActiveConceptDrawer(c)}
-                onOpenPattern={(pat) => setActivePatternDrawer(pat)}
-                progress={progress}
-                onSaveCarlStory={(story) => setProgress((prev) => saveCarlStory(prev, story))}
-                onDeleteCarlStory={(storyId) => setProgress((prev) => deleteCarlStory(prev, storyId))}
-                onAddGeneratedDsaQuestion={(q) =>
-                  setProgress((prev) => addGeneratedDsaQuestion(prev, q))
-                }
-                behavioralStoryBankTrigger={behavioralStoryBankTrigger}
-                onMarkBriefingRead={handleMarkBriefingRead}
-                onMarkTrackGuideRead={(trackId, read = true) =>
-                  setProgress((prev) => markTrackGuideRead(prev, trackId, read))
-                }
-                savedScrollY={bankScrollYRef.current}
-                shouldRestoreScroll={shouldRestoreBankScrollRef.current}
-                onDidRestoreScroll={() => {
-                  shouldRestoreBankScrollRef.current = false;
-                }}
-                lastOpenedQuestionId={lastOpenedQuestionId}
-              />
-            )}
-
-            {activeTab === 'companywise' && (
-              <CompanyWiseView
-                selectedRoleId={companyRoleId}
-                onSelectRole={handleSelectCompanyRole}
-                selectedRoundId={companyRoundId}
-                onSelectRound={handleSelectCompanyRound}
-                selectedSectionId={companySectionId}
-                onSelectSection={handleSelectCompanySection}
-                selectedRoleRelatedSubjectId={companyRoleRelatedSubjectId}
-                onSelectRoleRelatedSubject={handleSelectCompanyRoleRelatedSubject}
-                filters={companyFilters}
-                onChangeFilters={handleUpdateCompanyFilters}
-                onOpenQuestion={(q) =>
-                  openQuestionInWorkspace(q, { sourceTab: 'companywise' })
-                }
-                onOpenConcept={(c) => setActiveConceptDrawer(c)}
-                onOpenPattern={(pat) => setActivePatternDrawer(pat)}
-                onRecordMcqAnswer={(questionId, selectedIndex, correct) =>
-                  setProgress((prev) =>
-                    recordMcqAnswer(prev, questionId, selectedIndex, correct)
-                  )
-                }
-                onResetMcqSet={(questionIds) =>
-                  setProgress((prev) => resetMcqSetProgress(prev, questionIds))
-                }
-                onSetQuestionConfidence={(questionId, tag) =>
-                  setProgress((prev) => setQuestionConfidence(prev, questionId, tag))
-                }
-                progress={progress}
-                savedScrollY={companyScrollYRef.current}
-                shouldRestoreScroll={shouldRestoreCompanyScrollRef.current}
-                onDidRestoreScroll={() => {
-                  shouldRestoreCompanyScrollRef.current = false;
-                }}
-                lastOpenedQuestionId={lastOpenedQuestionId}
-              />
-            )}
-
-            {activeTab === 'mcq' && (
-              <McqBankView
-                progress={progress}
-                selectedTrackId={mcqTrackId}
-                onSelectTrack={setMcqTrackId}
-                onRecordMcqAnswer={(questionId, selectedIndex, correct) =>
-                  setProgress((prev) =>
-                    recordMcqAnswer(prev, questionId, selectedIndex, correct)
-                  )
-                }
-                onResetMcqSet={(questionIds) =>
-                  setProgress((prev) => resetMcqSetProgress(prev, questionIds))
-                }
-                onMarkMcqBriefingRead={(setId, read = true) =>
-                  setProgress((prev) => markMcqBriefingRead(prev, setId, read))
-                }
-                onAskCopilot={(prompt) => triggerCopilotPrompt(prompt)}
-                onActiveQuestionChange={handleActiveMcqChange}
-              />
-            )}
-
-            {activeTab === 'workspace' && (() => {
-              const resolvedQuestContext =
-                activeQuestContext && activeQuestContext.level.questionId === activeQuestion.id
-                  ? activeQuestContext
-                  : findQuestContextByQuestionId(activeQuestion.id);
-              const isBriefingRead = resolvedQuestContext
-                ? (progress.readQuestBriefingIds || []).includes(resolvedQuestContext.level.id)
-                : false;
-              const activeSubmissions = progress.submissionHistory?.[activeQuestion.id] || [];
-              const activeDiscussions = progress.discussionNotes?.[activeQuestion.id] || [];
-              const studySession = getProblemStudySession(activeQuestion);
-
-              const handleSwitchMode = (nextMode: WorkspaceViewMode) => {
-                if (nextMode !== 'study' && nextMode !== 'integrated') {
-                  cancelStudyVoice();
-                }
-                setWorkspaceSubView('challenge');
-                setWorkspaceMode(nextMode);
-              };
-
-              const switcherItems: Array<{ id: WorkspaceViewMode; label: string }> = [
-                { id: 'question', label: 'Question' },
-                { id: 'study', label: '📖 Study Session' },
-                { id: 'integrated', label: 'Integrated Study' },
-                { id: 'workspace', label: 'Workspace' },
-                { id: 'solution', label: 'Solution' },
-                { id: 'submissions', label: `Submissions (${activeSubmissions.length})` },
-                { id: 'discuss', label: `Discuss (${activeDiscussions.length})` },
-              ];
-
-              return (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-center gap-3">
-                    {activeQuestContext && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          cancelStudyVoice();
-                          setActiveTab('quests');
-                        }}
-                        className="btn-tactile px-2.5 py-1 rounded-lg border border-subtle bg-card text-xs font-semibold text-primary hover:border-accent flex items-center gap-1 whitespace-nowrap shrink-0"
-                      >
-                        <ArrowLeft className="w-3.5 h-3.5 text-accent" />
-                        Quest Roadmap
-                      </button>
-                    )}
-                    <button
-                      onClick={() => {
-                        cancelStudyVoice();
-                        setActiveTab(workspaceReturnTab);
-                      }}
-                      className="btn-tactile text-xs font-semibold text-muted hover:text-accent flex items-center gap-1 whitespace-nowrap shrink-0"
-                    >
-                      <ArrowLeft className="w-3.5 h-3.5" />
-                      {workspaceReturnTab === 'companywise'
-                        ? `Back to CompanyWise · Google (${getGoogleRoleSpec(companyRoleId).shortTitle})`
-                        : `Back to ${TRACKS.find((t) => t.id === activeQuestion.trackId)?.shortName}`}
-                    </button>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-3">
-                    <div className="flex items-center gap-2 text-xs">
-                      <button
-                        type="button"
-                        disabled={activeIndex <= 0}
-                        onClick={() => goNeighborQuestion(-1)}
-                        className="btn-tactile px-2.5 py-1 rounded-lg border border-subtle bg-card disabled:opacity-40 hover:border-accent flex items-center gap-1 whitespace-nowrap shrink-0"
-                      >
-                        <ChevronLeft className="w-3.5 h-3.5" />
-                        <span>Previous Question</span>
-                      </button>
-                      <span className="font-mono text-muted tabular-nums whitespace-nowrap">
-                        {activeIndex + 1} / {trackQuestions.length}
+                {showNotificationsPopover && (
+                  <div className="absolute right-0 mt-2.5 w-80 max-h-[75vh] overflow-y-auto clay-card z-40 p-4 space-y-3 text-xs">
+                    <div className="flex items-center justify-between">
+                      <span className="font-display font-extrabold text-sm text-primary">
+                        Due Revisions &amp; Reminders
                       </span>
                       <button
                         type="button"
-                        disabled={activeIndex >= trackQuestions.length - 1}
-                        onClick={() => goNeighborQuestion(1)}
-                        className="btn-tactile px-2.5 py-1 rounded-lg border border-subtle bg-card disabled:opacity-40 hover:border-accent flex items-center gap-1 whitespace-nowrap shrink-0"
+                        onClick={() => navigateTab('assessments')}
+                        className="text-[11px] font-bold text-accent hover:underline cursor-pointer"
                       >
-                        <span>Next Question</span>
-                        <ChevronRight className="w-3.5 h-3.5" />
+                        Open Queue
                       </button>
                     </div>
-                  </div>
-                </div>
 
-                {/* Unified Workspace Mode Switcher Sub-Bar (Opens Question-First by Default) */}
-                <div className="rounded-xl border border-subtle bg-card px-3 py-2 flex flex-wrap items-center justify-between gap-2">
-                  <div
-                    role="tablist"
-                    aria-label="Opened Question Mode Switcher"
-                    className="flex flex-wrap items-center gap-1 text-xs font-semibold"
-                  >
-                    {switcherItems.map((item) => {
-                      const active =
-                        workspaceSubView === 'challenge' && workspaceMode === item.id;
-                      return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          role="tab"
-                          aria-selected={active}
-                          onClick={() => handleSwitchMode(item.id)}
-                          className={`btn-tactile px-3 py-1.5 rounded-lg transition-colors whitespace-nowrap shrink-0 ${
-                            active
-                              ? 'bg-accent text-accent-contrast shadow-xs'
-                              : 'text-muted hover:text-primary hover:bg-secondary/70'
-                          }`}
-                        >
-                          {item.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {resolvedQuestContext && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        cancelStudyVoice();
-                        setWorkspaceSubView((v) => (v === 'briefing' ? 'challenge' : 'briefing'));
-                      }}
-                      className={`btn-tactile px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-                        workspaceSubView === 'briefing'
-                          ? 'bg-accent text-accent-contrast border-accent'
-                          : 'bg-canvas border-subtle text-primary hover:border-accent'
-                      }`}
-                    >
-                      <BookOpen className="w-3.5 h-3.5 shrink-0" />
-                      <span>📖 Quest Briefing</span>
-                      {isBriefingRead && workspaceSubView !== 'briefing' && (
-                        <Check className="w-3 h-3 text-success" />
-                      )}
-                    </button>
-                  )}
-                </div>
-
-                {resolvedQuestContext && workspaceSubView === 'briefing' && (
-                  <QuestStudyBriefingView
-                    quest={resolvedQuestContext.quest}
-                    level={resolvedQuestContext.level}
-                    mode="workspace-tab"
-                    isRead={isBriefingRead}
-                    onToggleRead={(read) => handleMarkBriefingRead(resolvedQuestContext.level.id, read)}
-                    onReturnToChallenge={() => setWorkspaceSubView('challenge')}
-                  />
-                )}
-
-                <div className={resolvedQuestContext && workspaceSubView === 'briefing' ? 'hidden' : 'space-y-4'}>
-                {workspaceMode === 'study' && (
-                  <StudySessionPanel
-                    key={`problem-session-${activeQuestion.id}`}
-                    session={studySession}
-                    defaultOpen={true}
-                    isRead={(progress.readProblemGuideIds || []).includes(activeQuestion.id)}
-                    onToggleRead={(read) =>
-                      setProgress((prev) => markProblemGuideRead(prev, activeQuestion.id, read))
-                    }
-                    confidence={progress.questionConfidence?.[activeQuestion.id]}
-                    onSetConfidence={(tag) =>
-                      setProgress((prev) => setQuestionConfidence(prev, activeQuestion.id, tag))
-                    }
-                  />
-                )}
-
-                {workspaceMode === 'integrated' && (
-                  <IntegratedStudyPanel
-                    key={`integrated-study-${activeQuestion.id}`}
-                    question={activeQuestion}
-                    session={studySession}
-                    isRead={(progress.readProblemGuideIds || []).includes(activeQuestion.id)}
-                    onToggleRead={(read) =>
-                      setProgress((prev) => markProblemGuideRead(prev, activeQuestion.id, read))
-                    }
-                    confidence={progress.questionConfidence?.[activeQuestion.id]}
-                    onSetConfidence={(tag) =>
-                      setProgress((prev) => setQuestionConfidence(prev, activeQuestion.id, tag))
-                    }
-                    onJumpToMode={(m) => handleSwitchMode(m)}
-                  />
-                )}
-
-                {workspaceMode !== 'study' && workspaceMode !== 'integrated' && (
-                  <>
-                    {activeQuestion.workspaceType === 'ide' && (
-                      <IdeWorkspace
-                        question={activeQuestion}
-                        code={codeBuffer}
-                        onChangeCode={setCodeBuffer}
-                        onOpenConcept={(c) => setActiveConceptDrawer(c)}
-                        onOpenPattern={(pat) => setActivePatternDrawer(pat)}
-                        onAskCopilot={(p) => triggerCopilotPrompt(p)}
-                        onRecordSubmission={(passed, meta) => handleRecordSubmission(activeQuestion, passed, meta)}
-                        isSolved={solvedSet.has(activeQuestion.id)}
-                        submissions={activeSubmissions}
-                        discussions={activeDiscussions}
-                        onAddDiscussion={(text) => handleAddDiscussion(activeQuestion.id, text)}
-                        initialPlainTextDocMode={launchPlainTextDocMode}
-                        externalTab={
-                          workspaceMode === 'workspace' ? 'question' : workspaceMode
-                        }
-                        onExternalTabChange={(tab) => setWorkspaceMode(tab)}
-                        focusEditorMode={workspaceMode === 'workspace'}
-                      />
+                    {dueSm2Items.length === 0 && statusSummary.revisitQuestions.length === 0 ? (
+                      <div className="clay-inset p-3 text-center text-muted">
+                        All caught up! Zero overdue spaced-repetition reviews right now.
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {dueSm2Items.slice(0, 4).map((item) => (
+                          <button
+                            key={item.itemId}
+                            type="button"
+                            onClick={() => {
+                              setShowNotificationsPopover(false);
+                              handleStartSm2Review(item);
+                            }}
+                            className="w-full text-left clay-inset p-2.5 hover:border-accent/60 transition-colors cursor-pointer"
+                          >
+                            <div className="font-bold text-primary truncate">{item.title}</div>
+                            <div className="text-[10px] font-semibold text-accent mt-0.5">
+                              Due {item.nextReviewDate} · {item.reason}
+                            </div>
+                          </button>
+                        ))}
+                        {statusSummary.revisitQuestions.slice(0, 3).map((q) => (
+                          <button
+                            key={q.id}
+                            type="button"
+                            onClick={() => {
+                              setShowNotificationsPopover(false);
+                              openQuestionInWorkspace(q);
+                            }}
+                            className="w-full text-left clay-inset p-2.5 hover:border-accent/60 transition-colors cursor-pointer"
+                          >
+                            <div className="font-bold text-primary truncate">{q.title}</div>
+                            <div className="text-[10px] font-semibold text-accent mt-0.5">
+                              Status: Needs Revision · Jump to Solve
+                            </div>
+                          </button>
+                        ))}
+                      </div>
                     )}
+                  </div>
+                )}
+              </div>
 
-                    {activeQuestion.workspaceType !== 'ide' &&
-                      (workspaceMode === 'question' || workspaceMode === 'workspace') && (
-                        <>
-                          {activeQuestion.workspaceType === 'architecture' && (
-                            <ArchitectureWorkspace
-                              question={activeQuestion}
-                              nodes={archNodes}
-                              edges={archEdges}
-                              onChangeNodes={setArchNodes}
-                              onChangeEdges={setArchEdges}
-                              onOpenConcept={(c) => setActiveConceptDrawer(c)}
-                              onAskCopilot={(p) => triggerCopilotPrompt(p)}
-                              onRecordSubmission={(passed) => handleRecordSubmission(activeQuestion, passed)}
-                            />
-                          )}
+              {/* Profile & Progress Pill */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowProgressPopover((v) => !v);
+                    setShowNotificationsPopover(false);
+                    setShowThemePopover(false);
+                  }}
+                  aria-expanded={showProgressPopover}
+                  className="clay-pill pl-1.5 pr-3 py-1 text-xs font-bold text-primary flex items-center gap-2 whitespace-nowrap tabular-nums cursor-pointer"
+                >
+                  <span className="w-7 h-7 rounded-full overflow-hidden border border-subtle bg-secondary flex items-center justify-center shrink-0">
+                    {!avatarImgFailed ? (
+                      <img
+                        src="/src/assets/images/avatar_divya_3d_1796571379183.jpg"
+                        alt="Profile"
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <span className="text-[10px] font-extrabold text-accent">D</span>
+                    )}
+                  </span>
+                  <span>
+                    Solved <strong className="text-accent">{progress.solvedQuestionIds.length}</strong>
+                  </span>
+                  <span className="hidden md:inline text-muted" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className="hidden md:inline text-muted">
+                    Revisit <strong className="text-primary">{statusSummary.needsRevision}</strong>
+                  </span>
+                  <ChevronDown className="w-3.5 h-3.5 text-muted" />
+                </button>
 
-                          {activeQuestion.workspaceType === 'modeling' && (
-                            <ModelingWorkspace
-                              question={activeQuestion}
-                              tables={schemaTables}
-                              relations={schemaRelations}
-                              onChangeTables={setSchemaTables}
-                              onChangeRelations={setSchemaRelations}
-                              onOpenConcept={(c) => setActiveConceptDrawer(c)}
-                              onAskCopilot={(p) => triggerCopilotPrompt(p)}
-                              onRecordSubmission={(passed) => handleRecordSubmission(activeQuestion, passed)}
-                            />
-                          )}
+                {showProgressPopover && (
+                  <div className="absolute right-0 mt-2 w-80 max-h-[82vh] overflow-y-auto clay-card z-40 p-4 space-y-3 text-xs">
+                    <div className="grid grid-cols-3 gap-2 pb-3 border-b border-subtle text-center tabular-nums">
+                      <div className="clay-inset p-2">
+                        <div className="font-mono font-extrabold text-sm text-emerald-700 dark:text-emerald-400">
+                          {progress.solvedQuestionIds.length}
+                        </div>
+                        <div className="text-[10px] font-semibold text-muted mt-0.5">Solved</div>
+                      </div>
+                      <div className="clay-inset p-2">
+                        <div className="font-mono font-extrabold text-sm text-accent">
+                          {statusSummary.needsRevision}
+                        </div>
+                        <div className="text-[10px] font-semibold text-muted mt-0.5">
+                          Needs Revision
+                        </div>
+                      </div>
+                      <div className="clay-inset p-2">
+                        <div className="font-mono font-extrabold text-sm text-sky-700 dark:text-sky-400">
+                          {statusSummary.mastered}
+                        </div>
+                        <div className="text-[10px] font-semibold text-muted mt-0.5">
+                          Mastered
+                        </div>
+                      </div>
+                    </div>
 
-                          {activeQuestion.workspaceType === 'conceptual' && (
-                            <ConceptualWorkspace
-                              question={activeQuestion}
-                              answerDraft={conceptualBuffer}
-                              onChangeAnswer={setConceptualBuffer}
-                              onOpenConcept={(c) => setActiveConceptDrawer(c)}
-                              onAskCopilot={(p) => triggerCopilotPrompt(p)}
-                              onRecordSubmission={(passed) => handleRecordSubmission(activeQuestion, passed)}
-                              isSolved={solvedSet.has(activeQuestion.id)}
-                            />
-                          )}
-                        </>
-                      )}
+                    {/* Study Tools */}
+                    <div className="space-y-1.5">
+                      <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-muted">
+                        Study Tools
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => navigateTab('quests')}
+                          className="clay-inset text-left px-2.5 py-2 hover:border-accent/60 text-primary font-semibold cursor-pointer"
+                        >
+                          Quest Roadmap
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowProgressPopover(false);
+                            setCopilotOpen(true);
+                          }}
+                          className="clay-inset text-left px-2.5 py-2 hover:border-accent/60 text-primary font-semibold flex items-center gap-1 cursor-pointer"
+                        >
+                          <Sparkles className="w-3 h-3 text-accent" />
+                          <span>Study Copilot</span>
+                        </button>
+                      </div>
+                    </div>
 
-                    {activeQuestion.workspaceType !== 'ide' && workspaceMode === 'solution' && (
-                      <div className="rounded-xl border border-subtle bg-card p-5 space-y-4 text-xs">
-                        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-subtle">
-                          <div>
-                            <h3 className="text-sm font-bold text-primary">
-                              Reference Approach &amp; Rubric — {activeQuestion.title}
-                            </h3>
-                            <p className="text-muted mt-0.5">
-                              Review key architectural steps, pattern outline, and staff trade-offs.
-                            </p>
-                          </div>
+                    {/* Appearance & Fonts (30 Themes & 30 Fonts) */}
+                    <div className="pt-2 border-t border-subtle space-y-1.5">
+                      <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-muted">
+                        Appearance &amp; Typography
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openAppearanceStudio('themes')}
+                        className="w-full clay-inset text-left px-2.5 py-2 hover:border-accent/60 flex items-center justify-between gap-2 text-primary font-semibold cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Palette className="w-3.5 h-3.5 text-accent" />
+                          <span>Theme Studio</span>
+                        </span>
+                        <span className="text-[10px] text-muted">30 Skins</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => openAppearanceStudio('fonts')}
+                        className="w-full clay-inset text-left px-2.5 py-2 hover:border-accent/60 flex items-center justify-between gap-2 text-primary font-semibold cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Type className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                          <span>Font ({activeFontMeta.label})</span>
+                        </span>
+                        <span className="text-[10px] text-muted">30 Fonts</span>
+                      </button>
+                    </div>
+
+                    {/* 100% Local Persistence & JSON Backup */}
+                    <div className="pt-2 border-t border-subtle space-y-2">
+                      <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-muted">
+                        Client-Side Local Backup
+                      </div>
+                      <div className="clay-inset p-2.5 text-[11px] text-muted space-y-2">
+                        <div className="flex items-center gap-1.5 text-primary font-semibold">
+                          <HardDrive className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                          <span>100% browser localStorage</span>
+                        </div>
+                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => handleSwitchMode('question')}
-                            className="btn-tactile px-3 py-1.5 rounded-lg bg-accent text-accent-contrast font-semibold"
+                            onClick={handleQuickExportJson}
+                            className="clay-btn-coral px-2.5 py-1 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
                           >
-                            Back to Interactive Canvas
+                            <Download className="w-3 h-3" />
+                            <span>Export JSON</span>
                           </button>
-                        </div>
-
-                        <ol className="space-y-2">
-                          {studySession.guide.stepByStep.steps.map((st, idx) => (
-                            <li
-                              key={idx}
-                              className="rounded-lg border border-subtle bg-canvas p-3 flex items-start gap-2.5"
-                            >
-                              <span className="font-mono font-bold text-accent shrink-0">
-                                {idx + 1}.
-                              </span>
-                              <div>
-                                <div className="font-bold text-primary">{st.title}</div>
-                                <p className="text-muted mt-0.5 leading-relaxed">{st.detail}</p>
-                              </div>
-                            </li>
-                          ))}
-                        </ol>
-
-                        <pre className="p-3.5 rounded-xl bg-editor border border-subtle font-mono text-[11px] text-primary whitespace-pre-wrap overflow-x-auto leading-relaxed">
-                          {studySession.guide.stepByStep.patternCode}
-                        </pre>
-                      </div>
-                    )}
-
-                    {activeQuestion.workspaceType !== 'ide' && workspaceMode === 'submissions' && (
-                      <div className="rounded-xl border border-subtle bg-card p-5 space-y-3 text-xs">
-                        <h3 className="text-sm font-bold text-primary">
-                          Submission History ({activeSubmissions.length})
-                        </h3>
-                        {activeSubmissions.length === 0 ? (
-                          <p className="text-muted py-6 text-center">
-                            No submissions recorded yet for this challenge. Complete and submit your design/answer inside the Question workspace.
-                          </p>
-                        ) : (
-                          activeSubmissions.map((sub) => (
-                            <div
-                              key={sub.id}
-                              className="rounded-lg border border-subtle bg-canvas p-3 flex items-center justify-between gap-2"
-                            >
-                              <span className={sub.passed ? 'font-bold text-success' : 'font-bold text-danger'}>
-                                {sub.passed ? '✅ Passed' : 'Needs Depth'} · {sub.language.toUpperCase()}
-                              </span>
-                              <span className="font-mono text-[11px] text-muted">
-                                {new Date(sub.timestamp).toLocaleString()}
-                              </span>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    )}
-
-                    {activeQuestion.workspaceType !== 'ide' && workspaceMode === 'discuss' && (
-                      <div className="rounded-xl border border-subtle bg-card p-5 space-y-3 text-xs">
-                        <h3 className="text-sm font-bold text-primary">
-                          Staff Notes &amp; Trade-Off Discussion ({activeDiscussions.length})
-                        </h3>
-                        <form
-                          onSubmit={(e) => {
-                            e.preventDefault();
-                            const input = e.currentTarget.elements.namedItem('nonIdeNote') as HTMLInputElement;
-                            const txt = input?.value.trim();
-                            if (!txt) return;
-                            handleAddDiscussion(activeQuestion.id, txt);
-                            input.value = '';
-                          }}
-                          className="flex gap-2"
-                        >
-                          <input
-                            name="nonIdeNote"
-                            type="text"
-                            placeholder="Add an architectural takeaway, SLA constraint, or follow-up note..."
-                            className="flex-1 px-3 py-2 rounded-lg border border-subtle bg-canvas text-primary"
-                          />
                           <button
-                            type="submit"
-                            className="btn-tactile px-3.5 py-2 rounded-lg bg-accent text-accent-contrast font-bold"
+                            type="button"
+                            onClick={() => openAppearanceStudio('backup')}
+                            className="clay-pill px-2.5 py-1 text-[10px] font-bold text-primary cursor-pointer"
                           >
-                            Post
+                            Import / Reset
                           </button>
-                        </form>
-                        <div className="space-y-2">
-                          {activeDiscussions.map((d) => (
-                            <div key={d.id} className="rounded-lg border border-subtle bg-canvas p-3">
-                              <div className="flex items-center justify-between text-[11px] text-accent font-semibold">
-                                <span>{d.author}</span>
-                                <span className="text-muted">
-                                  {new Date(d.createdAt).toLocaleDateString()}
-                                </span>
-                              </div>
-                              <p className="mt-1 text-primary/90">{d.text}</p>
-                            </div>
-                          ))}
                         </div>
                       </div>
-                    )}
-                  </>
+                    </div>
+                  </div>
                 )}
-                </div>
               </div>
-              );
-            })()}
+            </div>
+          </header>
 
-            {activeTab === 'assessments' && (
-              <AssessmentHubView
-                progress={progress}
-                activeMockNumber={activeMockNumber}
-                customMockOverride={customMockOverride}
-                onSelectMockNumber={setActiveMockNumber}
-                onClearCustomMock={() => setCustomMockOverride(null)}
-                onRecordMock={handleRecordMock}
-                onJumpToTrack={handleSelectTrack}
-                onMarkBriefingRead={handleMarkBriefingRead}
-              />
-            )}
-          </motion.div>
-        </AnimatePresence>
-        </main>
+          {/* Main Content Container */}
+          <main className="flex-1 w-full pb-6">
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={activeTab}
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -6 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              >
+                {activeTab === 'dashboard' && (
+                  <DashboardView
+                    progress={progress}
+                    activeTrackId={selectedTrackId}
+                    activeBankPage={bankFilters.page}
+                    onSelectTrack={handleSelectTrack}
+                    onOpenStudyPlan={() => navigateTab('study-plan')}
+                    onOpenCompanyWiseRole={(roleId, sectionId) => {
+                      handleSelectCompanyRole(roleId);
+                      if (sectionId) {
+                        setCompanySectionId(sectionId);
+                      }
+                      navigateTab('companywise');
+                    }}
+                    onOpenRoleMcqs={(roleId) => {
+                      setRoleMcqInitialMode(
+                        roleId === 'cloud-engineer-data-ai' ? 'ce-100' : 'de-100'
+                      );
+                      navigateTab('role-mcqs');
+                    }}
+                    onOpenCareerTracks={(subTab) => {
+                      setCareerSubTab(subTab || 'tier1');
+                      navigateTab('career-tracks');
+                    }}
+                    onOpenQuestion={(q, sourceTab) =>
+                      openQuestionInWorkspace(q, { sourceTab: sourceTab || 'dashboard' })
+                    }
+                    onOpenAssessments={() => {
+                      setCustomMockOverride(null);
+                      setActiveMockNumber(null);
+                      navigateTab('assessments');
+                    }}
+                    onLaunchWeakSpotMock={handleLaunchWeakSpotMock}
+                    onStartSm2Review={handleStartSm2Review}
+                    onOpenTrackerNotes={() => navigateTab('tracker-notes')}
+                  />
+                )}
+
+                {activeTab === 'study-plan' && (
+                  <StudyPlanView
+                    progress={progress}
+                    onSelectHorizon={(h) => setProgress((prev) => setStudyPlanHorizon(prev, h))}
+                    onToggleTask={(taskId) =>
+                      setProgress((prev) => toggleStudyPlanTask(prev, taskId))
+                    }
+                    onUpdateDailyTarget={(target) =>
+                      setProgress((prev) => updateDailyTarget(prev, target))
+                    }
+                    onLaunchTask={handleLaunchStudyPlanTask}
+                  />
+                )}
+
+                {activeTab === 'career-tracks' && (
+                  <CareerTracksView
+                    key={careerSubTab}
+                    initialSubTab={careerSubTab}
+                    progress={progress}
+                    onToggleCareerStage={(stageId) =>
+                      setProgress((prev) => toggleCareerStage(prev, stageId))
+                    }
+                    onSaveCloudStagesConfig={(config) =>
+                      setProgress((prev) => saveCloudStagesConfig(prev, config))
+                    }
+                    onOpenTrack={(trackId) => handleSelectTrack(trackId)}
+                    onOpenQuestion={(q) =>
+                      openQuestionInWorkspace(q, { sourceTab: 'career-tracks' })
+                    }
+                    onOpenCompanyBank={() => {
+                      handleSelectCompanyRole('data-engineer');
+                      navigateTab('companywise');
+                    }}
+                  />
+                )}
+
+                {activeTab === 'quests' && (
+                  <QuestRoadmapView
+                    progress={progress}
+                    onMarkBriefingRead={handleMarkBriefingRead}
+                    onOpenQuestion={openQuestionInWorkspace}
+                    onLaunchMock={(num, questCtx) => {
+                      setActiveQuestContext(questCtx || null);
+                      setCustomMockOverride(null);
+                      setActiveMockNumber(num);
+                      navigateTab('assessments');
+                    }}
+                    onOpenCarlBank={(questCtx) => {
+                      setActiveQuestContext(questCtx || null);
+                      setSelectedTrackId('behavioral');
+                      setBehavioralStoryBankTrigger((n) => n + 1);
+                      navigateTab('bank');
+                    }}
+                  />
+                )}
+
+                {activeTab === 'bank' && (
+                  <QuestionBankView
+                    selectedTrackId={selectedTrackId}
+                    onSelectTrack={handleSelectTrack}
+                    destinationMode="core"
+                    filters={bankFilters}
+                    onChangeFilters={handleUpdateBankFilters}
+                    onOpenQuestion={(q) => openQuestionInWorkspace(q, { sourceTab: 'bank' })}
+                    onOpenConcept={(c) => setActiveConceptDrawer(c)}
+                    onOpenPattern={(pat) => setActivePatternDrawer(pat)}
+                    progress={progress}
+                    onSaveCarlStory={(story) => setProgress((prev) => saveCarlStory(prev, story))}
+                    onDeleteCarlStory={(storyId) =>
+                      setProgress((prev) => deleteCarlStory(prev, storyId))
+                    }
+                    onAddGeneratedDsaQuestion={(q) =>
+                      setProgress((prev) => addGeneratedDsaQuestion(prev, q))
+                    }
+                    behavioralStoryBankTrigger={behavioralStoryBankTrigger}
+                    onMarkBriefingRead={handleMarkBriefingRead}
+                    savedScrollY={bankScrollYRef.current}
+                    shouldRestoreScroll={shouldRestoreBankScrollRef.current}
+                    onDidRestoreScroll={() => {
+                      shouldRestoreBankScrollRef.current = false;
+                    }}
+                    lastOpenedQuestionId={lastOpenedQuestionId}
+                  />
+                )}
+
+                {activeTab === 'leetneet' && (
+                  <QuestionBankView
+                    selectedTrackId="leetneet"
+                    onSelectTrack={handleSelectTrack}
+                    destinationMode="leetneet"
+                    filters={leetneetFilters}
+                    onChangeFilters={handleUpdateLeetneetFilters}
+                    onOpenQuestion={(q) => openQuestionInWorkspace(q, { sourceTab: 'leetneet' })}
+                    onOpenConcept={(c) => setActiveConceptDrawer(c)}
+                    onOpenPattern={(pat) => setActivePatternDrawer(pat)}
+                    progress={progress}
+                    onSaveCarlStory={(story) => setProgress((prev) => saveCarlStory(prev, story))}
+                    onDeleteCarlStory={(storyId) =>
+                      setProgress((prev) => deleteCarlStory(prev, storyId))
+                    }
+                    onAddGeneratedDsaQuestion={(q) =>
+                      setProgress((prev) => addGeneratedDsaQuestion(prev, q))
+                    }
+                    savedScrollY={leetneetScrollYRef.current}
+                    shouldRestoreScroll={shouldRestoreLeetneetScrollRef.current}
+                    onDidRestoreScroll={() => {
+                      shouldRestoreLeetneetScrollRef.current = false;
+                    }}
+                    lastOpenedQuestionId={lastOpenedQuestionId}
+                  />
+                )}
+
+                {activeTab === 'companywise' && (
+                  <CompanyWiseView
+                    selectedRoleId={companyRoleId}
+                    onSelectRole={handleSelectCompanyRole}
+                    selectedRoundId={companyRoundId}
+                    onSelectRound={handleSelectCompanyRound}
+                    selectedSectionId={companySectionId}
+                    onSelectSection={handleSelectCompanySection}
+                    selectedRoleRelatedSubjectId={companyRoleRelatedSubjectId}
+                    onSelectRoleRelatedSubject={handleSelectCompanyRoleRelatedSubject}
+                    filters={companyFilters}
+                    onChangeFilters={handleUpdateCompanyFilters}
+                    onOpenQuestion={(q) =>
+                      openQuestionInWorkspace(q, { sourceTab: 'companywise' })
+                    }
+                    onOpenConcept={(c) => setActiveConceptDrawer(c)}
+                    onOpenPattern={(pat) => setActivePatternDrawer(pat)}
+                    onRecordMcqAnswer={(questionId, selectedIndex, correct) =>
+                      setProgress((prev) =>
+                        recordMcqAnswer(prev, questionId, selectedIndex, correct)
+                      )
+                    }
+                    onResetMcqSet={(questionIds) =>
+                      setProgress((prev) => resetMcqSetProgress(prev, questionIds))
+                    }
+                    onSetQuestionConfidence={(questionId, tag) =>
+                      setProgress((prev) => setQuestionConfidence(prev, questionId, tag))
+                    }
+                    progress={progress}
+                    savedScrollY={companyScrollYRef.current}
+                    shouldRestoreScroll={shouldRestoreCompanyScrollRef.current}
+                    onDidRestoreScroll={() => {
+                      shouldRestoreCompanyScrollRef.current = false;
+                    }}
+                    lastOpenedQuestionId={lastOpenedQuestionId}
+                  />
+                )}
+
+                {activeTab === 'role-mcqs' && (
+                  <RoleMcqsHubView
+                    key={roleMcqInitialMode}
+                    progress={progress}
+                    initialMode={roleMcqInitialMode}
+                    selectedTrackId={mcqTrackId}
+                    onSelectTrack={setMcqTrackId}
+                    onRecordMcqAnswer={(questionId, selectedIndex, correct) =>
+                      setProgress((prev) =>
+                        recordMcqAnswer(prev, questionId, selectedIndex, correct)
+                      )
+                    }
+                    onResetMcqSet={(questionIds) =>
+                      setProgress((prev) => resetMcqSetProgress(prev, questionIds))
+                    }
+                    onMarkMcqBriefingRead={(setId, read = true) =>
+                      setProgress((prev) => markMcqBriefingRead(prev, setId, read))
+                    }
+                    onSetQuestionConfidence={(questionId, tag) =>
+                      setProgress((prev) => setQuestionConfidence(prev, questionId, tag))
+                    }
+                    onAskCopilot={(prompt) => triggerCopilotPrompt(prompt)}
+                    onActiveQuestionChange={handleActiveMcqChange}
+                  />
+                )}
+
+                {activeTab === 'mcq' && (
+                  <McqBankView
+                    progress={progress}
+                    selectedTrackId={mcqTrackId}
+                    onSelectTrack={setMcqTrackId}
+                    onRecordMcqAnswer={(questionId, selectedIndex, correct) =>
+                      setProgress((prev) =>
+                        recordMcqAnswer(prev, questionId, selectedIndex, correct)
+                      )
+                    }
+                    onResetMcqSet={(questionIds) =>
+                      setProgress((prev) => resetMcqSetProgress(prev, questionIds))
+                    }
+                    onMarkMcqBriefingRead={(setId, read = true) =>
+                      setProgress((prev) => markMcqBriefingRead(prev, setId, read))
+                    }
+                    onAskCopilot={(prompt) => triggerCopilotPrompt(prompt)}
+                    onActiveQuestionChange={handleActiveMcqChange}
+                  />
+                )}
+
+                {activeTab === 'assessments' && (
+                  <MockRevisionView
+                    progress={progress}
+                    activeMockNumber={activeMockNumber}
+                    customMockOverride={customMockOverride}
+                    onSelectMockNumber={setActiveMockNumber}
+                    onClearCustomMock={() => setCustomMockOverride(null)}
+                    onRecordMock={handleRecordMock}
+                    onJumpToTrack={handleSelectTrack}
+                    onMarkBriefingRead={handleMarkBriefingRead}
+                    onStartSm2Review={handleStartSm2Review}
+                    onOpenQuestion={(q) =>
+                      openQuestionInWorkspace(q, { sourceTab: 'assessments' })
+                    }
+                    onLaunchWeakSpotMock={handleLaunchWeakSpotMock}
+                  />
+                )}
+
+                {activeTab === 'tracker-notes' && (
+                  <JobTrackerNotesView
+                    progress={progress}
+                    onUpsertJob={(job) =>
+                      setProgress((prev) => upsertJobApplication(prev, job))
+                    }
+                    onDeleteJob={(jobId) =>
+                      setProgress((prev) => deleteJobApplication(prev, jobId))
+                    }
+                    onAddNote={handlePinNote}
+                    onDeleteNote={handleDeleteNote}
+                    onToggleBookmark={(bm) =>
+                      setProgress((prev) => toggleKnowledgeBookmark(prev, bm))
+                    }
+                    onAddMistakeLog={(entry) =>
+                      setProgress((prev) => addMistakeLog(prev, entry))
+                    }
+                    onDeleteMistakeLog={(entryId) =>
+                      setProgress((prev) => deleteMistakeLog(prev, entryId))
+                    }
+                    onOpenTrack={(trackId) => handleSelectTrack(trackId)}
+                    onOpenQuestion={(q) =>
+                      openQuestionInWorkspace(q, { sourceTab: 'tracker-notes' })
+                    }
+                  />
+                )}
+
+                {activeTab === 'workspace' &&
+                  (() => {
+                    const activeSubmissions = progress.submissionHistory?.[activeQuestion.id] || [];
+                    const activeDiscussions = progress.discussionNotes?.[activeQuestion.id] || [];
+                    const studySession = getProblemStudySession(activeQuestion);
+                    const approaches = activeQuestion.approaches || [];
+                    const activeApproach = approaches[solutionApproachIdx] || approaches[0];
+                    const activeConfidence = progress.questionConfidence?.[activeQuestion.id];
+                    const resolvedStatus = getResolvedQuestionStatus(progress, activeQuestion.id);
+                    const isBookmarked = (progress.knowledgeBookmarks || []).some(
+                      (b) => b.itemType === 'question' && b.refId === activeQuestion.id
+                    );
+                    const combinedAlternateNames = Array.from(
+                      new Set([
+                        ...(activeQuestion.alternateTitles || []),
+                        ...(studySession.alsoKnownAs || []),
+                      ])
+                    );
+                    const siblingBaseId = activeQuestion.variantOfId || activeQuestion.id;
+                    const siblingQuestions = ALL_QUESTIONS.filter(
+                      (q) =>
+                        q.id !== activeQuestion.id &&
+                        (q.id === siblingBaseId || q.variantOfId === siblingBaseId)
+                    );
+
+                    const handleSwitchMode = (nextMode: WorkspaceViewMode) => {
+                      if (nextMode !== 'learn') {
+                        cancelStudyVoice();
+                      }
+                      setWorkspaceMode(nextMode);
+                    };
+
+                    const switcherItems: Array<{ id: WorkspaceViewMode; label: string }> = [
+                      { id: 'solve', label: 'Solve' },
+                      { id: 'learn', label: 'Learn' },
+                      { id: 'solution', label: 'Solution' },
+                    ];
+
+                    const backLabel =
+                      workspaceReturnTab === 'companywise'
+                        ? `Back to CompanyWise · Google (${getGoogleRoleSpec(companyRoleId).shortTitle})`
+                        : workspaceReturnTab === 'leetneet'
+                        ? 'Back to LeetNeet'
+                        : workspaceReturnTab === 'study-plan'
+                        ? 'Back to Study Plan'
+                        : workspaceReturnTab === 'dashboard'
+                        ? 'Back to Dashboard'
+                        : workspaceReturnTab === 'career-tracks'
+                        ? 'Back to Career Tracks'
+                        : workspaceReturnTab === 'assessments'
+                        ? 'Back to Mock & Revision'
+                        : workspaceReturnTab === 'tracker-notes'
+                        ? 'Back to Job Tracker & Notes'
+                        : `Back to ${
+                            TRACKS.find((t) => t.id === activeQuestion.trackId)?.shortName ||
+                            'Technical Modules'
+                          }`;
+
+                    return (
+                      <div className="space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <div className="flex flex-wrap items-center gap-2.5">
+                            {activeQuestContext && (
+                              <button
+                                type="button"
+                                onClick={() => navigateTab('quests')}
+                                className="clay-pill px-3 py-1.5 text-xs font-semibold text-primary flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                              >
+                                <ArrowLeft className="w-3.5 h-3.5 text-accent" />
+                                Quest Roadmap
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={handleReturnFromWorkspace}
+                              className="clay-pill px-3.5 py-1.5 text-xs font-semibold text-primary flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              <ArrowLeft className="w-3.5 h-3.5 text-accent" />
+                              <span>{backLabel}</span>
+                            </button>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <button
+                              type="button"
+                              disabled={activeIndex <= 0}
+                              onClick={() => goNeighborQuestion(-1)}
+                              className="clay-pill px-3 py-1.5 font-semibold disabled:opacity-40 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              <ChevronLeft className="w-3.5 h-3.5" />
+                              <span>Previous</span>
+                            </button>
+                            <span className="font-mono font-bold text-muted tabular-nums whitespace-nowrap px-1">
+                              {activeIndex + 1} / {trackQuestions.length}
+                            </span>
+                            <button
+                              type="button"
+                              disabled={activeIndex >= trackQuestions.length - 1}
+                              onClick={() => goNeighborQuestion(1)}
+                              className="clay-pill px-3 py-1.5 font-semibold disabled:opacity-40 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              <span>Next</span>
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* 3-Tab Opened Question Header + 5-State Status & Bookmark */}
+                        <div className="clay-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                          <div
+                            role="tablist"
+                            aria-label="Opened Question Mode Switcher"
+                            className="flex flex-wrap items-center gap-1.5 text-xs font-bold"
+                          >
+                            {switcherItems.map((item) => {
+                              const active = workspaceMode === item.id;
+                              return (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  role="tab"
+                                  aria-selected={active}
+                                  onClick={() => handleSwitchMode(item.id)}
+                                  className={`px-4 py-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                                    active
+                                      ? 'clay-btn-coral font-bold'
+                                      : 'clay-pill hover:text-primary'
+                                  }`}
+                                >
+                                  {item.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            {activeQuestion.approachType && (
+                              <span className="clay-pill px-3 py-1 text-[11px] font-bold text-primary whitespace-nowrap">
+                                {activeQuestion.variantOfId ? 'Variant · ' : ''}
+                                {activeQuestion.approachType}
+                              </span>
+                            )}
+
+                            <select
+                              aria-label="Question Progress Status"
+                              value={resolvedStatus}
+                              onChange={(e) =>
+                                setProgress((prev) =>
+                                  setQuestionStatus(
+                                    prev,
+                                    activeQuestion.id,
+                                    e.target.value as QuestionStatus,
+                                    { title: activeQuestion.title, trackId: activeQuestion.trackId }
+                                  )
+                                )
+                              }
+                              className="clay-pill px-3 py-1.5 text-[11px] font-bold text-primary focus:outline-none cursor-pointer"
+                            >
+                              {QUESTION_STATUS_OPTIONS.map((st) => (
+                                <option key={st} value={st}>
+                                  Status: {st}
+                                </option>
+                              ))}
+                            </select>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setProgress((prev) =>
+                                  toggleKnowledgeBookmark(prev, {
+                                    id: `bm-${activeQuestion.id}`,
+                                    itemType: 'question',
+                                    refId: activeQuestion.id,
+                                    title: activeQuestion.title,
+                                    technology: activeQuestion.trackId.toUpperCase(),
+                                    company: activeQuestion.company || 'Core DE',
+                                    summary: `${activeQuestion.concept} · ${activeQuestion.difficulty}`,
+                                    createdAt: new Date().toISOString(),
+                                  })
+                                )
+                              }
+                              aria-pressed={isBookmarked}
+                              className={`clay-pill px-3 py-1.5 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer ${
+                                isBookmarked ? 'text-amber-700 dark:text-amber-400 border-amber-500/50' : ''
+                              }`}
+                            >
+                              <Bookmark
+                                className={`w-3.5 h-3.5 ${isBookmarked ? 'fill-current' : ''}`}
+                              />
+                              <span>{isBookmarked ? 'Bookmarked' : 'Bookmark'}</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="space-y-4">
+                          {workspaceMode === 'solve' && (
+                            <>
+                              {activeQuestion.workspaceType === 'ide' && (
+                                <IdeWorkspace
+                                  question={activeQuestion}
+                                  code={codeBuffer}
+                                  onChangeCode={setCodeBuffer}
+                                  onOpenConcept={(c) => setActiveConceptDrawer(c)}
+                                  onOpenPattern={(pat) => setActivePatternDrawer(pat)}
+                                  onAskCopilot={(p) => triggerCopilotPrompt(p)}
+                                  onRecordSubmission={(passed, meta) =>
+                                    handleRecordSubmission(activeQuestion, passed, meta)
+                                  }
+                                  isSolved={solvedSet.has(activeQuestion.id)}
+                                  initialPlainTextDocMode={launchPlainTextDocMode}
+                                />
+                              )}
+
+                              {activeQuestion.workspaceType === 'architecture' && (
+                                <ArchitectureWorkspace
+                                  question={activeQuestion}
+                                  nodes={archNodes}
+                                  edges={archEdges}
+                                  onChangeNodes={setArchNodes}
+                                  onChangeEdges={setArchEdges}
+                                  onOpenConcept={(c) => setActiveConceptDrawer(c)}
+                                  onAskCopilot={(p) => triggerCopilotPrompt(p)}
+                                  onRecordSubmission={(passed) =>
+                                    handleRecordSubmission(activeQuestion, passed)
+                                  }
+                                />
+                              )}
+
+                              {activeQuestion.workspaceType === 'modeling' && (
+                                <ModelingWorkspace
+                                  question={activeQuestion}
+                                  tables={schemaTables}
+                                  relations={schemaRelations}
+                                  onChangeTables={setSchemaTables}
+                                  onChangeRelations={setSchemaRelations}
+                                  onOpenConcept={(c) => setActiveConceptDrawer(c)}
+                                  onAskCopilot={(p) => triggerCopilotPrompt(p)}
+                                  onRecordSubmission={(passed) =>
+                                    handleRecordSubmission(activeQuestion, passed)
+                                  }
+                                />
+                              )}
+
+                              {activeQuestion.workspaceType === 'conceptual' && (
+                                <ConceptualWorkspace
+                                  question={activeQuestion}
+                                  answerDraft={conceptualBuffer}
+                                  onChangeAnswer={setConceptualBuffer}
+                                  onOpenConcept={(c) => setActiveConceptDrawer(c)}
+                                  onAskCopilot={(p) => triggerCopilotPrompt(p)}
+                                  onRecordSubmission={(passed) =>
+                                    handleRecordSubmission(activeQuestion, passed)
+                                  }
+                                  isSolved={solvedSet.has(activeQuestion.id)}
+                                />
+                              )}
+                            </>
+                          )}
+
+                          {workspaceMode === 'learn' && (
+                            <IntegratedStudyPanel
+                              key={`integrated-study-${activeQuestion.id}`}
+                              question={activeQuestion}
+                              session={studySession}
+                              isRead={(progress.readProblemGuideIds || []).includes(
+                                activeQuestion.id
+                              )}
+                              onToggleRead={(read) =>
+                                setProgress((prev) =>
+                                  markProblemGuideRead(prev, activeQuestion.id, read)
+                                )
+                              }
+                              confidence={activeConfidence}
+                              onSetConfidence={(tag) =>
+                                setProgress((prev) =>
+                                  setQuestionConfidence(prev, activeQuestion.id, tag)
+                                )
+                              }
+                              onJumpToMode={() => handleSwitchMode('solve')}
+                              onSelectSiblingQuestion={(sib) =>
+                                openQuestionInWorkspace(sib, { preserveBankScroll: true })
+                              }
+                            />
+                          )}
+
+                          {workspaceMode === 'solution' && (
+                            <div className="space-y-4">
+                              <div className="clay-card p-5 space-y-4 text-xs">
+                                <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-subtle">
+                                  <div className="min-w-0 flex-1 space-y-1">
+                                    <h2 className="font-display text-base font-extrabold text-primary">
+                                      Reference Approaches &amp; Trade-Offs — {activeQuestion.title}
+                                    </h2>
+                                    {combinedAlternateNames.length > 0 && (
+                                      <p className="text-[11px] text-muted leading-relaxed">
+                                        <span className="font-bold text-primary">
+                                          Also known as:{' '}
+                                        </span>
+                                        {combinedAlternateNames.join(' · ')}
+                                      </p>
+                                    )}
+                                    {studySession.alternativePhrasings &&
+                                      studySession.alternativePhrasings.length > 0 && (
+                                        <p className="text-[11px] text-muted leading-relaxed">
+                                          <span className="font-bold text-primary">
+                                            Common Interviewer Phrasings:{' '}
+                                          </span>
+                                          {studySession.alternativePhrasings.join(' · ')}
+                                        </p>
+                                      )}
+                                  </div>
+
+                                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                                    <div className="flex items-center gap-1 p-1 rounded-full clay-inset">
+                                      {(
+                                        [
+                                          'Confident',
+                                          'Edge-Case Trap',
+                                          'Needs Revisit',
+                                        ] as StudyConfidenceTag[]
+                                      ).map((tag) => {
+                                        const selected = activeConfidence === tag;
+                                        return (
+                                          <button
+                                            key={tag}
+                                            type="button"
+                                            onClick={() =>
+                                              setProgress((prev) =>
+                                                setQuestionConfidence(
+                                                  prev,
+                                                  activeQuestion.id,
+                                                  selected ? null : tag
+                                                )
+                                              )
+                                            }
+                                            className={`px-2.5 py-1 rounded-full text-[11px] font-bold transition-colors cursor-pointer ${
+                                              selected
+                                                ? 'bg-accent text-accent-contrast'
+                                                : 'text-muted hover:text-primary'
+                                            }`}
+                                          >
+                                            {tag}
+                                          </button>
+                                        );
+                                      })}
+                                    </div>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => handleSwitchMode('solve')}
+                                      className="clay-btn-coral px-3.5 py-1.5 font-bold cursor-pointer"
+                                    >
+                                      Back to Solve
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {(activeQuestion.approachType || siblingQuestions.length > 0) && (
+                                  <div className="clay-inset p-3.5 space-y-2">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="font-bold text-primary">
+                                        Alternate Approaches &amp; Related Variants
+                                      </span>
+                                      {activeQuestion.approachType && (
+                                        <span className="px-2.5 py-0.5 rounded-full badge-easy text-[11px] font-bold">
+                                          Current: {activeQuestion.approachType}
+                                        </span>
+                                      )}
+                                    </div>
+                                    {siblingQuestions.length > 0 && (
+                                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                                        {siblingQuestions.map((sib) => (
+                                          <button
+                                            key={sib.id}
+                                            type="button"
+                                            onClick={() =>
+                                              openQuestionInWorkspace(sib, {
+                                                preserveBankScroll: true,
+                                              })
+                                            }
+                                            className="clay-pill px-3 py-1.5 text-left flex items-center gap-2 cursor-pointer"
+                                          >
+                                            <span className="font-bold text-accent">
+                                              {sib.approachType ||
+                                                (sib.variantOfId ? 'Variant' : 'Base Approach')}
+                                            </span>
+                                            <span className="text-muted">·</span>
+                                            <span className="text-primary font-semibold">
+                                              {sib.title}
+                                            </span>
+                                          </button>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                )}
+
+                                {activeQuestion.workspaceType === 'ide' ? (
+                                  <div className="space-y-4">
+                                    <AnimatedConceptDiagram conceptName={activeQuestion.concept} />
+
+                                    {approaches.length > 0 && (
+                                      <div className="space-y-3">
+                                        <div className="clay-inset overflow-hidden">
+                                          <div className="px-3.5 py-2.5 bg-card/60 font-bold text-primary border-b border-subtle">
+                                            Trade-Off Comparison
+                                          </div>
+                                          <div className="overflow-x-auto">
+                                            <table className="w-full text-left text-[11px] leading-snug">
+                                              <thead>
+                                                <tr className="border-b border-subtle text-muted">
+                                                  <th className="px-3 py-1.5 whitespace-nowrap">
+                                                    Approach
+                                                  </th>
+                                                  <th className="px-3 py-1.5 whitespace-nowrap">
+                                                    Complexity
+                                                  </th>
+                                                  <th className="px-3 py-1.5 whitespace-nowrap">
+                                                    Warehouse / System Cost
+                                                  </th>
+                                                </tr>
+                                              </thead>
+                                              <tbody className="divide-y divide-subtle">
+                                                {approaches.map((ap, i) => (
+                                                  <tr
+                                                    key={i}
+                                                    onClick={() => setSolutionApproachIdx(i)}
+                                                    className={`cursor-pointer ${
+                                                      solutionApproachIdx === i
+                                                        ? 'bg-accent/15 font-bold'
+                                                        : 'hover:bg-card/50'
+                                                    }`}
+                                                  >
+                                                    <td className="px-3 py-1.5 text-accent whitespace-nowrap">
+                                                      {ap.tier}
+                                                    </td>
+                                                    <td className="px-3 py-1.5 font-mono text-primary whitespace-nowrap">
+                                                      {ap.complexity}
+                                                    </td>
+                                                    <td className="px-3 py-1.5 text-muted">
+                                                      {ap.costProfile}
+                                                    </td>
+                                                  </tr>
+                                                ))}
+                                              </tbody>
+                                            </table>
+                                          </div>
+                                        </div>
+
+                                        <div className="flex flex-wrap gap-1.5">
+                                          {approaches.map((ap, i) => (
+                                            <button
+                                              key={i}
+                                              type="button"
+                                              onClick={() => setSolutionApproachIdx(i)}
+                                              className={`px-3.5 py-1.5 font-bold cursor-pointer ${
+                                                solutionApproachIdx === i
+                                                  ? 'clay-btn-teal'
+                                                  : 'clay-pill text-primary'
+                                              }`}
+                                            >
+                                              {ap.tier}
+                                            </button>
+                                          ))}
+                                        </div>
+
+                                        {activeApproach && (
+                                          <div className="space-y-3 clay-inset p-4">
+                                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                              <span className="font-display text-sm font-extrabold text-primary">
+                                                {activeApproach.name}
+                                              </span>
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  setCodeBuffer(activeApproach.code);
+                                                  handleSwitchMode('solve');
+                                                }}
+                                                className="clay-pill px-3 py-1 text-accent font-bold shrink-0 cursor-pointer"
+                                              >
+                                                Load Into Editor
+                                              </button>
+                                            </div>
+                                            <p className="text-primary leading-relaxed">
+                                              {activeApproach.intuition}
+                                            </p>
+                                            <ul className="space-y-1 text-muted">
+                                              {activeApproach.walkthrough.map((w, wi) => (
+                                                <li key={wi}>• {w}</li>
+                                              ))}
+                                            </ul>
+                                            <pre className="p-3.5 rounded-2xl bg-editor text-primary border border-subtle font-mono text-[11px] overflow-x-auto leading-[1.6]">
+                                              {activeApproach.code}
+                                            </pre>
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <div className="space-y-4">
+                                    <ol className="space-y-2">
+                                      {studySession.guide.stepByStep.steps.map((st, idx) => (
+                                        <li
+                                          key={idx}
+                                          className="clay-inset p-3 flex items-start gap-2.5"
+                                        >
+                                          <span className="font-mono font-bold text-accent shrink-0">
+                                            {idx + 1}.
+                                          </span>
+                                          <div>
+                                            <div className="font-bold text-primary">
+                                              {st.title}
+                                            </div>
+                                            <p className="text-muted mt-0.5 leading-relaxed">
+                                              {st.detail}
+                                            </p>
+                                          </div>
+                                        </li>
+                                      ))}
+                                    </ol>
+
+                                    <pre className="p-3.5 rounded-2xl bg-editor border border-subtle font-mono text-[11px] text-primary whitespace-pre-wrap overflow-x-auto leading-relaxed">
+                                      {studySession.guide.stepByStep.patternCode}
+                                    </pre>
+                                  </div>
+                                )}
+                              </div>
+
+                              {/* Collapsible Submissions & Personal Notes */}
+                              <div className="clay-card overflow-hidden text-xs">
+                                <button
+                                  type="button"
+                                  onClick={() => setShowSubmissionsAndNotes((v) => !v)}
+                                  aria-expanded={showSubmissionsAndNotes}
+                                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-secondary/60 transition-colors cursor-pointer"
+                                >
+                                  <span className="font-bold text-primary">
+                                    Submissions &amp; Personal Notes ({activeSubmissions.length}{' '}
+                                    runs · {activeDiscussions.length} notes)
+                                  </span>
+                                  {showSubmissionsAndNotes ? (
+                                    <ChevronUp className="w-4 h-4 text-muted" />
+                                  ) : (
+                                    <ChevronDown className="w-4 h-4 text-muted" />
+                                  )}
+                                </button>
+
+                                {showSubmissionsAndNotes && (
+                                  <div className="p-4 border-t border-subtle space-y-4">
+                                    <div className="space-y-2">
+                                      <div className="font-bold text-primary">
+                                        Submission History ({activeSubmissions.length})
+                                      </div>
+                                      {activeSubmissions.length === 0 ? (
+                                        <p className="text-muted py-2">
+                                          No submissions recorded yet. Run Submit inside the Solve view to save a snapshot.
+                                        </p>
+                                      ) : (
+                                        <div className="space-y-2">
+                                          {activeSubmissions.map((sub) => (
+                                            <div
+                                              key={sub.id}
+                                              className="clay-inset p-3 flex items-center justify-between gap-2"
+                                            >
+                                              <div>
+                                                <div
+                                                  className={`font-bold ${
+                                                    sub.passed ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'
+                                                  }`}
+                                                >
+                                                  {sub.passed ? 'Accepted' : 'Needs Review'} ·{' '}
+                                                  {sub.language.toUpperCase()}
+                                                </div>
+                                                <div className="text-[11px] text-muted font-mono mt-0.5 flex items-center gap-2">
+                                                  <Clock className="w-3 h-3" /> {sub.runtimeMs} ms ·{' '}
+                                                  {new Date(sub.timestamp).toLocaleString()}
+                                                </div>
+                                              </div>
+                                              {activeQuestion.workspaceType === 'ide' &&
+                                                sub.codeSnapshot && (
+                                                  <button
+                                                    type="button"
+                                                    onClick={() => {
+                                                      setCodeBuffer(sub.codeSnapshot);
+                                                      handleSwitchMode('solve');
+                                                    }}
+                                                    className="clay-pill px-3 py-1 text-accent font-bold cursor-pointer"
+                                                  >
+                                                    Restore
+                                                  </button>
+                                                )}
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+
+                                    <div className="pt-3 border-t border-subtle space-y-2.5">
+                                      <div className="font-bold text-primary">
+                                        Personal Notes &amp; Edge-Case Reminders (
+                                        {activeDiscussions.length})
+                                      </div>
+                                      <form
+                                        onSubmit={(e) => {
+                                          e.preventDefault();
+                                          const trimmed = discussionInput.trim();
+                                          if (!trimmed) return;
+                                          handleAddDiscussion(activeQuestion.id, trimmed);
+                                          setDiscussionInput('');
+                                        }}
+                                        className="flex gap-2"
+                                      >
+                                        <input
+                                          type="text"
+                                          value={discussionInput}
+                                          onChange={(e) => setDiscussionInput(e.target.value)}
+                                          placeholder="Add an edge-case takeaway, SLA constraint, or reminder..."
+                                          className="flex-1 px-3 py-2 rounded-xl clay-inset text-primary focus:outline-none"
+                                        />
+                                        <button
+                                          type="submit"
+                                          className="clay-btn-coral px-4 py-2 font-bold cursor-pointer"
+                                        >
+                                          Save Note
+                                        </button>
+                                      </form>
+                                      {activeDiscussions.length > 0 && (
+                                        <div className="space-y-2">
+                                          {activeDiscussions.map((d) => (
+                                            <div key={d.id} className="clay-inset p-3">
+                                              <div className="flex items-center justify-between text-[11px] text-accent font-bold">
+                                                <span>{d.author}</span>
+                                                <span className="text-muted">
+                                                  {new Date(d.createdAt).toLocaleDateString()}
+                                                </span>
+                                              </div>
+                                              <p className="mt-1 text-primary">{d.text}</p>
+                                            </div>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+              </motion.div>
+            </AnimatePresence>
+          </main>
+        </div>
       </div>
 
-      {/* Persistent Bottom-Right Floating Study AI Copilot Button */}
-      {!copilotOpen && !previewTheme && (
-        <motion.button
-          initial={{ scale: 0.9, opacity: 0 }}
-          animate={{ scale: 1, opacity: 1 }}
-          whileHover={{ scale: 1.04, y: -2 }}
-          whileTap={{ scale: 0.97 }}
-          onClick={() => setCopilotOpen(true)}
-          aria-label="Open Study AI Copilot"
-          className="fixed bottom-5 right-5 z-40 pl-1.5 pr-4 py-1.5 rounded-full bg-accent text-accent-contrast font-bold text-xs shadow-[0_8px_24px_var(--accent-glow)] flex items-center gap-2"
-        >
-          <span className="rounded-full bg-secondary p-0.5 border border-subtle">
-            <AnimeCharacterAvatar variant="copilot" size="sm" />
-          </span>
-          <span>✨ Study AI Copilot</span>
-        </motion.button>
-      )}
-
-      {/* Theme Customisation Studio Modal */}
+      {/* Appearance & Local Backup Studio Modal (30 Themes, 30 Fonts, Export/Import JSON) */}
       <ThemeStudioModal
         isOpen={showThemeMenu}
         onClose={() => setShowThemeMenu(false)}
+        initialTab={studioInitialTab}
         activeTheme={theme}
         previewTheme={previewTheme}
         onPreviewTheme={setPreviewTheme}
@@ -1505,8 +2975,19 @@ export default function App() {
           setTheme(id);
           setPreviewTheme(null);
         }}
+        activeFont={fontPreset}
+        onApplyFont={setFontPreset}
         schedulerConfig={schedulerConfig}
         onUpdateScheduler={setSchedulerConfig}
+        progress={progress}
+        onImportSuccess={(nextProgress, nextTheme, nextFont) => {
+          setProgress(nextProgress);
+          if (nextTheme) setTheme(nextTheme);
+          if (nextFont) setFontPreset(nextFont);
+        }}
+        onResetProgress={() => {
+          setProgress(resetAllProgress());
+        }}
       />
 
       {/* Sleek Floating Bottom Confirmation Bar for Live Theme Preview */}
@@ -1517,14 +2998,14 @@ export default function App() {
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 18, scale: 0.97 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[70] max-w-[calc(100vw-24px)] rounded-2xl border border-accent/60 bg-card text-primary shadow-soft px-4 py-2.5 flex flex-wrap items-center gap-3 text-xs"
+            className="fixed bottom-5 left-1/2 -translate-x-1/2 z-[70] max-w-[calc(100vw-24px)] clay-card px-4 py-2.5 flex flex-wrap items-center gap-3 text-xs"
           >
             <div className="flex items-center gap-2 min-w-0">
               <div className="flex items-center -space-x-1 shrink-0">
                 {previewThemeMeta.palette.slice(0, 3).map((hex, i) => (
                   <span
                     key={`bar-dot-${i}`}
-                    className="w-3 h-3 rounded-full border border-black/15"
+                    className="w-3 h-3 rounded-full border border-white/20"
                     style={{ backgroundColor: hex }}
                   />
                 ))}
@@ -1543,7 +3024,7 @@ export default function App() {
                   setPreviewTheme(null);
                   setShowThemeMenu(false);
                 }}
-                className="btn-tactile px-3.5 py-1.5 rounded-xl bg-accent text-accent-contrast hover:bg-accent-hover font-bold flex items-center gap-1 whitespace-nowrap"
+                className="clay-btn-coral px-3.5 py-1.5 font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer"
               >
                 <Check className="w-3.5 h-3.5" />
                 Apply Theme
@@ -1551,7 +3032,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setPreviewTheme(null)}
-                className="btn-tactile px-3 py-1.5 rounded-xl border border-subtle bg-secondary text-primary hover:border-accent font-semibold flex items-center gap-1 whitespace-nowrap"
+                className="clay-pill px-3 py-1.5 text-primary font-bold flex items-center gap-1 whitespace-nowrap cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
                 Cancel
@@ -1593,7 +3074,7 @@ export default function App() {
           const safe = saveProviderSettings(settings);
           setProviderSettings(safe);
         }}
-        onOpenAppearanceStudio={() => setShowThemeMenu(true)}
+        onOpenAppearanceStudio={() => openAppearanceStudio('themes')}
       />
     </div>
   );

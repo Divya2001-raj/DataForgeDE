@@ -883,7 +883,7 @@ export const STUDY_GUIDE_GLOSSARY: StudyGuideGlossaryEntry[] = [
       'Customers who never ordered, unreferenced IDs, missing events, and churn detection.',
     tradeOff:
       '`NOT IN` only works reliably with hardcoded non-null literals like `NOT IN ("CANCELLED", "REFUNDED")`, never nullable subqueries.',
-    keywords: ['not exists', 'not in', 'anti-join', 'never ordered', 'without'],
+    keywords: ['not exists', 'not in (', 'anti-join', 'never ordered', 'never purchased'],
   },
   {
     id: 'sql-cte',
@@ -2643,7 +2643,7 @@ export const STUDY_GUIDE_GLOSSARY: StudyGuideGlossaryEntry[] = [
       'Banking, healthcare, insurance, and regulated multi-ERP enterprise warehouses.',
     tradeOff:
       'Too many joins for direct BI querying—always serve curated Kimball views or PIT tables downstream.',
-    keywords: ['data vault', 'hub', 'satellite', 'pit table'],
+    keywords: ['data vault', 'hub table', 'hubs', 'satellite', 'pit table'],
   },
   {
     id: 'hybrid-rag-rrf',
@@ -2735,7 +2735,7 @@ export const STUDY_GUIDE_GLOSSARY: StudyGuideGlossaryEntry[] = [
       'Sandboxed AI SQL analysts, automated data-triage agents, and Google Cloud AI architectures.',
     tradeOff:
       'Unbounded agent tool-calling loops can spiral costs and run destructive queries unless capped by step limits, read-only roles, and dry-run checks.',
-    keywords: ['agentic', 'adk', 'mcp', 'a2a', 'model armor', 'agent engine', 'agent studio', 'prompt injection', 'sandboxed sql'],
+    keywords: ['sandboxed sql', 'prompt injection', 'agent studio'],
   },
   {
     id: 'asof-point-in-time-join',
@@ -3519,6 +3519,237 @@ export const STUDY_GUIDE_GLOSSARY: StudyGuideGlossaryEntry[] = [
       'Exceeding the ~32 explicit ACL entries limit per folder breaks access audits—always bind ACLs to Security Groups rather than individuals.',
     keywords: ['hierarchical namespace', 'adls gen2', 'acl design', 'posix acl'],
   },
+  // ================= GOOGLE DE & CLOUD ENGINEER (DATA & AI) REAL-INTERVIEW TERMS =================
+  {
+    id: 'bq-streaming-buffer-write-api',
+    term: 'BigQuery Streaming Buffer & Storage Write API',
+    category: 'BigQuery Ingestion',
+    domain: 'cloud',
+    excludeTracks: ['behavioral', 'dsa', 'leetneet'],
+    plainMeaning:
+      'Legacy `insertAll` writes JSON rows into an uncompressed Streaming Buffer with best-effort 1-minute dedup and extra cost; the **Storage Write API** streams compact binary Protobuf over gRPC with offset-based **exactly-once** commits.',
+    howToUse:
+      'Pick Storage Write API `COMMITTED` streams for exact offset deduplication (financial/order tables) or `DEFAULT` stream when cheap at-least-once speed + downstream MERGE dedup wins.',
+    whatItIs:
+      'Modern bidirectional gRPC binary ingestion path replacing REST `tabledata.insertAll` in BigQuery.',
+    whyUsed:
+      'Eliminates ~50% legacy streaming fees (includes 2 TB/month free tier), boosts throughput, and enables immediate CDC / DML compatibility.',
+    whatIsUsed: 'gRPC Protocol Buffers, `WriteStream` offsets (`COMMITTED` vs `DEFAULT`), and Dataflow BigQueryIO.',
+    howUsed:
+      'Use `STORAGE_WRITE_API` in Apache Beam/Dataflow and reserve legacy `insertAll` only for unmigrated tools.',
+    whereUsed:
+      'Real-time Pub/Sub → Dataflow → BigQuery clickstream and IoT telemetry sinks.',
+    tradeOff:
+      '`COMMITTED` exactly-once streams coordinate connection state and locks slightly tighter than fire-and-forget `DEFAULT` streams.',
+    keywords: ['streaming buffer', 'storage write api', 'insertall', 'insertid'],
+  },
+  {
+    id: 'gcp-storage-matrix',
+    term: 'GCP Storage Matrix (GCS vs Filestore vs Cloud SQL vs Bigtable)',
+    category: 'GCP Storage Architecture',
+    domain: 'storage',
+    excludeTracks: ['behavioral', 'dsa', 'leetneet'],
+    plainMeaning:
+      '**GCS** stores cheap PB-scale blobs/Parquet; **Filestore** gives shared POSIX NFS folders; **Cloud SQL** handles regional Postgres/MySQL OLTP (<64 TB); **Bigtable** serves sub-10ms key-value time-series at millions of QPS.',
+    howToUse:
+      'Match access pattern first: analytical Parquet scans -> GCS/BigQuery; legacy file locks -> Filestore; relational joins -> Cloud SQL/Spanner; single-key low-latency lookups -> Bigtable.',
+    whatItIs:
+      'Architectural decision matrix mapping latency, concurrency, schema, and cost across Google Cloud storage services.',
+    whyUsed:
+      'Prevents classic multi-million-dollar mistakes like running Spark analytics over NFS Filestore or ad-hoc SQL GROUP BYs on Bigtable.',
+    whatIsUsed: 'Cloud Storage (GCS), Filestore (NFS), Cloud SQL, Cloud Bigtable, and Cloud Spanner.',
+    howUsed:
+      'Pair Bigtable (hot <10ms key lookups) with GCS/BigQuery (petabyte analytical scans) via dual sinks.',
+    whereUsed:
+      'Google Data Engineer RRK interviews and hybrid cloud architecture reviews.',
+    tradeOff:
+      'Bigtable delivers <10ms p99 reads ONLY when queries access the row-key prefix directly—full table scans starve latency.',
+    keywords: ['filestore', 'cloud sql', 'gcp storage', 'nfs', 'storage selection'],
+  },
+  {
+    id: 'bq-ai-generate-ml-predict',
+    term: 'BigQuery `AI.GENERATE` & `ML.PREDICT` In-Warehouse Inference',
+    category: 'BigQuery AI & SQL',
+    domain: 'genai',
+    excludeTracks: ['behavioral', 'dsa', 'leetneet'],
+    plainMeaning:
+      'Lets analysts invoke Gemini LLMs (`AI.GENERATE`) or trained tabular models (`ML.PREDICT`) directly inside BigQuery SQL without exporting millions of rows to external Python servers.',
+    howToUse:
+      'Always filter `status = "OPEN"` and `ai_sentiment IS NULL` inside a tight CTE BEFORE calling `AI.GENERATE()` so repeated batch runs never re-pay LLM tokens on already-classified historical rows.',
+    whatItIs:
+      'Serverless SQL functions connecting BigQuery rows directly to Vertex AI foundation and BQML models.',
+    whyUsed:
+      'Eliminates fragile Spark/Python ETL orchestration for text classification, sentiment scoring, and entity extraction inside governed SQL.',
+    whatIsUsed: '`AI.GENERATE(...)`, `ML.PREDICT(MODEL ...)`, Vertex AI Remote Connections, and delta pre-filters.',
+    howUsed:
+      'Bind a Cloud Resource Connection to Gemini, project minimal columns, and write outputs incrementally with `MERGE`.',
+    whereUsed:
+      'Support ticket triage, catalog tagging, and SQL enrichment pipelines on Google Cloud.',
+    tradeOff:
+      'Calling `AI.GENERATE` inside unpartitioned `SELECT *` queries blows LLM quota and latency budgets quickly.',
+    keywords: ['ai.generate', 'ml.predict', 'legacy sql', 'legacy vs standard sql'],
+  },
+  {
+    id: 'adk-agent-engine-a2a-mcp',
+    term: 'Google ADK, Agent Engine, Memory Bank, MCP vs A2A & Model Armor',
+    category: 'Agentic AI & Security',
+    domain: 'genai',
+    excludeTracks: ['behavioral', 'dsa', 'leetneet'],
+    plainMeaning:
+      '**ADK** builds the agent code; **Agent Engine** runs & scales it serverlessly; **Memory Bank** recalls long-term user facts; **MCP** connects one agent to tools/DBs; **A2A** lets peer agents collaborate; **Model Armor** blocks prompt injections & PII leaks.',
+    howToUse:
+      'Build workflows with ADK, expose BigQuery/SaaS actions via MCP servers, connect external org agents via A2A Agent Cards, and put Model Armor in front of every prompt/response.',
+    whatItIs:
+      'End-to-end Google Cloud production architecture for stateful, tool-connected, guarded enterprise AI agents.',
+    whyUsed:
+      'Replaces brittle custom agent loops, hardcoded tool glue, and unguarded LLM endpoints with standardized protocols and runtime isolation.',
+    whatIsUsed: 'Agent Development Kit (ADK), Vertex AI Agent Engine, Memory Bank, MCP, A2A, Model Armor.',
+    howUsed:
+      'Start with single-agent ADK + MCP tools first; introduce horizontal A2A federation only across distinct team/vendor trust boundaries.',
+    whereUsed:
+      'Cloud Engineer (Data & AI) GenAI customer architecture & agentic solutioning rounds.',
+    tradeOff:
+      'Multi-agent A2A hops add cumulative tail latency and debugging complexity compared to deterministic single-agent tool pipelines.',
+    keywords: ['adk', 'agent engine', 'memory bank', 'a2a', 'mcp', 'model armor'],
+  },
+  {
+    id: 'model-garden-alloydb-pgvector',
+    term: 'Vertex AI Model Garden & AlloyDB AI (`pgvector` / ScaNN)',
+    category: 'GenAI & Vector Storage',
+    domain: 'genai',
+    excludeTracks: ['behavioral', 'dsa', 'leetneet'],
+    plainMeaning:
+      '**Model Garden** hosts Gemini plus open-weights (Gemma/Llama) in one catalog; **AlloyDB AI** adds ultra-fast **ScaNN / `pgvector`** vector search directly inside PostgreSQL ACID transactions.',
+    howToUse:
+      'Pick RAG Grounding before fine-tuning when facts change daily; pick AlloyDB AI (`pgvector`/ScaNN) when relational SQL joins + ACID writes coexist with <50M embeddings, or Vector Search for billion-scale read corpora.',
+    whatItIs:
+      'Managed model deployment catalog paired with PostgreSQL-compatible hybrid vector + relational search.',
+    whyUsed:
+      'Lets enterprise apps filter user ACLs, inventory stock, and vector cosine similarity in a single consistent SQL transaction.',
+    whatIsUsed: 'Vertex AI Model Garden, AlloyDB AI, `pgvector` HNSW/ScaNN indexes, and RAG Grounding.',
+    howUsed:
+      'Keep metadata filters and vector distance in one indexed AlloyDB query and tune `ef_search` / ScaNN quantization for recall vs p99 latency.',
+    whereUsed:
+      'Enterprise RAG assistants, SaaS semantic search, and Cloud Engineer AI discovery interviews.',
+    tradeOff:
+      'Fine-tuning bakes static patterns into weights (great for style/format, slow/expensive for dynamic factual updates compared to RAG).',
+    keywords: ['model garden', 'alloydb ai', 'alloydb', 'grounding vs fine-tuning'],
+  },
+  {
+    id: 'ml-shap-explainability',
+    term: 'SHAP / Explainable AI & Feature Drift vs Skew',
+    category: 'ML Monitoring & Explainability',
+    domain: 'ml',
+    excludeTracks: ['behavioral', 'dsa', 'leetneet'],
+    plainMeaning:
+      '**SHAP** calculates how much each input feature pushed a single prediction up or down; **Skew** compares serving vs training data pipelines, whereas **Drift** compares today’s live distribution against last week.',
+    howToUse:
+      'Use exact `TreeSHAP` (<10ms) for gradient-boosted trees or Vertex Explainable AI sampled Shapley values, and run Vertex Model Monitoring on logged serving payloads in BigQuery.',
+    whatItIs:
+      'Game-theoretic per-prediction feature attribution paired with continuous distribution monitoring.',
+    whyUsed:
+      'Fulfills banking/credit adverse-action compliance and catches broken ETL/stale features before accuracy collapses.',
+    whatIsUsed: 'TreeSHAP, Vertex Explainable AI, PSI / KL / Jensen-Shannon divergence, and serving payload logs.',
+    howUsed:
+      'Separate synchronous score responses from async SHAP audit logging whenever attribution latency exceeds strict <50ms SLAs.',
+    whereUsed:
+      'Regulated credit scoring, fraud APIs, and Vertex AI MLOps production pipelines.',
+    tradeOff:
+      'Sampled KernelSHAP over neural networks scales linearly with path count—too few paths creates noisy attributions; too many hurts latency.',
+    keywords: ['shap', 'explainable ai', 'feature drift', 'training-serving skew'],
+  },
+  {
+    id: 'ml-two-tower-ranking',
+    term: 'Two-Tower Candidate Retrieval & Cross-Encoder Reranking',
+    category: 'Recommendations & Search',
+    domain: 'ml',
+    excludeTracks: ['behavioral', 'dsa', 'leetneet'],
+    plainMeaning:
+      'A **Two-Tower** network embeds users and items separately so 50M item vectors can be precomputed offline for ~5ms Vector Search recall; a heavier **Cross-Encoder** then reranks the Top ~500 candidates accurately.',
+    howToUse:
+      'Optimize Stage 1 Two-Tower retrieval for `Recall@500` using in-batch negatives, then optimize Stage 2 Ranker for `NDCG@10` using live context + business constraints.',
+    whatItIs:
+      'Two-stage industrial retrieval + ranking architecture balancing billion-item scale with deep feature interactions.',
+    whyUsed:
+      'Running a cross-attention model over 50M items per user click would take minutes; Two-Tower + Reranker solves it in <40ms.',
+    whatIsUsed: 'Two-Tower dot-product embeddings, Vertex AI Vector Search (ScaNN), Recall@K, MRR@K, NDCG@10.',
+    howUsed:
+      'Feed item metadata (category/text/price) into the Item Tower so brand-new cold-start items still retrieve cleanly on day 0.',
+    whereUsed:
+      'E-commerce recommendations, YouTube/ad matching, and semantic RAG retrieval.',
+    tradeOff:
+      'Pure Two-Tower retrieval cannot capture direct cross-terms (`user_query` token x `item_title` token) until the Stage 2 Reranker runs.',
+    keywords: ['two-tower', 'reranking', 'ndcg', 'mrr@k', 'candidate retrieval'],
+  },
+  {
+    id: 'sql-pivot-conditional-agg',
+    term: 'SQL PIVOT & Conditional Aggregation (`SUM(CASE WHEN ...)` )',
+    category: 'Analytical SQL',
+    domain: 'sql',
+    excludeTracks: ['behavioral', 'dsa', 'leetneet'],
+    plainMeaning:
+      'Turns row categories (like `"Hardware"`, `"Cloud"`, `"Ads"`) sideways into separate metric columns—using portable `SUM(CASE WHEN ... THEN val ELSE 0 END)` or BigQuery/Snowflake `PIVOT(...)`.',
+    howToUse:
+      'Use `CASE WHEN` inside `SUM()` so it works across SQLite, Postgres, and BigQuery cleanly, and pair with `NULLIF(SUM(total) OVER (), 0)` for safe percentage share.',
+    whatItIs:
+      'Cross-tab transformation rotating distinct row attribute values into fixed output summary columns.',
+    whyUsed:
+      'Produces executive matrix reports and store/category comparison scorecards cleanly without application-side reshaping.',
+    whatIsUsed: '`SUM(CASE WHEN category = "X" THEN revenue ELSE 0 END)`, `PIVOT(...)`, and window denominator `SUM(...) OVER ()`.',
+    howUsed:
+      'Wrap unknown categories in `COALESCE(..., 0)` so stores missing one product line show `0` instead of `NULL`.',
+    whereUsed:
+      'Monthly category breakdowns, cohort matrices, and EAV-to-wide flattening.',
+    tradeOff:
+      'Requires knowing target column names ahead of time—unbounded enum values require dynamic SQL scripting.',
+    keywords: ['pivot', 'percentage contribution', 'conditional aggregation', 'ratio-to-report'],
+  },
+  {
+    id: 'sql-calendar-spine',
+    term: 'Calendar Date Spine (`GENERATE_DATE_ARRAY` / Recursive CTE)',
+    category: 'Time-Series SQL',
+    domain: 'sql',
+    excludeTracks: ['behavioral', 'dsa', 'leetneet'],
+    plainMeaning:
+      'Generates a continuous row for every calendar date (`Mar 01, Mar 02, Mar 03...`) and `LEFT JOIN`s your sparse sales table onto it so missing zero-sale days still get `0` in 7-day rolling averages.',
+    howToUse:
+      'Build the date spine via `GENERATE_DATE_ARRAY` (BigQuery) or `WITH RECURSIVE` (SQLite/Postgres), `LEFT JOIN` events, wrap NULLs in `COALESCE(cnt, 0)`, then apply `ROWS BETWEEN 6 PRECEDING AND CURRENT ROW`.',
+    whatItIs:
+      'Dense continuous date scaffolding joined ahead of `LEFT JOIN` time-series window computations.',
+    whyUsed:
+      'Without a spine, `ROWS BETWEEN 6 PRECEDING` silently reaches back across skipped weeks instead of a true 7-day calendar average.',
+    whatIsUsed: '`WITH RECURSIVE`, `GENERATE_DATE_ARRAY()`, `LEFT JOIN`, and `COALESCE(metric, 0)`.',
+    howUsed:
+      'Always filter `COALESCE(..., 0)` inside the `LEFT JOIN` output rather than putting event-table filters in `WHERE` (which destroys the spine!).',
+    whereUsed:
+      'Sparse rolling averages, SLA gap detection, and retention curves.',
+    tradeOff:
+      'Expands output size to `entities x days`—keep the date bounds tight so high-cardinality cross joins don’t blow up memory.',
+    keywords: ['calendar spine', 'sparse dates', 'zero-fill', 'generate_date_array', 'recursive cte'],
+  },
+  {
+    id: 'migration-strangler-fig-dvt',
+    term: 'Strangler-Fig EDW Migration & Data Validation Tool (DVT)',
+    category: 'Cloud Migration',
+    domain: 'cloud',
+    excludeTracks: ['behavioral', 'dsa', 'leetneet'],
+    plainMeaning:
+      'Instead of risking a dangerous weekend "big-bang" warehouse cutover, **Strangler-Fig** migrates marts slice-by-slice behind views while Google’s **DVT** verifies row counts, sums, and column hashes match 100% before switching traffic.',
+    howToUse:
+      'Shadow-ingest CDC into BigQuery alongside Teradata/Hadoop, run nightly automated DVT checks, and flip BI aliases once 14 days pass with zero drift—keeping a 15-minute rollback switch ready.',
+    whatItIs:
+      'Incremental, zero-downtime warehouse modernization strategy paired with automated cross-engine parity verification.',
+    whyUsed:
+      'Protects CFO financial close SLAs and eliminates multi-month freezes during legacy Teradata/Oracle/Hadoop exits.',
+    whatIsUsed: 'BigQuery SQL Translator, Dual CDC Shadow Ingestion, Google Cloud DVT, and 15-min BI View Cutover.',
+    howUsed:
+      'Start with high-cost/low-coupling downstream read marts first so stakeholders see fast FinOps wins early.',
+    whereUsed:
+      'Enterprise Teradata/Hadoop/Spark-to-BigQuery consulting architectures.',
+    tradeOff:
+      'Dual-write shadow runs briefly increase cross-cloud ingress & compute costs during the 2–4 week verification window.',
+    keywords: ['strangler-fig', 'dvt', 'teradata', 'shadow-run', 'edw modernization'],
+  },
 ];
 
 function containsGlossaryKeyword(haystack: string, kw: string): boolean {
@@ -3544,8 +3775,17 @@ export function matchGlossaryTermsForText(
   for (const entry of STUDY_GUIDE_GLOSSARY) {
     if (entry.excludeTracks?.includes(trackId)) continue;
 
-    // Prevent behavioral-only entries from leaking onto pure SQL/DSA coding tasks unless explicitly matched
+    // Prevent behavioral-only entries from leaking onto non-behavioral tasks
     if (entry.domain === 'behavioral' && trackId && trackId !== 'behavioral') {
+      continue;
+    }
+
+    // Prevent SQL syntax cards (NOT IN, HAVING, LIMIT, UNION) from leaking onto non-SQL Python/GenAI/DSA tasks
+    const isSqlTrack =
+      context?.language === 'sql' ||
+      ['sql', 'leetcode-sql', 'neetcode-sql', 'modeling'].includes(trackId) ||
+      /\bsql\b/.test(titleLower);
+    if (entry.domain === 'sql' && !isSqlTrack) {
       continue;
     }
 

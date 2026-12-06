@@ -218,7 +218,7 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
               #{String(question.number).padStart(3, '0')} · {question.company}
             </span>
             <span
-              className={`px-2 py-0.5 rounded-full font-semibold ${
+              className={`px-2 py-0.5 rounded-md font-medium ${
                 question.difficulty === 'Easy'
                   ? 'badge-easy'
                   : question.difficulty === 'Medium'
@@ -226,25 +226,24 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
                   : 'badge-hard'
               }`}
             >
-              {question.difficulty === 'Easy' ? '🟢' : question.difficulty === 'Medium' ? '🟡' : '🔴'}{' '}
               {question.difficulty}
             </span>
           </div>
           <h2 className="text-base font-bold text-primary mt-1.5">
             {spec.problem}
           </h2>
+          {question.alternateTitles && question.alternateTitles.length > 0 && (
+            <p className="mt-1.5 text-[11px] text-muted leading-relaxed">
+              <span className="font-semibold text-primary/80">Also known as: </span>
+              {question.alternateTitles.join(' · ')}
+            </p>
+          )}
           <div className="mt-2 flex flex-wrap gap-2">
             <button
               onClick={() => onOpenConcept(question.concept)}
-              className="btn-tactile inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-accent/15 text-accent border border-accent/30"
+              className="btn-tactile inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-secondary text-accent border border-subtle hover:border-accent"
             >
-              🧩 {question.concept}
-            </button>
-            <button
-              onClick={() => onAskCopilot('How should I declare the grain, Fact tables, and SCD2 dimensions for this schema?')}
-              className="btn-tactile inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-accent text-accent-contrast hover:bg-accent-hover"
-            >
-              ✨ Ask Study AI
+              {question.concept}
             </button>
           </div>
         </div>
@@ -277,6 +276,77 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
             ))}
           </ul>
         </div>
+
+        {spec.starterTables && spec.starterTables.length > 0 && (
+          <div className="space-y-2.5 pt-2 border-t border-subtle">
+            <h3 className="font-semibold text-primary">Table Schemas &amp; Sample Rows (Example Data)</h3>
+            {spec.starterTables.map((st) => {
+              const sampleVal = (colName: string, dataType: string, rowIdx: number): string => {
+                const lowerN = colName.toLowerCase();
+                const upperT = dataType.toUpperCase();
+                if (lowerN === 'is_current') return rowIdx === 0 ? '0' : '1';
+                if (lowerN === 'effective_from' || lowerN === 'valid_from') {
+                  return rowIdx === 0 ? '2025-01-01' : '2026-03-15';
+                }
+                if (lowerN === 'effective_to' || lowerN === 'valid_to') {
+                  return rowIdx === 0 ? '2026-03-14' : '9999-12-31';
+                }
+                if (lowerN.endsWith('_sk') || lowerN === 'id') return String(1001 + rowIdx);
+                if (lowerN.endsWith('_id') || lowerN.endsWith('_nk') || lowerN.endsWith('_key')) {
+                  return `ENT-${101 + rowIdx}`;
+                }
+                if (upperT.includes('BOOL')) return rowIdx === 0 ? 'true' : 'false';
+                if (upperT.includes('TIMESTAMP')) return `2026-0${rowIdx + 2}-15 09:30:00`;
+                if (upperT.includes('DATE')) return `2026-0${rowIdx + 2}-15`;
+                if (upperT.includes('DECIMAL') || upperT.includes('NUMERIC') || upperT.includes('FLOAT')) {
+                  return (149.5 + rowIdx * 230.25).toFixed(2);
+                }
+                if (upperT.includes('INT')) return String((rowIdx + 1) * 12);
+                if (lowerN.includes('status') || lowerN.includes('tier') || lowerN.includes('plan')) {
+                  return rowIdx === 0 ? 'STANDARD' : 'ENTERPRISE';
+                }
+                return `${colName}_${rowIdx + 1}`;
+              };
+              const sampleRows = [0, 1].map((rIdx) =>
+                st.columns.map((c) => sampleVal(c.name, c.dataType, rIdx))
+              );
+              return (
+                <div key={st.id} className="rounded-lg border border-subtle bg-canvas overflow-hidden">
+                  <div className="px-2.5 py-1.5 bg-secondary/50 border-b border-subtle flex items-center justify-between gap-2 font-mono text-[11px]">
+                    <span className="font-semibold text-accent">
+                      {st.name} ({st.tableType})
+                    </span>
+                    <span className="text-[10px] text-muted">{st.columns.length} cols · 2 rows</span>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left font-mono text-[10px] leading-snug">
+                      <thead>
+                        <tr className="border-b border-subtle text-muted bg-secondary/25">
+                          {st.columns.map((c) => (
+                            <th key={c.id} className="px-2 py-1 whitespace-nowrap font-semibold">
+                              {c.name}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-subtle/60">
+                        {sampleRows.map((row, ri) => (
+                          <tr key={ri}>
+                            {row.map((val, ci) => (
+                              <td key={ci} className="px-2 py-1 whitespace-nowrap text-primary/90">
+                                {val}
+                              </td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
 
         <div className="space-y-1.5 pt-2 border-t border-subtle">
           <h3 className="font-semibold text-primary">5-Step Approach Guide</h3>
@@ -334,10 +404,10 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
               <button
                 disabled={reviewing || tables.length === 0}
                 onClick={handleReview}
-                className="btn-tactile px-3.5 py-1.5 rounded-lg bg-accent text-accent-contrast text-xs font-bold hover:bg-accent-hover disabled:opacity-50 flex items-center gap-1.5"
+                className="btn-tactile px-3.5 py-1.5 rounded-lg bg-accent text-accent-contrast text-xs font-semibold hover:bg-accent-hover disabled:opacity-50 flex items-center gap-1.5"
               >
                 <Rocket className="w-3.5 h-3.5" />
-                {reviewing ? 'Grading...' : '🚀 Submit for AI Review'}
+                {reviewing ? 'Grading...' : 'Submit Schema Review'}
               </button>
             </div>
           </div>

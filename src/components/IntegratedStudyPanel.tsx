@@ -20,6 +20,7 @@ import {
   Volume2,
 } from 'lucide-react';
 import { DATASETS } from '../data/datasets';
+import { ALL_QUESTIONS } from '../data/questions';
 import {
   QuestionStudySession,
   StudySpeechSectionId,
@@ -37,6 +38,7 @@ interface IntegratedStudyPanelProps {
   confidence?: StudyConfidenceTag;
   onSetConfidence: (tag: StudyConfidenceTag | null) => void;
   onJumpToMode: (mode: 'question' | 'workspace') => void;
+  onSelectSiblingQuestion?: (q: Question) => void;
 }
 
 type VoicePlaybackMode = 'idle' | 'playing' | 'paused';
@@ -56,8 +58,15 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
   confidence,
   onSetConfidence,
   onJumpToMode,
+  onSelectSiblingQuestion,
 }) => {
   const { guide } = session;
+  const siblingApproaches = useMemo(() => {
+    const baseId = question.variantOfId || question.id;
+    return ALL_QUESTIONS.filter(
+      (q) => q.id !== question.id && (q.id === baseId || q.variantOfId === baseId)
+    );
+  }, [question.id, question.variantOfId]);
   const dataset =
     question.customDataset ||
     (question.datasetId ? DATASETS[question.datasetId] : undefined);
@@ -133,6 +142,7 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
   const traceCount = guide.workedExample.traceSteps.length;
   const [revealedSteps, setRevealedSteps] = useState<number>(1);
   const [showCleanOutput, setShowCleanOutput] = useState<boolean>(false);
+  const [recapFocusMode, setRecapFocusMode] = useState<boolean>(false);
 
   // Browser SpeechSynthesis Voice Assist (zero WebSockets)
   const speechSupported =
@@ -164,6 +174,7 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
     setDefMcqAnswers({});
     setRevealedSteps(1);
     setShowCleanOutput(false);
+    setRecapFocusMode(false);
     stopVoice();
     return () => {
       stopVoice();
@@ -331,19 +342,19 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
   return (
     <section
       aria-label={`Integrated Study Flow for ${question.title}`}
-      className="rounded-2xl border border-subtle bg-card text-primary overflow-hidden shadow-xs"
+      className="clay-card text-primary overflow-hidden"
     >
       {/* Header */}
       <div className="px-4 sm:px-6 py-4 bg-secondary border-b border-subtle flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 space-y-0.5">
           <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted tabular-nums">
-            <span className="font-semibold text-accent">5-Layer Integrated Study Flow</span>
+            <span className="font-bold text-accent">Learn · Plain-English Study Flow</span>
             <span aria-hidden="true">·</span>
             <span>{question.concept}</span>
             <span aria-hidden="true">·</span>
             <span>{question.difficulty}</span>
           </div>
-          <h2 className="font-display text-base sm:text-lg font-bold text-primary">
+          <h2 className="font-display text-base sm:text-lg font-extrabold text-primary">
             {question.title}
           </h2>
         </div>
@@ -351,24 +362,33 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
             type="button"
+            onClick={() => setRecapFocusMode((v) => !v)}
+            aria-pressed={recapFocusMode}
+            className={`px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              recapFocusMode ? 'clay-btn-teal' : 'clay-pill text-primary'
+            }`}
+          >
+            <span>{recapFocusMode ? 'Full Study Flow' : '60s Recap'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => onToggleRead(!isRead)}
             aria-pressed={isRead}
-            className={`btn-tactile px-3 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 ${
-              isRead
-                ? 'badge-easy'
-                : 'bg-card border-subtle text-primary hover:border-accent'
+            className={`px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              isRead ? 'badge-easy rounded-full' : 'clay-pill text-primary'
             }`}
           >
             <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-            <span>{isRead ? 'Session Read ✓' : 'Mark Read'}</span>
+            <span>{isRead ? 'Session Read' : 'Mark Read'}</span>
           </button>
 
           <button
             type="button"
             onClick={() => onJumpToMode('question')}
-            className="btn-tactile px-3 py-1.5 rounded-lg bg-accent text-accent-contrast hover:bg-accent-hover text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
+            className="clay-btn-coral px-3.5 py-1.5 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            <span>Open Question</span>
+            <span>Back to Solve</span>
             <ArrowRight className="w-3.5 h-3.5 shrink-0" />
           </button>
         </div>
@@ -378,9 +398,9 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
         {/* Voice Assist + Confidence Controls */}
         <div className="rounded-xl border border-subtle bg-canvas p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1.5 pr-1 text-xs font-bold text-primary whitespace-nowrap">
+            <div className="flex items-center gap-1.5 pr-1 text-xs font-semibold text-primary whitespace-nowrap">
               <Volume2 className="w-4 h-4 text-accent shrink-0" />
-              <span>🔊 Voice Assist</span>
+              <span>Voice Assist</span>
             </div>
 
             {speechSupported ? (
@@ -489,6 +509,8 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
         </div>
 
         {/* LAYER 1: Terms & Plain-English Definitions + Mini MCQs */}
+        {!recapFocusMode && (
+        <>
         <div
           className={`space-y-4 rounded-xl ${
             activeSectionId === 'terms' && playbackMode !== 'idle'
@@ -786,6 +808,47 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
             {renderSectionListenBtn('trace', 'Layer 3 Solution & Trace')}
           </div>
 
+          {(question.approachType || siblingApproaches.length > 0) && (
+            <div className="rounded-xl border border-subtle bg-canvas p-3 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-semibold text-primary">
+                  Approach Strategy:
+                </span>
+                {question.approachType && (
+                  <span className="px-2 py-0.5 rounded-md border border-subtle bg-secondary text-[11px] font-medium text-accent">
+                    {question.approachType}
+                  </span>
+                )}
+                {question.variantOfId && (
+                  <span className="text-[11px] text-muted">
+                    Alternate implementation variant of the same core problem
+                  </span>
+                )}
+              </div>
+              {siblingApproaches.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-subtle">
+                  <span className="text-[11px] text-muted mr-1">
+                    Compare other approach{siblingApproaches.length > 1 ? 'es' : ''}:
+                  </span>
+                  {siblingApproaches.map((sib) => (
+                    <button
+                      key={sib.id}
+                      type="button"
+                      onClick={() => onSelectSiblingQuestion?.(sib)}
+                      className="btn-tactile px-2.5 py-1 rounded-md border border-subtle bg-card hover:border-accent text-[11px] font-medium text-primary inline-flex items-center gap-1.5"
+                    >
+                      <span className="text-accent">
+                        {sib.approachType || (sib.variantOfId ? 'Variant' : 'Base Approach')}
+                      </span>
+                      <span className="text-muted">·</span>
+                      <span className="truncate max-w-[240px]">{sib.title}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
             <div className="lg:col-span-6 space-y-2">
               {guide.stepByStep.steps.map((st, idx) => (
@@ -1002,6 +1065,8 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
             ))}
           </div>
         </div>
+        </>
+        )}
 
         {/* LAYER 5: Architecture & Interview Follow-Up */}
         <div
@@ -1067,16 +1132,9 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
               <button
                 type="button"
                 onClick={() => onJumpToMode('question')}
-                className="btn-tactile px-3.5 py-1.5 rounded-lg border border-subtle bg-canvas hover:border-accent text-xs font-semibold text-primary whitespace-nowrap shrink-0"
+                className="btn-tactile px-3.5 py-1.5 rounded-lg bg-accent text-accent-contrast hover:bg-accent-hover text-xs font-semibold whitespace-nowrap shrink-0"
               >
-                Question + Editor
-              </button>
-              <button
-                type="button"
-                onClick={() => onJumpToMode('workspace')}
-                className="btn-tactile px-3.5 py-1.5 rounded-lg bg-accent text-accent-contrast hover:bg-accent-hover text-xs font-bold whitespace-nowrap shrink-0"
-              >
-                Focused Workspace
+                Back to Solve
               </button>
             </div>
           </div>

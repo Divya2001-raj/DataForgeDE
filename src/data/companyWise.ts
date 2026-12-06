@@ -5,8 +5,11 @@ import {
   TrackId,
   UserProgressState,
 } from '../types/platform';
-import { ALL_QUESTIONS } from './questions';
 import { TRACKS } from './tracks';
+import {
+  buildCompanyWiseRoleItems,
+  CompanyWiseItemMapping,
+} from './companyWiseRealQuestions';
 
 export type CompanyId = 'google';
 
@@ -88,64 +91,63 @@ export const COMPANY_SECTIONS: CompanySectionMeta[] = [
     id: 'all',
     label: 'All Role Questions',
     shortLabel: 'All',
-    description: 'Every real reported Google question mapped to this role.',
+    description: 'Every candidate-reported Google interview question curated for this role.',
     isCoreTechnicalSection: false,
   },
   {
     id: 'sql',
     label: 'SQL',
     shortLabel: 'SQL',
-    description: 'Analytical SQL, BigQuery/Dremel tuning, sessionization, LeetCode & NeetCode SQL.',
+    description: 'Analytical SQL, rolling windows, anti-joins, PIVOT, BigQuery tuning & AI SQL.',
     isCoreTechnicalSection: true,
   },
   {
     id: 'data-modelling',
     label: 'Data Modelling',
     shortLabel: 'Data Modelling',
-    description: 'Kimball star schemas, SCD Type 2, bi-temporal tables, bridge tables & nested schemas.',
+    description: 'Kimball star schemas, SCD Type 2, 10 TB fact layout, BigLake Iceberg & Feature Views.',
     isCoreTechnicalSection: true,
   },
   {
     id: 'coding',
     label: 'Coding',
     shortLabel: 'Coding',
-    description: 'Python pipeline engineering, generators, idempotent dedup & PySpark compute.',
+    description: 'Python memory-safe streaming, DST handling, RAG chunking & PySpark compute.',
     isCoreTechnicalSection: true,
   },
   {
     id: 'dsa',
     label: 'DSA',
     shortLabel: 'DSA',
-    description: 'Google Data Structures & Algorithms plus LeetNeet overlapping interview problems.',
+    description: 'Reported Google DSA patterns: arrays, heaps, stacks, shortest paths, trees & LRU.',
     isCoreTechnicalSection: true,
   },
   {
     id: 'role-related',
     label: 'Role Related',
     shortLabel: 'Role Related',
-    description: 'Storage/compute concepts, DataOps/dbt/Composer, Lakehouse internals & ML Feature Stores.',
+    description: 'Role-specific RRK subjects covering BigQuery/GCP, Streaming, DataOps, AI Agents & ML.',
     isCoreTechnicalSection: true,
   },
   {
     id: 'system-design',
     label: 'System Design',
     shortLabel: 'System Design',
-    description: 'GCP Dataflow/BigQuery architectures, streaming pipelines, Geospatial & Vertex AI RAG.',
+    description: 'Pub/Sub + Dataflow + BigQuery architectures, migrations, geospatial & Hybrid RAG.',
     isCoreTechnicalSection: true,
   },
   {
     id: 'behavioral',
     label: 'Googleyness',
     shortLabel: 'Googleyness',
-    description: 'Googleyness, navigating ambiguity, client consulting discovery & incident ownership.',
+    description: 'Googleyness, navigating ambiguity, postmortems & client consulting discovery.',
     isCoreTechnicalSection: false,
   },
   {
     id: '100-mcqs',
     label: '100 MCQs',
     shortLabel: '100 MCQs',
-    description:
-      'Role-aligned 100-MCQ practice bank (separate from real reported Google questions) with instant explanations and Voice Assist.',
+    description: 'Role-aligned 100-MCQ practice bank with instant explanations and Voice Assist.',
     isCoreTechnicalSection: false,
   },
 ];
@@ -155,35 +157,35 @@ export const DE_ROLE_RELATED_SUBJECTS: RoleRelatedSubjectMeta[] = [
     id: 'all',
     label: 'All Role Related',
     shortLabel: 'All Role Related',
-    description: 'All reported Google Data Engineer Role-Related Knowledge (RRK) questions.',
+    description: 'All candidate-reported Google Data Engineer Role-Related Knowledge (RRK) questions.',
   },
   {
     id: 'de-bigquery-storage',
     label: 'BigQuery & GCP Storage',
     shortLabel: 'BigQuery & GCP Storage',
     description:
-      'BigQuery internals, partitioning/clustering, streaming buffer, batch vs. streaming inserts, external/federated tables, materialized views, GCS, Bigtable, Cloud SQL & IAM.',
+      'BigQuery streaming buffer, Storage Write/Read API, slots, partitioning & GCS vs Filestore vs Bigtable.',
   },
   {
     id: 'de-dataflow-spark-streaming',
     label: 'Dataflow, Spark & Streaming',
     shortLabel: 'Dataflow, Spark & Streaming',
     description:
-      'Dataflow/Apache Beam, windowing, watermarks, allowed lateness, event/ingestion/processing time, PySpark/distributed compute & Pub/Sub.',
+      'Apache Beam/Dataflow windowing, watermarks, event vs ingestion vs processing time & Spark joins/spill.',
   },
   {
     id: 'de-dataops-governance',
     label: 'DataOps, Orchestration & Governance',
     shortLabel: 'DataOps, Orchestration & Governance',
     description:
-      'Cloud Composer/Airflow, dbt/pipelines, Data Catalog, schema evolution & data quality/validation.',
+      'Cloud Composer/Airflow SLA monitoring, dbt snapshots/quarantine & Data Catalog policy tags.',
   },
   {
     id: 'de-paradigms-warehousing',
     label: 'Data Paradigms & Warehousing',
     shortLabel: 'Data Paradigms & Warehousing',
     description:
-      'OLAP/OLTP, lake/warehouse/lakehouse, batch vs. streaming & Lambda vs. Kappa.',
+      'OLTP vs OLAP, lake vs warehouse vs lakehouse, Medallion, Star vs Snowflake & Lambda vs Kappa.',
   },
 ];
 
@@ -192,35 +194,35 @@ export const CE_ROLE_RELATED_SUBJECTS: RoleRelatedSubjectMeta[] = [
     id: 'all',
     label: 'All Role Related',
     shortLabel: 'All Role Related',
-    description: 'All reported Google Cloud Engineer, Data and AI Role-Related Knowledge (RRK) questions.',
+    description: 'All candidate-reported Google Cloud Engineer, Data and AI RRK questions.',
   },
   {
     id: 'ce-vertex-ml-lifecycle',
     label: 'Vertex AI & ML Lifecycle',
     shortLabel: 'Vertex AI & ML Lifecycle',
     description:
-      'Vertex AI, TensorFlow/PyTorch/XGBoost, feature extraction/definition, feature & model monitoring & data validation.',
+      'Vertex AI Feature Store parity, shadow scoring, batch prediction & TFRecord/WebDataset export.',
   },
   {
     id: 'ce-genai-rag-agents',
     label: 'GenAI, RAG & Agents',
     shortLabel: 'GenAI, RAG & Agents',
     description:
-      'RAG architecture/planning, context/chunking/grounding & agent reliability.',
+      'Google ADK, Agent Engine, Memory Bank, A2A vs MCP, Model Armor, Model Garden & AlloyDB AI pgvector.',
   },
   {
     id: 'ce-cloud-data-engines',
     label: 'Cloud Data & Distributed Engines',
     shortLabel: 'Cloud Data & Distributed Engines',
     description:
-      'BigQuery, Dataflow/Beam, Spark/Hadoop/ETL/ELT & cloud migration/operations.',
+      'BigQuery slots, Storage Read API, Zero-ETL AlloyDB, Dataflow/Serverless Dataproc & Composer.',
   },
   {
     id: 'ce-ml-stats-foundations',
     label: 'ML & Stats Foundations',
     shortLabel: 'ML & Stats Foundations',
     description:
-      'Core ML/statistics concepts, recommendation engines, distributed ML & real-time model explainability.',
+      'Real-time SHAP explainability, Two-Tower retrieval/reranking, missingness & NDCG/MRR evaluation.',
   },
 ];
 
@@ -228,85 +230,6 @@ export function getRoleRelatedSubjects(roleId: CompanyRoleId): RoleRelatedSubjec
   return roleId === 'cloud-engineer-data-ai'
     ? CE_ROLE_RELATED_SUBJECTS
     : DE_ROLE_RELATED_SUBJECTS;
-}
-
-export function classifyRoleRelatedSubject(
-  roleId: CompanyRoleId,
-  q: Question
-): string {
-  const hay = `${q.id} ${q.title} ${q.concept} ${q.tags.join(' ')}`.toLowerCase();
-
-  if (roleId === 'data-engineer') {
-    // 1. DataOps, Orchestration & Governance
-    if (
-      q.trackId === 'dataops' &&
-      !/bi engine|materialized view/.test(hay)
-    ) {
-      return 'de-dataops-governance';
-    }
-    if (
-      /airflow|composer|dbt|catalog|governance|lineage|schema registry|schema evolution|ci\/cd|terraform|freshness|quarantine|data quality|sla|slo|pii|policy tag|masking|monitoring|alert|git|secrets|verification|audit|metering/.test(
-        hay
-      ) &&
-      !/bigquery storage write|bi engine|materialized view/.test(hay)
-    ) {
-      return 'de-dataops-governance';
-    }
-
-    // 2. Dataflow, Spark & Streaming
-    if (
-      /dataflow|beam|watermark|window|lateness|event time|ingestion time|processing time|pub\/sub|pubsub|kafka|streaming|spark|pyspark|shuffle|skew|spill|photon|rocksdb|auto loader|stream offset|out-of-order|cdc|flush latency|side-input|broadcast/.test(
-        hay
-      )
-    ) {
-      return 'de-dataflow-spark-streaming';
-    }
-
-    // 3. BigQuery & GCP Storage
-    if (
-      /bigquery|gcs|bigtable|spanner|cloud sql|iam|oauth|key-pair|partition|cluster|materialized view|bi engine|federat|external|storage write|slot|parquet|page index|deterministic|result caching|fail-safe|zero-etl|clone|iceberg/.test(
-        hay
-      )
-    ) {
-      return 'de-bigquery-storage';
-    }
-
-    // 4. Data Paradigms & Warehousing
-    return 'de-paradigms-warehousing';
-  }
-
-  // Cloud Engineer, Data and AI
-  // 1. GenAI, RAG & Agents
-  if (
-    /rag|genai|llm|vector|embedding|quantization|reranking|cross-encoder|bi-encoder|cortex|ai_query|ai_summarize|fine_tune|faithfulness|multi-modal|sparse vector|agent|grounding|chunk/.test(
-      hay
-    ) &&
-    !/two-tower/.test(hay)
-  ) {
-    return 'ce-genai-rag-agents';
-  }
-
-  // 2. ML & Stats Foundations
-  if (
-    /two-tower|recommendation|monotonic|missingness|null-indicator|dynamic ad floor|cross-entity|asof join|tick-level financial|candidate|cosine|similarity/.test(
-      hay
-    )
-  ) {
-    return 'ce-ml-stats-foundations';
-  }
-
-  // 3. Vertex AI & ML Lifecycle
-  if (
-    q.trackId === 'mlfeatures' ||
-    /vertex|feature store|feature table|shadow scoring|tfrecord|webdataset|churn|fraud training|batch prediction|sync verification|model promotion/.test(
-      hay
-    )
-  ) {
-    return 'ce-vertex-ml-lifecycle';
-  }
-
-  // 4. Cloud Data & Distributed Engines
-  return 'ce-cloud-data-engines';
 }
 
 export const GOOGLE_ROLES: CompanyRoleSpec[] = [
@@ -317,7 +240,7 @@ export const GOOGLE_ROLES: CompanyRoleSpec[] = [
     shortTitle: 'Data Engineer',
     targetLevels: 'L3 – L6 · Core Data & Analytics',
     tagline:
-      'End-to-end Google Data Engineering loop: SQL & dimensional modeling, Python/PySpark & DSA coding, distributed data system design, and Googleyness.',
+      'Candidate-reported Google Data Engineer loop across Recruiter/GHA, SQL & Modeling, Coding & DSA, RRK & System Design, and Googleyness.',
     rounds: [
       {
         id: 'de-r1',
@@ -326,12 +249,12 @@ export const GOOGLE_ROLES: CompanyRoleSpec[] = [
         shortLabel: 'R1 · Recruiter & GHA',
         duration: '30–45 min',
         focus:
-          'Role alignment, work-style judgment (GHA), and foundational data storage, streaming semantics & BigQuery triage screening.',
+          'Foundational data storage, GCP service matrix selection, streaming time semantics & BigQuery triage screening.',
         sectionsCovered: ['role-related'],
         signals: [
-          'Event-time vs ingestion/processing time & watermark accuracy',
-          'Row vs columnar storage (Parquet/Capacitor) & partition pruning',
-          'Structured communication of trade-offs under ambiguity',
+          'Event time vs ingestion/processing time & watermark accuracy',
+          'GCS vs Filestore vs Cloud SQL vs Bigtable & columnar pruning',
+          'OLTP/OLAP, Star vs Snowflake & lakehouse fundamentals',
         ],
       },
       {
@@ -341,12 +264,12 @@ export const GOOGLE_ROLES: CompanyRoleSpec[] = [
         shortLabel: 'R2 · SQL & Modeling',
         duration: '45 min',
         focus:
-          'Production analytical SQL, BigQuery UNNEST/windowing, query tuning, Kimball star schemas, SCD Type 2 & bi-temporal modeling.',
+          'Analytical SQL (rolling 7d distinct events, top-K, anti-join, sparse rolling mean, PIVOT, SCD2) paired with dimensional modeling.',
         sectionsCovered: ['sql', 'data-modelling'],
         signals: [
           'Explicit fact grain & NULL-safe JOIN / anti-join correctness',
-          'Window frames, sessionization & sargable partition pruning',
-          'Idempotent SCD Type 2 & late-arriving fact handling',
+          'Window frames, calendar spines & sargable partition pruning',
+          'Fast-food/retail schemas, 10 TB fact layout & late-arriving dims',
         ],
       },
       {
@@ -356,12 +279,12 @@ export const GOOGLE_ROLES: CompanyRoleSpec[] = [
         shortLabel: 'R3 · Coding & DSA',
         duration: '45 min',
         focus:
-          'Memory-safe Python pipeline coding, PySpark skew/shuffle tuning, and core Data Structures & Algorithms (LeetNeet + Google DSA).',
+          'Bounded-memory Python/PySpark stream utilities and core Google DSA patterns (arrays, heaps, stacks, Dijkstra, BST, LRU).',
         sectionsCovered: ['coding', 'dsa'],
         signals: [
-          'O(N) / O(N log K) streaming & bounded-memory generators',
+          'O(N) generators, DST fold handling & PySpark skew/watermarks',
           'Clean edge-case handling, complexity derivation & testability',
-          'Shuffle/skew awareness in distributed PySpark transformations',
+          'Heaps, monotonic structures, shortest paths & graph ordering',
         ],
       },
       {
@@ -371,12 +294,12 @@ export const GOOGLE_ROLES: CompanyRoleSpec[] = [
         shortLabel: 'R4 · RRK & System Design',
         duration: '45–60 min',
         focus:
-          'Deep DataOps/orchestration, Lakehouse & ML feature pipeline RRK, plus petabyte-scale streaming, geospatial & GenAI data architectures.',
+          'BigQuery streaming buffer & Storage Write/Read API, Dataflow/Composer/dbt RRK, and petabyte streaming & geospatial architectures.',
         sectionsCovered: ['role-related', 'system-design'],
         signals: [
-          'Pub/Sub + Dataflow + BigQuery / Bigtable throughput & cost math',
-          'Backfill replay, DLQ quarantine, schema evolution & multi-region DR',
-          'Spatial S2/H3 partitioning, Feature Store parity & RAG grounding',
+          'Pub/Sub + Dataflow + BigQuery Storage Write API & Bigtable math',
+          'Backfill replay, DLQ quarantine, S2/H3 tiling & multi-region DR',
+          'Composer SLA alerting, dbt SCD2 & Data Catalog PII masking',
         ],
       },
       {
@@ -386,12 +309,12 @@ export const GOOGLE_ROLES: CompanyRoleSpec[] = [
         shortLabel: 'R5 · Googleyness',
         duration: '45 min',
         focus:
-          'Ambiguity navigation, pushing back on unscalable requests, cross-team alignment, blameless postmortems & engineering ownership.',
+          'Pushing back on unscalable requests with benchmarks, leading blameless postmortems & navigating architectural pivots.',
         sectionsCovered: ['behavioral'],
         signals: [
           'STAR+L evidence anchored in measurable reliability/cost outcomes',
           'Collaborative pushback backed by objective benchmarks & RFCs',
-          'Psychological safety, runbook rigor & ethical data stewardship',
+          'Blameless root-cause culture & systemic preventive guardrails',
         ],
       },
     ],
@@ -403,7 +326,7 @@ export const GOOGLE_ROLES: CompanyRoleSpec[] = [
     shortTitle: 'Cloud Eng · Data & AI',
     targetLevels: 'L4 – L6 · Google Cloud Consulting & CE',
     tagline:
-      'Customer-facing Google Cloud Data & AI engineering loop: consulting discovery, practical coding & DSA, GCP/AI RRK, customer solutioning, and stakeholder behavioral.',
+      'Candidate-reported Google Cloud Engineer (Data & AI) loop: consulting discovery, coding & DSA, GCP/Vertex AI/ADK RRK, customer solutioning, and behavioral.',
     rounds: [
       {
         id: 'ce-r1',
@@ -412,12 +335,12 @@ export const GOOGLE_ROLES: CompanyRoleSpec[] = [
         shortLabel: 'R1 · Alignment & Discovery',
         duration: '30–45 min',
         focus:
-          'Role/location fit, enterprise consulting readiness, executive PoC framing, legacy migration scoping & multi-cloud positioning.',
+          'Executive PoC scoping, translating ambiguous client requirements into realistic batch vs streaming SLAs & consulting timelines.',
         sectionsCovered: ['behavioral'],
         signals: [
           'Translating vague client demands into tiered batch vs streaming SLAs',
-          'Objective BigQuery vs Snowflake vs Databricks PoC criteria',
-          'Executive CFO/VP communication of TCO, FinOps & migration risk',
+          'Milestone risk estimation & multi-cloud discovery framing',
+          'Clear executive alignment on TCO, FinOps & scope guardrails',
         ],
       },
       {
@@ -427,12 +350,12 @@ export const GOOGLE_ROLES: CompanyRoleSpec[] = [
         shortLabel: 'R2 · Coding & DSA',
         duration: '45 min',
         focus:
-          'Hands-on Python & PySpark ingestion/dedup/chunking transforms paired with practical Data Structures & Algorithms.',
+          'Hands-on Python RAG chunking, async GCS ingestion & PySpark foreachBatch sinks paired with core Google DSA.',
         sectionsCovered: ['coding', 'dsa'],
         signals: [
-          'Clean Python/PySpark streaming & async ingestion utilities',
-          'Algorithmic problem-solving with clear time/space bounds',
-          'Production defensive coding against schema drift & retries',
+          'Heading-aware RAG chunking & async bounded concurrency',
+          'Idempotent PySpark foreachBatch warehouse upserts',
+          'Algorithmic clarity across heaps, stacks, tries & DAGs',
         ],
       },
       {
@@ -442,12 +365,12 @@ export const GOOGLE_ROLES: CompanyRoleSpec[] = [
         shortLabel: 'R3 · RRK Data & AI/ML',
         duration: '45–60 min',
         focus:
-          'BigQuery SQL & warehousing, dimensional modeling, Cloud Composer/dbt DataOps, competitive Lakehouse internals & Vertex AI Feature Store / BigQuery ML.',
+          'BigQuery Legacy vs Standard SQL + AI.GENERATE, Iceberg/BigLake & Feature Store modeling, ADK/Agent Engine/MCP/A2A/Model Armor, Model Garden, AlloyDB pgvector & SHAP.',
         sectionsCovered: ['role-related', 'sql', 'data-modelling'],
         signals: [
-          'BigQuery slot reservations, Storage Write API & query tuning',
-          'Point-in-time Vertex AI Feature Store & training/serving parity',
-          'Cross-cloud AWS/Azure/Snowflake/Databricks-to-GCP trade-offs',
+          'BigQuery AI.GENERATE / ML.PREDICT & slot/Storage Read efficiency',
+          'ADK, Agent Engine, Memory Bank, A2A vs MCP & Model Armor design',
+          'Vertex Feature Store parity, Two-Tower ranking & SHAP explainability',
         ],
       },
       {
@@ -457,12 +380,12 @@ export const GOOGLE_ROLES: CompanyRoleSpec[] = [
         shortLabel: 'R4 · Cloud & ML Design',
         duration: '45–60 min',
         focus:
-          'Zero-downtime Hadoop/Flume/Teradata-to-GCP migrations, Pub/Sub + Dataflow + BigQuery architectures, Vertex AI Vector Search & Hybrid RAG platforms.',
+          'Zero-downtime Hadoop/Flume & Teradata Strangler-Fig migrations with DVT parity, Hybrid Vertex RAG platforms & real-time fraud scoring.',
         sectionsCovered: ['system-design'],
         signals: [
           'Strangler-fig cutover, DVT shadow-run parity & 15-min rollback gates',
           'Enterprise Hybrid RAG with IAM ACL pre-filtering & semantic caching',
-          'FinOps autoscaling, sovereign KMS security & carbon-aware region design',
+          'Vertex AI Endpoints + Bigtable low-latency scoring architectures',
         ],
       },
       {
@@ -472,12 +395,12 @@ export const GOOGLE_ROLES: CompanyRoleSpec[] = [
         shortLabel: 'R5 · Googleyness & Consulting',
         duration: '45 min',
         focus:
-          'Navigating difficult client pivots, rebuilding stakeholder trust, Day-2 customer upskilling, compliance boundaries & Googleyness.',
+          'Handling late pre-UAT client pivots, evaluating GenAI ROI honestly vs hype & building long-term customer trust.',
         sectionsCovered: ['behavioral'],
         signals: [
-          'Empathy & composure under executive pressure or UAT scope shifts',
-          'Structured Day-2 runbooks & client engineering enablement',
-          'Ownership of failures, ethical AI/privacy & inclusive collaboration',
+          'Composure & structured option framing when UAT scope shifts',
+          'Pragmatic GenAI vs deterministic pipeline advisory honesty',
+          'Ownership, ethical AI governance & client engineering enablement',
         ],
       },
     ],
@@ -504,36 +427,34 @@ const SECTION_META_MAP = new Map<CompanySectionId, CompanySectionMeta>(
   COMPANY_SECTIONS.map((s) => [s.id, s])
 );
 
-// Real existing Google Cloud Consulting alignment & discovery questions inside behavioral track
-const CLOUD_ALIGNMENT_BEHAVIORAL_IDS = new Set<string>([
-  'behavioral-001',
-  'behavioral-013',
-  'behavioral-015',
-  'behavioral-025',
-  'behavioral-029',
-  'behavioral-033',
-  'behavioral-039',
-  'behavioral-043',
-  'behavioral-071',
-  'behavioral-079',
-  'behavioral-085',
-  'behavioral-089',
-  'behavioral-101',
-  'behavioral-102',
-  'behavioral-103',
-  'behavioral-104',
-  'behavioral-105',
-  'behavioral-106',
-]);
+const DE_ITEMS: CompanyWiseItemMapping[] = buildCompanyWiseRoleItems('data-engineer');
+const CE_ITEMS: CompanyWiseItemMapping[] = buildCompanyWiseRoleItems('cloud-engineer-data-ai');
 
-// Cache strictly verified existing Google questions from ALL_QUESTIONS (zero fabrication)
-export const GOOGLE_REAL_QUESTIONS: Question[] = ALL_QUESTIONS.filter(
-  (q) => q.company === 'Google'
+const DE_MAPPING_BY_ID = new Map<string, CompanyWiseItemMapping>(
+  DE_ITEMS.map((m) => [m.question.id, m])
+);
+const CE_MAPPING_BY_ID = new Map<string, CompanyWiseItemMapping>(
+  CE_ITEMS.map((m) => [m.question.id, m])
 );
 
+// Combined unique curated Google real-question set across both roles (zero unrelated bank dumps)
+export const GOOGLE_REAL_QUESTIONS: Question[] = Array.from(
+  new Map([...DE_ITEMS, ...CE_ITEMS].map((m) => [m.question.id, m.question])).values()
+);
+
+function getRoleMappings(roleId: CompanyRoleId): CompanyWiseItemMapping[] {
+  return roleId === 'cloud-engineer-data-ai' ? CE_ITEMS : DE_ITEMS;
+}
+
 export function classifyGoogleQuestionSection(
-  q: Question
+  q: Question,
+  roleId?: CompanyRoleId
 ): Exclude<CompanySectionId, 'all'> {
+  const m = roleId
+    ? (roleId === 'cloud-engineer-data-ai' ? CE_MAPPING_BY_ID : DE_MAPPING_BY_ID).get(q.id)
+    : DE_MAPPING_BY_ID.get(q.id) || CE_MAPPING_BY_ID.get(q.id);
+  if (m) return m.sectionId;
+
   switch (q.trackId) {
     case 'sql':
     case 'leetcode-sql':
@@ -568,29 +489,34 @@ export function classifyGoogleQuestionRoundId(
   roleId: CompanyRoleId,
   q: Question
 ): string {
-  const section = classifyGoogleQuestionSection(q);
+  const map = roleId === 'cloud-engineer-data-ai' ? CE_MAPPING_BY_ID : DE_MAPPING_BY_ID;
+  const hit = map.get(q.id);
+  if (hit) return hit.roundId;
 
+  const section = classifyGoogleQuestionSection(q, roleId);
   if (roleId === 'data-engineer') {
-    if (q.trackId === 'concepts') return 'de-r1';
     if (section === 'sql' || section === 'data-modelling') return 'de-r2';
     if (section === 'coding' || section === 'dsa') return 'de-r3';
     if (section === 'role-related' || section === 'system-design') return 'de-r4';
     return 'de-r5';
   }
-
-  // cloud-engineer-data-ai
-  if (q.trackId === 'behavioral') {
-    return CLOUD_ALIGNMENT_BEHAVIORAL_IDS.has(q.id) ? 'ce-r1' : 'ce-r5';
-  }
   if (section === 'coding' || section === 'dsa') return 'ce-r2';
-  if (
-    section === 'role-related' ||
-    section === 'sql' ||
-    section === 'data-modelling'
-  ) {
-    return 'ce-r3';
-  }
-  return 'ce-r4';
+  if (section === 'role-related' || section === 'sql' || section === 'data-modelling') return 'ce-r3';
+  if (section === 'system-design') return 'ce-r4';
+  return 'ce-r5';
+}
+
+export function classifyRoleRelatedSubject(
+  roleId: CompanyRoleId,
+  q: Question
+): string {
+  const map = roleId === 'cloud-engineer-data-ai' ? CE_MAPPING_BY_ID : DE_MAPPING_BY_ID;
+  const hit = map.get(q.id);
+  if (hit?.roleRelatedSubjectId) return hit.roleRelatedSubjectId;
+
+  return roleId === 'cloud-engineer-data-ai'
+    ? 'ce-cloud-data-engines'
+    : 'de-bigquery-storage';
 }
 
 const DIFFICULTY_RANK: Record<Difficulty, number> = {
@@ -599,84 +525,12 @@ const DIFFICULTY_RANK: Record<Difficulty, number> = {
   Hard: 2,
 };
 
-const DE_TRACK_PRIORITY: Record<TrackId, number> = {
-  sql: 1,
-  'neetcode-sql': 2,
-  'leetcode-sql': 3,
-  modeling: 4,
-  python: 5,
-  pyspark: 6,
-  dsa: 7,
-  leetneet: 8,
-  concepts: 9,
-  dataops: 10,
-  databricks: 11,
-  snowflake: 12,
-  mlfeatures: 13,
-  sysdesign: 14,
-  geospatial: 15,
-  cloud: 16,
-  genai: 17,
-  behavioral: 18,
-};
-
-const CE_TRACK_PRIORITY: Record<TrackId, number> = {
-  cloud: 1,
-  genai: 2,
-  mlfeatures: 3,
-  concepts: 4,
-  dataops: 5,
-  sql: 6,
-  'neetcode-sql': 7,
-  'leetcode-sql': 8,
-  modeling: 9,
-  snowflake: 10,
-  databricks: 11,
-  python: 12,
-  pyspark: 13,
-  dsa: 14,
-  leetneet: 15,
-  sysdesign: 16,
-  geospatial: 17,
-  behavioral: 18,
-};
-
-function compareRoleQuestions(
-  roleId: CompanyRoleId,
-  a: Question,
-  b: Question
-): number {
-  const priorityMap =
-    roleId === 'cloud-engineer-data-ai' ? CE_TRACK_PRIORITY : DE_TRACK_PRIORITY;
-
-  // For Cloud Engineer, boost GCP Consulting Migrations (cloud-101..105, behavioral-101..106)
-  if (roleId === 'cloud-engineer-data-ai') {
-    const aConsulting =
-      a.concept === 'GCP Consulting Migrations & Stakeholder Discovery' ? 0 : 1;
-    const bConsulting =
-      b.concept === 'GCP Consulting Migrations & Stakeholder Discovery' ? 0 : 1;
-    if (aConsulting !== bConsulting) return aConsulting - bConsulting;
-  }
-
-  const pA = priorityMap[a.trackId] ?? 99;
-  const pB = priorityMap[b.trackId] ?? 99;
-  if (pA !== pB) return pA - pB;
-
-  const dA = DIFFICULTY_RANK[a.difficulty];
-  const dB = DIFFICULTY_RANK[b.difficulty];
-  if (dA !== dB) return dA - dB;
-
-  return a.number - b.number || a.id.localeCompare(b.id);
-}
-
 export function getGoogleRoleSpec(roleId: CompanyRoleId): CompanyRoleSpec {
   return GOOGLE_ROLES.find((r) => r.id === roleId) || GOOGLE_ROLES[0];
 }
 
 export function getRoleQuestions(roleId: CompanyRoleId): Question[] {
-  return [...GOOGLE_REAL_QUESTIONS].sort((a, b) =>
-    compareRoleQuestions(roleId, a, b)
-  );
+  return getRoleMappings(roleId).map((m) => m.question);
 }
 
 export function getRoleSectionCounts(
@@ -686,9 +540,9 @@ export function getRoleSectionCounts(
   CompanySectionId,
   { total: number; solved: number }
 > {
-  const qs = getRoleQuestions(roleId);
+  const mappings = getRoleMappings(roleId);
   const counts: Record<CompanySectionId, { total: number; solved: number }> = {
-    all: { total: qs.length, solved: 0 },
+    all: { total: mappings.length, solved: 0 },
     sql: { total: 0, solved: 0 },
     'data-modelling': { total: 0, solved: 0 },
     coding: { total: 0, solved: 0 },
@@ -699,12 +553,11 @@ export function getRoleSectionCounts(
     '100-mcqs': { total: 100, solved: 0 },
   };
 
-  for (const q of qs) {
-    const sec = classifyGoogleQuestionSection(q);
-    const isSolved = solvedSet.has(q.id);
+  for (const m of mappings) {
+    const isSolved = solvedSet.has(m.question.id);
     if (isSolved) counts.all.solved += 1;
-    counts[sec].total += 1;
-    if (isSolved) counts[sec].solved += 1;
+    counts[m.sectionId].total += 1;
+    if (isSolved) counts[m.sectionId].solved += 1;
   }
 
   return counts;
@@ -721,14 +574,11 @@ export function getRoleRelatedSubjectCounts(
     counts[sub.id] = { total: 0, solved: 0 };
   }
 
-  const qs = getRoleQuestions(roleId);
-  for (const q of qs) {
-    if (classifyGoogleQuestionSection(q) !== 'role-related') continue;
-    if (roundFilter !== 'ALL' && classifyGoogleQuestionRoundId(roleId, q) !== roundFilter) {
-      continue;
-    }
-    const subId = classifyRoleRelatedSubject(roleId, q);
-    const isSolved = solvedSet.has(q.id);
+  for (const m of getRoleMappings(roleId)) {
+    if (m.sectionId !== 'role-related') continue;
+    if (roundFilter !== 'ALL' && m.roundId !== roundFilter) continue;
+    const subId = m.roleRelatedSubjectId || classifyRoleRelatedSubject(roleId, m.question);
+    const isSolved = solvedSet.has(m.question.id);
     counts.all.total += 1;
     if (isSolved) counts.all.solved += 1;
     if (!counts[subId]) counts[subId] = { total: 0, solved: 0 };
@@ -743,17 +593,15 @@ export function getRoleRoundCounts(
   solvedSet: Set<string>
 ): Record<string, { total: number; solved: number }> {
   const role = getGoogleRoleSpec(roleId);
-  const qs = getRoleQuestions(roleId);
   const counts: Record<string, { total: number; solved: number }> = {};
 
   for (const r of role.rounds) {
     counts[r.id] = { total: 0, solved: 0 };
   }
-  for (const q of qs) {
-    const rId = classifyGoogleQuestionRoundId(roleId, q);
-    if (!counts[rId]) counts[rId] = { total: 0, solved: 0 };
-    counts[rId].total += 1;
-    if (solvedSet.has(q.id)) counts[rId].solved += 1;
+  for (const m of getRoleMappings(roleId)) {
+    if (!counts[m.roundId]) counts[m.roundId] = { total: 0, solved: 0 };
+    counts[m.roundId].total += 1;
+    if (solvedSet.has(m.question.id)) counts[m.roundId].solved += 1;
   }
   return counts;
 }
@@ -774,18 +622,17 @@ export function filterCompanyWiseEntries(
   const solvedSet = new Set(progress.solvedQuestionIds);
   const qLower = filters.searchQuery.trim().toLowerCase();
 
-  const ordered = getRoleQuestions(roleId);
+  const ordered = getRoleMappings(roleId);
 
-  const preFiltered = ordered.filter((q) => {
-    const sectionId = classifyGoogleQuestionSection(q);
-    const roundId = classifyGoogleQuestionRoundId(roleId, q);
-
-    if (roundFilter !== 'ALL' && roundId !== roundFilter) return false;
-    if (sectionFilter !== 'all' && sectionId !== sectionFilter) return false;
+  const preFiltered = ordered.filter((m) => {
+    const q = m.question;
+    if (roundFilter !== 'ALL' && m.roundId !== roundFilter) return false;
+    if (sectionFilter !== 'all' && m.sectionId !== sectionFilter) return false;
     if (
       sectionFilter === 'role-related' &&
       roleRelatedSubjectFilter !== 'all' &&
-      classifyRoleRelatedSubject(roleId, q) !== roleRelatedSubjectFilter
+      (m.roleRelatedSubjectId || classifyRoleRelatedSubject(roleId, q)) !==
+        roleRelatedSubjectFilter
     ) {
       return false;
     }
@@ -807,8 +654,8 @@ export function filterCompanyWiseEntries(
 
     if (qLower) {
       const trackName = TRACK_SHORT_MAP.get(q.trackId) || q.trackId;
-      const roundMeta = roundMap.get(roundId);
-      const secMeta = SECTION_META_MAP.get(sectionId);
+      const roundMeta = roundMap.get(m.roundId);
+      const secMeta = SECTION_META_MAP.get(m.sectionId);
       const hay = `${q.number} #${q.number} ${
         q.leetcodeNumber
           ? `lc ${q.leetcodeNumber} lc#${q.leetcodeNumber} #${q.leetcodeNumber}`
@@ -824,17 +671,18 @@ export function filterCompanyWiseEntries(
     return true;
   });
 
-  // Track progressive builds-on relationships inside the same track/concept
-  const lastInTrackConcept = new Map<string, { id: string; listIndex: number; title: string; difficulty: Difficulty }>();
+  const lastInTrackConcept = new Map<
+    string,
+    { id: string; listIndex: number; title: string; difficulty: Difficulty }
+  >();
 
-  return preFiltered.map((q, idx) => {
+  return preFiltered.map((m, idx) => {
+    const q = m.question;
     const listIndex = idx + 1;
-    const sectionId = classifyGoogleQuestionSection(q);
-    const roundId = classifyGoogleQuestionRoundId(roleId, q);
-    const roundMeta = roundMap.get(roundId);
-    const secMeta = SECTION_META_MAP.get(sectionId);
+    const roundMeta = roundMap.get(m.roundId);
+    const secMeta = SECTION_META_MAP.get(m.sectionId);
 
-    const groupKey = `${q.trackId}::${q.dsaPattern || q.concept}`;
+    const groupKey = `${m.sectionId}::${q.dsaPattern || q.concept}`;
     const prev = lastInTrackConcept.get(groupKey);
     const buildsOn =
       prev && DIFFICULTY_RANK[q.difficulty] > DIFFICULTY_RANK[prev.difficulty]
@@ -851,11 +699,11 @@ export function filterCompanyWiseEntries(
     return {
       question: q,
       listIndex,
-      sectionId,
-      sectionLabel: secMeta?.label || sectionId,
-      roundId,
+      sectionId: m.sectionId,
+      sectionLabel: secMeta?.label || m.sectionId,
+      roundId: m.roundId,
       roundOrder: roundMeta?.order || 1,
-      roundShortLabel: roundMeta?.shortLabel || roundId,
+      roundShortLabel: roundMeta?.shortLabel || m.roundId,
       trackShortName: TRACK_SHORT_MAP.get(q.trackId) || q.trackId,
       buildsOn,
     };

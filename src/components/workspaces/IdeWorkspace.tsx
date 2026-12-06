@@ -1,8 +1,7 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   DsaPattern,
   Question,
-  QuestionSubmissionRecord,
 } from '../../types/platform';
 import { DATASETS } from '../../data/datasets';
 import {
@@ -14,10 +13,6 @@ import {
 } from '../../utils/sqlRunner';
 import { extractDatasetPreviewFromSql } from '../../utils/datasetPreviewExtractor';
 import { PythonExecutionResult, runPythonInBrowser } from '../../utils/pythonRunner';
-import { transcribeAudioBlob } from '../../services/geminiAiService';
-import { AudioRecordingHandle, startMicRecording } from '../../utils/liveAudio';
-import { sanitizeAiErrorMessage } from '../../utils/storage';
-import { AnimatedConceptDiagram } from '../visuals/AnimatedConceptDiagram';
 import { CelebrationBurst } from '../visuals/CelebrationAndBadges';
 import { FollowUpsSection } from './FollowUpsSection';
 import {
@@ -25,14 +20,9 @@ import {
   BookOpen,
   Bug,
   CheckCircle2,
-  Clock,
   FileText,
-  MessageSquare,
-  Mic,
   Play,
   RotateCcw,
-  Sparkles,
-  Square,
   Terminal,
   Trash2,
   XCircle,
@@ -50,12 +40,7 @@ interface IdeWorkspaceProps {
     meta?: { runtimeMs?: number; language?: string; codeSnapshot?: string; failedHints?: string[] }
   ) => void;
   isSolved: boolean;
-  submissions?: QuestionSubmissionRecord[];
-  discussions?: Array<{ id: string; author: string; text: string; createdAt: string }>;
-  onAddDiscussion?: (text: string) => void;
   initialPlainTextDocMode?: boolean;
-  externalTab?: 'question' | 'solution' | 'submissions' | 'discuss';
-  onExternalTabChange?: (tab: 'question' | 'solution' | 'submissions' | 'discuss') => void;
   focusEditorMode?: boolean;
 }
 
@@ -68,12 +53,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
   onAskCopilot,
   onRecordSubmission,
   isSolved,
-  submissions = [],
-  discussions = [],
-  onAddDiscussion,
   initialPlainTextDocMode = false,
-  externalTab,
-  onExternalTabChange,
   focusEditorMode = false,
 }) => {
   const defaultLang: 'sql' | 'python' | 'pyspark' =
@@ -91,14 +71,6 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
   const datasetId = question.datasetId || 'ecommerce_orders';
   const dataset = question.customDataset || DATASETS[datasetId] || DATASETS.ecommerce_orders;
 
-  const [internalLeftTab, setInternalLeftTab] = useState<'question' | 'solution' | 'submissions' | 'discuss'>('question');
-  const leftTab = externalTab ?? internalLeftTab;
-  const setLeftTab = (next: 'question' | 'solution' | 'submissions' | 'discuss') => {
-    setInternalLeftTab(next);
-    onExternalTabChange?.(next);
-  };
-  const [solutionUnlocked, setSolutionUnlocked] = useState(false);
-  const [selectedApproachIdx, setSelectedApproachIdx] = useState(0);
   const [debugMode, setDebugMode] = useState(false);
   const [plainTextDocMode, setPlainTextDocMode] = useState(Boolean(initialPlainTextDocMode));
 
@@ -115,44 +87,6 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
   const [explainError, setExplainError] = useState<string | null>(null);
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
   const [showCelebration, setShowCelebration] = useState(false);
-  const [discussionInput, setDiscussionInput] = useState('');
-  const [isRecordingNote, setIsRecordingNote] = useState(false);
-  const [isTranscribingNote, setIsTranscribingNote] = useState(false);
-  const [noteVoiceError, setNoteVoiceError] = useState<string | null>(null);
-  const noteRecRef = useRef<AudioRecordingHandle | null>(null);
-
-  const handleToggleVoiceDiscussion = async () => {
-    if (isTranscribingNote) return;
-    if (isRecordingNote && noteRecRef.current) {
-      const handle = noteRecRef.current;
-      noteRecRef.current = null;
-      setIsRecordingNote(false);
-      setIsTranscribingNote(true);
-      setNoteVoiceError(null);
-      try {
-        const blob = await handle.stop();
-        const res = await transcribeAudioBlob(blob, `${question.title} (${question.concept})`);
-        const text = res.transcript.trim();
-        if (text) {
-          setDiscussionInput((prev) => (prev.trim() ? `${prev.trim()} ${text}` : text));
-        }
-      } catch (err: unknown) {
-        setNoteVoiceError(sanitizeAiErrorMessage(err, 'Audio transcription failed.'));
-      } finally {
-        setIsTranscribingNote(false);
-      }
-      return;
-    }
-
-    try {
-      setNoteVoiceError(null);
-      const handle = await startMicRecording();
-      noteRecRef.current = handle;
-      setIsRecordingNote(true);
-    } catch (err: unknown) {
-      setNoteVoiceError(sanitizeAiErrorMessage(err, 'Microphone permission denied.'));
-    }
-  };
 
   const extractedTables = useMemo(() => extractDatasetPreviewFromSql(dataset), [dataset]);
 
@@ -172,19 +106,10 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
     setExplainError(null);
     setSubmitMessage(null);
     setShowCelebration(false);
-    setInternalLeftTab('question');
-    setSolutionUnlocked(false);
-    setSelectedApproachIdx(0);
     setDebugMode(false);
     setPlainTextDocMode(Boolean(initialPlainTextDocMode));
     setBottomTab('testcase');
     setActiveCaseIdx(0);
-    setNoteVoiceError(null);
-    if (noteRecRef.current) {
-      noteRecRef.current.cancel();
-      noteRecRef.current = null;
-      setIsRecordingNote(false);
-    }
 
     if (lang === 'sql' || Boolean(question.datasetId || question.customDataset)) {
       getDatasetPreview(datasetId, question.customDataset)
@@ -270,7 +195,6 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
   };
 
   const approaches = question.approaches || [];
-  const activeApproach = approaches[selectedApproachIdx] || approaches[0];
   const testCases = question.testCases || [];
   const activeCase = testCases[activeCaseIdx] || testCases[0];
 
@@ -282,38 +206,35 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
         sublabel="All assertions passed & recorded!"
       />
 
-      {/* Left Pane: 📄 Question / 💡 Solution / 🕒 Submissions / 💬 Discuss */}
+      {/* Left Pane: Problem Prompt, Alternate Titles, Schemas + Sample Rows, Examples & Constraints */}
       {!focusEditorMode && (
       <div className="lg:col-span-5 rounded-xl border border-subtle bg-card flex flex-col max-h-[820px]">
-        <div className="p-4 border-b border-subtle">
+        <div className="p-4 border-b border-subtle space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div className="flex flex-wrap items-center gap-1.5">
+            <div className="flex flex-wrap items-center gap-2 text-muted tabular-nums">
               <span className="font-mono font-semibold text-accent">
                 #{String(question.number).padStart(3, '0')}
               </span>
               {question.leetcodeNumber && (
-                <span className="font-mono px-2 py-0.5 rounded-md bg-secondary border border-subtle font-semibold text-accent">
-                  LC #{question.leetcodeNumber}
-                </span>
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono font-medium text-primary">
+                    LC #{question.leetcodeNumber}
+                  </span>
+                </>
               )}
-              <span className="px-2 py-0.5 rounded-md bg-canvas border border-subtle font-medium text-primary">
-                🏢 {question.company}
-              </span>
+              <span aria-hidden="true">·</span>
+              <span className="font-medium text-primary">{question.company}</span>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {isSolved && <span className="text-success font-semibold">✅ Solved</span>}
-              {question.dsaPattern && (
-                <button
-                  type="button"
-                  onClick={() => onOpenPattern?.(question.dsaPattern!)}
-                  title="Open Pattern Masterclass Drawer"
-                  className="btn-tactile inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-accent/15 text-accent border border-accent/45 hover:bg-accent/25 whitespace-nowrap"
-                >
-                  🧩 {question.dsaPattern}
-                </button>
+              {isSolved && (
+                <span className="text-success font-medium flex items-center gap-1">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Solved</span>
+                </span>
               )}
               <span
-                className={`px-2.5 py-0.5 rounded-full font-semibold ${
+                className={`px-2 py-0.5 rounded-md font-medium ${
                   question.difficulty === 'Easy'
                     ? 'badge-easy'
                     : question.difficulty === 'Medium'
@@ -321,72 +242,46 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                     : 'badge-hard'
                 }`}
               >
-                {question.difficulty === 'Easy' ? '🟢' : question.difficulty === 'Medium' ? '🟡' : '🔴'}{' '}
                 {question.difficulty}
               </span>
             </div>
           </div>
 
-          <h2 className="text-base font-bold text-primary mt-2">
+          <h2 className="text-base font-bold text-primary">
             {question.title}
           </h2>
 
           {question.alternateTitles && question.alternateTitles.length > 0 && (
-            <div className="mt-2 rounded-lg border border-subtle bg-canvas px-2.5 py-2 text-[11px] leading-relaxed">
-              <span className="font-bold text-accent">Also Known As / Alternate Titles: </span>
-              <span className="text-primary/85">{question.alternateTitles.join(' · ')}</span>
-            </div>
+            <p className="text-[11px] text-muted leading-relaxed">
+              <span className="font-medium text-primary/80">Also known as: </span>
+              {question.alternateTitles.join(' · ')}
+            </p>
           )}
 
-          <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {question.dsaPattern && (
+              <button
+                type="button"
+                onClick={() => onOpenPattern?.(question.dsaPattern!)}
+                title="Open Pattern Masterclass Drawer"
+                className="btn-tactile inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-secondary text-accent border border-subtle hover:border-accent whitespace-nowrap"
+              >
+                {question.dsaPattern}
+              </button>
+            )}
             <button
+              type="button"
               onClick={() => onOpenConcept(question.concept)}
-              className="btn-tactile inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-accent/15 text-accent border border-accent/30 hover:bg-accent/25"
+              className="btn-tactile inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-secondary text-primary border border-subtle hover:border-accent"
             >
-              <BookOpen className="w-3 h-3" />
-              🧩 {question.concept}
-            </button>
-            <button
-              onClick={() =>
-                onAskCopilot(
-                  `What is this question asking and what is the optimal ${isSql ? 'SQL' : 'Python/PySpark'} pattern?`
-                )
-              }
-              className="btn-tactile inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-accent text-accent-contrast hover:bg-accent-hover"
-            >
-              <Sparkles className="w-3 h-3" />
-              ✨ Ask Study AI: What is this?
+              <BookOpen className="w-3 h-3 text-accent" />
+              <span>{question.concept}</span>
             </button>
           </div>
         </div>
 
-        {/* Left 4-Tab Bar */}
-        <div className="px-4 pt-2 border-b border-subtle flex items-center gap-4 text-xs font-semibold overflow-x-auto">
-          {(
-            [
-              { id: 'question', label: '📄 Question' },
-              { id: 'solution', label: '💡 Solution' },
-              { id: 'submissions', label: `🕒 Submissions (${submissions.length})` },
-              { id: 'discuss', label: `💬 Discuss (${discussions.length})` },
-            ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setLeftTab(t.id)}
-              className={`pb-2 border-b-2 transition-colors whitespace-nowrap ${
-                leftTab === t.id
-                  ? 'border-accent text-primary'
-                  : 'border-transparent text-muted hover:text-primary'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
-
         <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
-          {leftTab === 'question' && (
-            <>
+          <>
               <p className="text-[13px] text-primary/85 leading-relaxed whitespace-pre-line">
                 {question.prompt}
               </p>
@@ -395,8 +290,8 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
               {hasSqlDataset && extractedTables.length > 0 && (
                 <div className="space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="font-bold text-primary">
-                      🗄️ Table Schemas &amp; Sample Data ({dataset.name})
+                    <h3 className="font-semibold text-primary">
+                      Table Schemas &amp; Sample Data ({dataset.name})
                     </h3>
                     <span className="text-[11px] font-mono text-muted tabular-nums">
                       {extractedTables.length} table{extractedTables.length > 1 ? 's' : ''}
@@ -590,229 +485,6 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                 onPracticeWithAi={onAskCopilot}
               />
             </>
-          )}
-
-          {leftTab === 'solution' && (
-            <div className="space-y-4">
-              {!solutionUnlocked ? (
-                <div className="rounded-xl border border-dashed border-accent/50 bg-canvas p-6 text-center space-y-3">
-                  <div className="text-sm font-bold text-primary">
-                    💡 Reference Solution &amp; Multi-Approach Trade-Offs Locked
-                  </div>
-                  <p className="text-muted leading-relaxed">
-                    Try writing your own query/algorithm from scratch first. Unlock when ready to inspect Brute Force, Optimized, and At-Scale Production approaches.
-                  </p>
-                  <button
-                    onClick={() => setSolutionUnlocked(true)}
-                    className="btn-tactile px-4 py-2 rounded-lg bg-accent text-accent-contrast font-bold hover:bg-accent-hover"
-                  >
-                    Reveal Solution Approaches &amp; Diagram
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <AnimatedConceptDiagram conceptName={question.concept} />
-
-                  {approaches.length > 0 && (
-                    <div className="space-y-3">
-                      {/* Trade-Off Comparison Table */}
-                      <div className="rounded-lg border border-subtle bg-canvas overflow-hidden">
-                        <div className="px-3 py-2 bg-card font-bold text-primary border-b border-subtle">
-                          Trade-Off Comparison
-                        </div>
-                        <div className="overflow-x-auto">
-                          <table className="w-full text-left text-[11px] leading-snug">
-                            <thead>
-                              <tr className="border-b border-subtle text-muted">
-                                <th className="px-3 py-1.5 whitespace-nowrap">Approach</th>
-                                <th className="px-3 py-1.5 whitespace-nowrap">Complexity</th>
-                                <th className="px-3 py-1.5 whitespace-nowrap">Warehouse Cost</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-subtle">
-                              {approaches.map((ap, i) => (
-                                <tr
-                                  key={i}
-                                  onClick={() => setSelectedApproachIdx(i)}
-                                  className={`cursor-pointer ${
-                                    selectedApproachIdx === i
-                                      ? 'bg-accent/15 font-semibold'
-                                      : 'hover:bg-card/60'
-                                  }`}
-                                >
-                                  <td className="px-3 py-1.5 text-accent whitespace-nowrap">{ap.tier}</td>
-                                  <td className="px-3 py-1.5 font-mono whitespace-nowrap">{ap.complexity}</td>
-                                  <td className="px-3 py-1.5">{ap.costProfile}</td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-                      </div>
-
-                      {/* Approach Selector Pills */}
-                      <div className="flex flex-wrap gap-1.5">
-                        {approaches.map((ap, i) => (
-                          <button
-                            key={i}
-                            onClick={() => setSelectedApproachIdx(i)}
-                            className={`px-2.5 py-1 rounded-lg font-semibold border ${
-                              selectedApproachIdx === i
-                                ? 'bg-accent text-accent-contrast border-accent'
-                                : 'border-subtle bg-canvas text-primary'
-                            }`}
-                          >
-                            {ap.tier}
-                          </button>
-                        ))}
-                      </div>
-
-                      {activeApproach && (
-                        <div className="space-y-2.5 rounded-lg border border-subtle bg-canvas p-3">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="font-bold text-primary">
-                              {activeApproach.name}
-                            </span>
-                            <button
-                              onClick={() => onChangeCode(activeApproach.code)}
-                              className="btn-tactile px-2.5 py-1 rounded bg-accent/15 text-accent font-semibold hover:bg-accent/25 shrink-0"
-                            >
-                              Load Into Editor
-                            </button>
-                          </div>
-                          <p className="text-primary/85 leading-relaxed">
-                            {activeApproach.intuition}
-                          </p>
-                          <ul className="space-y-1 text-muted">
-                            {activeApproach.walkthrough.map((w, wi) => (
-                              <li key={wi}>• {w}</li>
-                            ))}
-                          </ul>
-                          <pre className="p-3 rounded-lg bg-editor text-primary border border-subtle font-mono text-[11px] overflow-x-auto leading-[1.6]">
-                            {activeApproach.code}
-                          </pre>
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </>
-              )}
-            </div>
-          )}
-
-          {leftTab === 'submissions' && (
-            <div className="space-y-2.5">
-              {submissions.length === 0 ? (
-                <div className="py-10 text-center text-muted">
-                  No submissions recorded for this problem yet. Click <strong>Submit</strong> after testing your code.
-                </div>
-              ) : (
-                submissions.map((sub) => (
-                  <div
-                    key={sub.id}
-                    className="rounded-lg border border-subtle bg-canvas p-3 flex items-center justify-between gap-2"
-                  >
-                    <div>
-                      <div className={`font-bold ${sub.passed ? 'text-[#10B981]' : 'text-[#EF4444]'}`}>
-                        {sub.passed ? '✅ Accepted' : '❌ Wrong Answer'} · {sub.language.toUpperCase()}
-                      </div>
-                      <div className="text-[11px] text-muted font-mono mt-0.5 flex items-center gap-2">
-                        <Clock className="w-3 h-3" /> {sub.runtimeMs} ms ·{' '}
-                        {new Date(sub.timestamp).toLocaleString()}
-                      </div>
-                    </div>
-                    <button
-                      onClick={() => onChangeCode(sub.codeSnapshot)}
-                      className="btn-tactile px-2.5 py-1 rounded border border-accent/40 text-accent font-semibold hover:bg-accent/10"
-                    >
-                      Restore
-                    </button>
-                  </div>
-                ))
-              )}
-            </div>
-          )}
-
-          {leftTab === 'discuss' && (
-            <div className="space-y-3">
-              <div className="rounded-lg border border-subtle bg-canvas p-3 space-y-1.5">
-                <div className="font-bold text-accent">Staff Edge-Case Checklist</div>
-                <p className="text-primary/85 leading-relaxed">
-                  Discuss NULL tie-breaks, skew keys, partitioning cost, or late-arriving watermarks here for quick review before interviews.
-                </p>
-              </div>
-
-              {onAddDiscussion && (
-                <div className="space-y-1.5">
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      if (!discussionInput.trim()) return;
-                      onAddDiscussion(discussionInput.trim());
-                      setDiscussionInput('');
-                    }}
-                    className="flex gap-2"
-                  >
-                    <button
-                      type="button"
-                      disabled={isTranscribingNote}
-                      onClick={handleToggleVoiceDiscussion}
-                      title="Record Voice Takeaway (Gemini Transcribe)"
-                      className={`btn-tactile px-2.5 py-2 rounded-lg border text-xs font-semibold flex items-center gap-1 shrink-0 ${
-                        isRecordingNote
-                          ? 'bg-[#EF4444] text-white border-[#EF4444]'
-                          : 'border-subtle bg-canvas text-muted hover:border-accent hover:text-primary'
-                      }`}
-                    >
-                      {isRecordingNote ? (
-                        <Square className="w-3.5 h-3.5 fill-current" />
-                      ) : (
-                        <Mic className="w-3.5 h-3.5 text-accent" />
-                      )}
-                      {isRecordingNote ? 'Stop' : isTranscribingNote ? '...' : 'Voice'}
-                    </button>
-                    <input
-                      type="text"
-                      value={discussionInput}
-                      onChange={(e) => setDiscussionInput(e.target.value)}
-                      placeholder={
-                        isRecordingNote
-                          ? 'Recording takeaway...'
-                          : 'Add or dictate your edge-case takeaway...'
-                      }
-                      className="flex-1 px-3 py-2 rounded-lg border border-subtle bg-canvas text-primary"
-                    />
-                    <button
-                      type="submit"
-                      className="btn-tactile px-3 py-2 rounded-lg bg-accent text-accent-contrast font-bold hover:bg-accent-hover"
-                    >
-                      Post
-                    </button>
-                  </form>
-                  {noteVoiceError && (
-                    <div className="text-[11px] text-[#EF4444]">{noteVoiceError}</div>
-                  )}
-                </div>
-              )}
-
-              <div className="space-y-2">
-                {discussions.map((d) => (
-                  <div
-                    key={d.id}
-                    className="rounded-lg border border-subtle bg-canvas p-3"
-                  >
-                    <div className="flex items-center justify-between text-[11px] text-accent font-semibold">
-                      <span className="flex items-center gap-1">
-                        <MessageSquare className="w-3 h-3" /> {d.author}
-                      </span>
-                      <span className="text-muted">{new Date(d.createdAt).toLocaleDateString()}</span>
-                    </div>
-                    <p className="mt-1 text-primary/85">{d.text}</p>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
       </div>
       )}
@@ -838,47 +510,40 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
               aria-label="Language Runtime"
               className="px-2 py-1 rounded-md border border-subtle bg-canvas text-primary text-xs font-mono font-semibold"
             >
-              <option value="sql">🗄️ SQLite / BigQuery SQL</option>
-              <option value="python">🐍 Python 3</option>
-              <option value="pyspark">⚡ PySpark</option>
+              <option value="sql">SQLite / BigQuery SQL</option>
+              <option value="python">Python 3</option>
+              <option value="pyspark">PySpark</option>
             </select>
 
             {question.buggyCode && (
               <button
                 onClick={handleToggleDebugPipeline}
-                className={`btn-tactile px-2.5 py-1 rounded-md text-xs font-semibold border flex items-center gap-1 ${
+                className={`btn-tactile px-2.5 py-1 rounded-md text-xs font-medium border flex items-center gap-1 ${
                   debugMode
-                    ? 'bg-amber-500/20 text-amber-500 border-amber-500/50'
+                    ? 'bg-secondary text-accent border-accent'
                     : 'border-subtle text-primary/80 hover:border-accent'
                 }`}
               >
                 <Bug className="w-3.5 h-3.5" />
-                {debugMode ? 'Exit Debug Mode' : '🐛 Debug Broken Pipeline'}
+                {debugMode ? 'Exit Debug Mode' : 'Debug Broken'}
               </button>
             )}
 
             <button
               onClick={() => setPlainTextDocMode((v) => !v)}
               title="Simulate a Google Doc coding interview (no syntax colors, no autocomplete, dry-run only before Submit)"
-              className={`btn-tactile px-2.5 py-1 rounded-md text-xs font-semibold border flex items-center gap-1 ${
+              className={`btn-tactile px-2.5 py-1 rounded-md text-xs font-medium border flex items-center gap-1 ${
                 plainTextDocMode
                   ? 'bg-accent text-accent-contrast border-accent'
                   : 'border-subtle text-primary/80 hover:border-accent'
               }`}
             >
               <FileText className="w-3.5 h-3.5" />
-              {plainTextDocMode ? '📝 Google Doc Mode ON' : '📝 Google Doc Mode'}
+              {plainTextDocMode ? 'Google Doc Mode ON' : 'Google Doc Mode'}
             </button>
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              onClick={() => onAskCopilot('Inspect my current code/SQL buffer and point out bugs, edge cases, or shuffle/scan optimizations.')}
-              className="btn-tactile px-2.5 py-1.5 rounded-lg border border-accent/40 text-accent text-xs font-semibold hover:bg-accent/10 flex items-center gap-1"
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              ✨ Debug AI
-            </button>
             <button
               onClick={() => {
                 setDebugMode(false);
@@ -892,7 +557,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
             </button>
             <button
               onClick={() => onChangeCode('')}
-              className="btn-tactile px-2 py-1.5 rounded-lg border border-danger/40 text-danger text-xs font-semibold hover:bg-danger/10 flex items-center gap-1"
+              className="btn-tactile px-2 py-1.5 rounded-lg border border-subtle text-danger text-xs font-medium hover:border-danger flex items-center gap-1"
             >
               <Trash2 className="w-3.5 h-3.5" />
               Clear
@@ -905,7 +570,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                   ? 'Run disabled in Google Doc Plain-Text Mode — mentally dry-run before Submit!'
                   : 'Execute in-browser'
               }
-              className="btn-tactile px-3 py-1.5 rounded-lg border border-accent text-accent text-xs font-semibold hover:bg-accent/10 disabled:opacity-35 disabled:cursor-not-allowed flex items-center gap-1"
+              className="btn-tactile px-3 py-1.5 rounded-lg border border-accent text-accent text-xs font-semibold hover:bg-secondary disabled:opacity-35 disabled:cursor-not-allowed flex items-center gap-1"
             >
               <Play className="w-3.5 h-3.5" />
               {plainTextDocMode ? 'Dry-Run Only' : running ? 'Running...' : 'Run'}
@@ -913,7 +578,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
             <button
               disabled={running}
               onClick={() => handleRun(true)}
-              className="btn-tactile px-3.5 py-1.5 rounded-lg bg-accent text-accent-contrast text-xs font-bold hover:bg-accent-hover"
+              className="btn-tactile px-3.5 py-1.5 rounded-lg bg-accent text-accent-contrast text-xs font-semibold hover:bg-accent-hover"
             >
               Submit
             </button>
@@ -969,7 +634,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                   : 'border-transparent text-muted'
               }`}
             >
-              ✅ Testcase ({testCases.length})
+              Testcase ({testCases.length})
             </button>
             <button
               onClick={() => setBottomTab('result')}
@@ -979,7 +644,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                   : 'border-transparent text-muted'
               }`}
             >
-              &gt;_ Test Result
+              Test Result
             </button>
             <button
               onClick={() => setBottomTab('plan')}
@@ -990,7 +655,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
               }`}
             >
               <Activity className="w-3.5 h-3.5 text-accent" />
-              📊 Execution Plan
+              Execution Plan
             </button>
           </div>
 

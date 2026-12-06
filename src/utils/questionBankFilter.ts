@@ -19,6 +19,7 @@ export function createDefaultBankFilters(): QuestionBankFilterState {
     selectedConcept: 'ALL',
     selectedPattern: 'ALL',
     selectedSubCluster: 'ALL',
+    selectedApproachType: 'ALL',
     statusFilter: 'all',
     confidenceFilter: 'ALL',
     page: 1,
@@ -65,6 +66,13 @@ export function filterQuestionItemsForBank(
     if (filters.selectedConcept !== 'ALL' && q.concept !== filters.selectedConcept) {
       return false;
     }
+    if (
+      filters.selectedApproachType &&
+      filters.selectedApproachType !== 'ALL' &&
+      q.approachType !== filters.selectedApproachType
+    ) {
+      return false;
+    }
     if (filters.statusFilter === 'solved' && !solvedSet.has(q.id)) return false;
     if (filters.statusFilter === 'unsolved' && solvedSet.has(q.id)) return false;
     if (
@@ -78,9 +86,9 @@ export function filterQuestionItemsForBank(
         q.leetcodeNumber ? `lc ${q.leetcodeNumber} lc#${q.leetcodeNumber} #${q.leetcodeNumber}` : ''
       } ${entry.subCluster} ${q.title} ${(q.alternateTitles || []).join(' ')} ${(
         q.alternatePromptWordings || []
-      ).join(' ')} ${q.company} ${q.concept} ${q.dsaPattern || ''} ${q.tags.join(
-        ' '
-      )}`.toLowerCase();
+      ).join(' ')} ${q.company} ${q.concept} ${q.dsaPattern || ''} ${q.approachType || ''} ${
+        q.variantOfId ? 'variant different approach' : ''
+      } ${q.tags.join(' ')}`.toLowerCase();
       if (!hay.includes(qLower)) return false;
     }
     return true;

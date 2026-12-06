@@ -1,6 +1,8 @@
 import { Question } from '../../types/platform';
 import { buildTrackQuestions, QuestionSeed } from './factory';
 import { SQL_EXTRA_50_SEEDS } from './sqlExtra50';
+import { SQL_EXTRA_50_PART2_SEEDS } from './sqlExtra50Part2';
+import { PYTHON_EXTRA_100_SEEDS } from './pythonExtra100';
 
 // Track 1: Data Engineering Concepts & Internals (100 Authentic Tier-1 Questions)
 const CONCEPTS_SEEDS: QuestionSeed[] = [
@@ -128,6 +130,7 @@ const SQL_SEEDS: QuestionSeed[] = [
     concept: 'SCD Type 2 & Bi-Temporal Modeling',
     tags: ['SCD Type 2', 'Point-in-Time', 'Range Join'],
     datasetId: 'ecommerce_orders',
+    approachType: 'Range Join',
     solutionCode: `SELECT\n  c.customer_id,\n  c.full_name,\n  c.tier AS tier_at_order,\n  ROUND(SUM(o.amount), 2) AS total_spend\nFROM orders o\nJOIN customers c\n  ON o.customer_id = c.customer_id\n AND o.order_ts >= c.effective_from\n AND o.order_ts <= c.effective_to\nWHERE o.status = 'COMPLETED'\nGROUP BY c.customer_id, c.full_name, c.tier\nORDER BY total_spend DESC;`,
     testCases: [
       { name: 'Historical tier attribution rows', description: 'Splits Aarav Mehta spend accurately across Gold and Platinum windows', expectedRowCount: 6 },
@@ -141,6 +144,7 @@ const SQL_SEEDS: QuestionSeed[] = [
     concept: 'Window Frames & Sessionization',
     tags: ['Sessionization', 'LAG', 'Running Sum'],
     datasetId: 'ad_events_stream',
+    approachType: 'LAG Diff',
     solutionCode: `WITH gaps AS (\n  SELECT user_id, event_id, event_ts,\n         LAG(event_ts) OVER (PARTITION BY user_id ORDER BY event_ts) AS prev_ts\n  FROM ad_impressions\n)\nSELECT user_id, event_id, event_ts,\n       SUM(CASE WHEN prev_ts IS NULL OR (julianday(event_ts) - julianday(prev_ts)) * 1440 > 30 THEN 1 ELSE 0 END)\n         OVER (PARTITION BY user_id ORDER BY event_ts) AS session_num\nFROM gaps\nORDER BY user_id, event_ts;`,
     testCases: [
       { name: 'Session boundaries assigned', description: 'Produces 8 sessionized impression rows', expectedRowCount: 8 },
@@ -154,6 +158,7 @@ const SQL_SEEDS: QuestionSeed[] = [
     concept: 'Window Frames & Sessionization',
     tags: ['Deduplication', 'ROW_NUMBER', 'Streaming'],
     datasetId: 'ad_events_stream',
+    approachType: 'Window Function (ROW_NUMBER)',
   },
   {
     title: 'Top 2 Highest Revenue Products Per Category Handling Dense Ties',
@@ -162,6 +167,7 @@ const SQL_SEEDS: QuestionSeed[] = [
     concept: 'Window Frames & Sessionization',
     tags: ['DENSE_RANK', 'CTE', 'Top-N Per Group'],
     datasetId: 'ecommerce_orders',
+    approachType: 'Window Function (DENSE_RANK)',
   },
   {
     title: '7-Day Rolling Average Driver Fare Per H3 Zone Excluding Cancelled Trips',
@@ -170,6 +176,7 @@ const SQL_SEEDS: QuestionSeed[] = [
     concept: 'Window Frames & Sessionization',
     tags: ['Rolling Window', 'ROWS BETWEEN', 'Mobility'],
     datasetId: 'rideshare_trips',
+    approachType: 'ROWS Frame',
   },
   {
     title: 'Month-over-Month Cloud FinOps Cost Delta & Anomaly Percentage Spike',
@@ -178,6 +185,7 @@ const SQL_SEEDS: QuestionSeed[] = [
     concept: 'BigQuery Slot Reservations & Clustering',
     tags: ['FinOps', 'LAG', 'NULLIF'],
     datasetId: 'cloud_billing_usage',
+    approachType: 'LAG Diff',
   },
   {
     title: 'Consecutive Active Days Streak Detection (Gap-and-Islands Pattern)',
@@ -186,6 +194,7 @@ const SQL_SEEDS: QuestionSeed[] = [
     concept: 'Window Frames & Sessionization',
     tags: ['Gap and Islands', 'ROW_NUMBER', 'Retention'],
     datasetId: 'ecommerce_orders',
+    approachType: 'Row-Number Subtraction',
   },
   {
     title: 'Reciprocal Rank Fusion (RRF) Scoring Across Hybrid Cosine + BM25 Logs',
@@ -311,17 +320,25 @@ const SQL_EXTRA_2: Array<[string, string, 'Easy' | 'Medium' | 'Hard', string, st
 ];
 
 for (const [title, company, difficulty, datasetId, concept] of [...SQL_EXTRA, ...SQL_EXTRA_2]) {
+  const approachMap: Record<string, string> = {
+    'Median Order Amount Calculation Without Built-in PERCENTILE_CONT': 'Window Function (ROW_NUMBER)',
+    'Cohort Retention Matrix (Day 0, Day 7, Day 30) in Single Aggregation Pass': 'Window MIN + Aggregation',
+    'Rewrite Non-Sargable DATE(order_ts) Filter for Partition Pruning': 'Sargable Range Rewrite',
+    'Pivot Monthly Service Costs Into Columns Using Conditional Aggregation': 'Conditional Pivot',
+    'Compute Funnel Drop-Off: Impression -> Click -> Positive Conversion': 'Stepwise CTE Funnel',
+  };
   SQL_SEEDS.push({
     title,
     company,
     difficulty,
     datasetId,
     concept,
+    approachType: approachMap[title],
     tags: [concept.split(' ')[0], 'SQL', company],
   });
 }
 
-SQL_SEEDS.push(...SQL_EXTRA_50_SEEDS);
+SQL_SEEDS.push(...SQL_EXTRA_50_SEEDS, ...SQL_EXTRA_50_PART2_SEEDS);
 
 // Track 3: Python for Data Engineering (100 Authentic Tier-1 Questions — Strictly Separated from DSA)
 const PYTHON_SEEDS: QuestionSeed[] = [
@@ -331,6 +348,7 @@ const PYTHON_SEEDS: QuestionSeed[] = [
     difficulty: 'Medium',
     concept: 'Kafka Exactly-Once & Watermarking',
     tags: ['Generators', 'O(1) Memory', 'JSONL'],
+    approachType: 'Streaming Generator (yield)',
   },
   {
     title: 'Schema-Tolerant JSON/Log Parser With Dead-Letter Quarantine Queue',
@@ -338,6 +356,7 @@ const PYTHON_SEEDS: QuestionSeed[] = [
     difficulty: 'Medium',
     concept: 'dbt Incremental & Snapshots',
     tags: ['Quarantine', 'Schema Validation', 'ETL'],
+    approachType: 'Quarantine Dict Parser',
   },
   {
     title: 'Idempotent Event Deduplication Within Bounded Time Watermark',
@@ -345,6 +364,7 @@ const PYTHON_SEEDS: QuestionSeed[] = [
     difficulty: 'Medium',
     concept: 'Kafka Exactly-Once & Watermarking',
     tags: ['Deduplication', 'Idempotency', 'Watermarks'],
+    approachType: 'Bounded Dict Watermark',
   },
   {
     title: 'Paginated REST API Extractor With Exponential Backoff & Full Jitter',
@@ -352,6 +372,7 @@ const PYTHON_SEEDS: QuestionSeed[] = [
     difficulty: 'Medium',
     concept: 'Kafka Exactly-Once & Watermarking',
     tags: ['Pagination', 'Rate Limit', 'Resilience'],
+    approachType: 'Offset + Jitter Retry',
   },
   {
     title: 'Flatten Arbitrarily Nested JSON Payloads Into Typed Relational Columns',
@@ -359,6 +380,7 @@ const PYTHON_SEEDS: QuestionSeed[] = [
     difficulty: 'Easy',
     concept: 'Snowflake Micro-Partitions & Cortex AI',
     tags: ['JSON', 'Schema Inference', 'Recursion'],
+    approachType: 'Recursive Flatten',
   },
   {
     title: 'Debug Silent Data Loss & Memory Leak in 40-Line Python ETL Script',
@@ -366,6 +388,7 @@ const PYTHON_SEEDS: QuestionSeed[] = [
     difficulty: 'Hard',
     concept: 'Shuffle & Skew Mitigation',
     tags: ['Debugging', 'Memory Leak', 'Exception Handling'],
+    approachType: 'Try/Except Quarantine Fix',
   },
   {
     title: 'Zero-Allocation Streaming CSV Parser Handling Multi-Line Quoted Fields',
@@ -373,6 +396,7 @@ const PYTHON_SEEDS: QuestionSeed[] = [
     difficulty: 'Medium',
     concept: 'BigQuery Slot Reservations & Clustering',
     tags: ['CSV', 'Streaming I/O', 'Parsers'],
+    approachType: 'csv.reader Iterator',
   },
   {
     title: 'Asyncio Concurrent Cloud Storage Downloader With Semaphore Cap',
@@ -380,6 +404,7 @@ const PYTHON_SEEDS: QuestionSeed[] = [
     difficulty: 'Medium',
     concept: 'BigQuery Slot Reservations & Clustering',
     tags: ['Asyncio', 'Concurrency', 'GCS / S3'],
+    approachType: 'Asyncio Semaphore',
   },
   {
     title: 'Bin-Packing Small Parquet Files Into Optimal 128MB Compaction Batches',
@@ -387,6 +412,7 @@ const PYTHON_SEEDS: QuestionSeed[] = [
     difficulty: 'Medium',
     concept: 'Delta Lake ACID & Liquid Clustering',
     tags: ['Compaction', 'Small Files', 'Bin-Packing'],
+    approachType: 'Online Greedy Bin-Pack',
   },
   {
     title: 'Diff Two Avro/JSON Schemas and Classify Breaking Changes in CI',
@@ -394,6 +420,7 @@ const PYTHON_SEEDS: QuestionSeed[] = [
     difficulty: 'Medium',
     concept: 'dbt Incremental & Snapshots',
     tags: ['Schema Registry', 'Contracts', 'CI/CD'],
+    approachType: 'Flat Field Diff',
   },
 ];
 
@@ -491,14 +518,27 @@ const PYTHON_EXTRA_TITLES: Array<[string, string, 'Easy' | 'Medium' | 'Hard']> =
 ];
 
 for (const [title, company, difficulty] of PYTHON_EXTRA_TITLES) {
+  const pyApproachMap: Record<string, string> = {
+    'Log Line Sessionizer Grouping User Clicks by 30-Minute Inactivity Gap': 'Per-User Partition Dict',
+    'Token Bucket Rate Limiter Supporting Burst Capacity Refill': 'Token Bucket Refill',
+    'Compute Rolling Quantiles Over Fixed-Size Memory Ring Buffer': 'Sorted Ring Buffer',
+    'Detect Out-of-Order Late Events Exceeding Allowed Lateness Watermark': 'Partition Watermark Filter',
+    'Count-Min Sketch Implementation for Heavy-Hitter Telemetry': 'Count-Min Sketch Approximate',
+    'Reconcile Two Financial Ledger Batches With Floating Tolerance Threshold': 'Hash Map Recon',
+    'Implement Welford Online Variance & Anomaly Z-Score Detector': 'Welford Single-Pass Online',
+    'Batch Cursor Paginator Using Keyset Seeking (No OFFSET Drift)': 'Single-Key Cursor Seek',
+  };
   PYTHON_SEEDS.push({
     title,
     company,
     difficulty,
     concept: 'Kafka Exactly-Once & Watermarking',
+    approachType: pyApproachMap[title],
     tags: ['Python ETL', 'Data Engineering', company],
   });
 }
+
+PYTHON_SEEDS.push(...PYTHON_EXTRA_100_SEEDS);
 
 // Track 4: PySpark & Distributed Compute (100 Authentic Tier-1 Questions)
 const PYSPARK_SEEDS: QuestionSeed[] = [

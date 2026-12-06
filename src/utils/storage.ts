@@ -2,9 +2,14 @@ import {
   AiProviderSettings,
   BlindSpotRecord,
   CarlStory,
+  CloudStageConfigItem,
   FontPreset,
+  JobApplicationRecord,
+  KnowledgeBookmark,
+  MistakeLogEntry,
   MockAttemptRecord,
   Question,
+  QuestionStatus,
   QuestionSubmissionRecord,
   Sm2ReviewItem,
   StudyConfidenceTag,
@@ -15,6 +20,24 @@ import {
   TrackId,
   UserProgressState,
 } from '../types/platform';
+import {
+  DEFAULT_FONT_PRESET,
+  DEFAULT_THEME_ID,
+  FEATURED_CLAY_THEME_IDS,
+  FONT_PRESETS,
+  FontPresetMeta,
+  THEME_OPTIONS,
+  ThemeOptionMeta,
+} from '../data/themesAndFonts';
+
+export {
+  DEFAULT_FONT_PRESET,
+  DEFAULT_THEME_ID,
+  FEATURED_CLAY_THEME_IDS,
+  FONT_PRESETS,
+  THEME_OPTIONS,
+};
+export type { FontPresetMeta, ThemeOptionMeta };
 
 const PROGRESS_KEY = 'dataforge_progress_v1';
 const THEME_KEY = 'dataforge_theme_v1';
@@ -154,6 +177,39 @@ function getDefaultProgress(): UserProgressState {
     readTrackGuideIds: [],
     readProblemGuideIds: [],
     questionConfidence: {},
+    questionStatuses: {},
+    completedCareerStages: [],
+    jobApplications: [
+      {
+        id: 'job-google-de',
+        company: 'Google',
+        roleTitle: 'Data Engineer (L4/L5)',
+        stage: 'Technical Loop',
+        location: 'Bengaluru / Hybrid',
+        jdText:
+          'Design scalable batch and streaming data pipelines using BigQuery, Cloud Dataflow, Pub/Sub, Apache Spark / PySpark, dbt, and Apache Airflow. Strong SQL window functions, dimensional star-schema modeling, SCD Type 2, Python ETL, and system design.',
+        targetDate: getDefaultTargetInterviewDate(),
+        nextStepNote: 'Complete 16-stage Data Engineer roadmap + 100 DE Role MCQs',
+        updatedAt: new Date().toISOString(),
+      },
+      {
+        id: 'job-google-ce-ai',
+        company: 'Google',
+        roleTitle: 'Cloud Engineer, Data and AI',
+        stage: 'Applied',
+        location: 'Bengaluru / Hybrid',
+        jdText:
+          'Advise enterprise customers on GCP Data & AI architecture: BigQuery, Dataproc, Dataflow, Vertex AI, RAG vector search, Gemini multimodal pipelines, Terraform IaC, and governance.',
+        targetDate: addDaysIso(42),
+        nextStepNote: 'Practice Customer Solutioning + Vertex AI RAG System Design',
+        updatedAt: new Date().toISOString(),
+      },
+    ],
+    knowledgeBookmarks: [],
+    mistakeLogs: [],
+    sprintPaused: false,
+    studyPlanHorizon: 30,
+    studyPlanCompletedTaskIds: [],
   };
 }
 
@@ -192,6 +248,13 @@ export function loadProgress(): UserProgressState {
         parsed.questionConfidence && typeof parsed.questionConfidence === 'object'
           ? parsed.questionConfidence
           : {},
+      studyPlanHorizon:
+        parsed.studyPlanHorizon === 60 || parsed.studyPlanHorizon === 90
+          ? parsed.studyPlanHorizon
+          : 30,
+      studyPlanCompletedTaskIds: Array.isArray(parsed.studyPlanCompletedTaskIds)
+        ? parsed.studyPlanCompletedTaskIds
+        : [],
     };
   } catch {
     return getDefaultProgress();
@@ -592,9 +655,194 @@ export function setQuestionConfidence(
   } else {
     current[questionId] = tag;
   }
+  const nextStatuses = { ...(prev.questionStatuses || {}) };
+  if (tag === 'Needs Revisit') {
+    nextStatuses[questionId] = 'Needs Revision';
+  }
   const next: UserProgressState = {
     ...prev,
     questionConfidence: current,
+    questionStatuses: nextStatuses,
+  };
+  saveProgress(next);
+  return next;
+}
+
+export function getResolvedQuestionStatus(
+  progress: UserProgressState,
+  questionId: string
+): QuestionStatus {
+  const explicit = progress.questionStatuses?.[questionId];
+  if (explicit) return explicit;
+  if (progress.questionConfidence?.[questionId] === 'Needs Revisit') return 'Needs Revision';
+  if (progress.solvedQuestionIds.includes(questionId)) {
+    return progress.questionConfidence?.[questionId] === 'Confident' ? 'Mastered' : 'Solved';
+  }
+  if (progress.attemptedQuestionIds.includes(questionId)) return 'In Progress';
+  return 'Not Started';
+}
+
+export function setQuestionStatus(
+  prev: UserProgressState,
+  questionId: string,
+  status: QuestionStatus,
+  meta?: { title?: string; trackId?: TrackId }
+): UserProgressState {
+  const nextStatuses: Record<string, QuestionStatus> = {
+    ...(prev.questionStatuses || {}),
+    [questionId]: status,
+  };
+  const solvedSet = new Set(prev.solvedQuestionIds);
+  const attemptedSet = new Set(prev.attemptedQuestionIds);
+  const nextConfidence = { ...(prev.questionConfidence || {}) };
+  const nextSm2 = { ...(prev.sm2Queue || {}) };
+
+  if (status === 'Not Started') {
+    solvedSet.delete(questionId);
+    delete nextConfidence[questionId];
+    delete nextSm2[questionId];
+  } else if (status === 'In Progress') {
+    attemptedSet.add(questionId);
+    solvedSet.delete(questionId);
+  } else if (status === 'Solved') {
+    attemptedSet.add(questionId);
+    solvedSet.add(questionId);
+    if (nextConfidence[questionId] === 'Needs Revisit') {
+      delete nextConfidence[questionId];
+    }
+  } else if (status === 'Needs Revision') {
+    attemptedSet.add(questionId);
+    nextConfidence[questionId] = 'Needs Revisit';
+    if (!nextSm2[questionId]) {
+      nextSm2[questionId] = {
+        itemId: questionId,
+        itemType: 'question',
+        title: meta?.title || questionId,
+        trackId: meta?.trackId,
+        intervalDays: 1,
+        nextReviewDate: addDaysIso(1),
+        reason: 'Marked Needs Revision',
+        lastResult: 'Scheduled for spaced revision',
+      };
+    }
+  } else if (status === 'Mastered') {
+    attemptedSet.add(questionId);
+    solvedSet.add(questionId);
+    nextConfidence[questionId] = 'Confident';
+    delete nextSm2[questionId];
+  }
+
+  const next: UserProgressState = {
+    ...prev,
+    questionStatuses: nextStatuses,
+    solvedQuestionIds: Array.from(solvedSet),
+    attemptedQuestionIds: Array.from(attemptedSet),
+    questionConfidence: nextConfidence,
+    sm2Queue: nextSm2,
+  };
+  saveProgress(next);
+  return next;
+}
+
+export function toggleCareerStage(prev: UserProgressState, stageId: string): UserProgressState {
+  const set = new Set(prev.completedCareerStages || []);
+  if (set.has(stageId)) set.delete(stageId);
+  else set.add(stageId);
+  const next: UserProgressState = {
+    ...prev,
+    completedCareerStages: Array.from(set),
+  };
+  saveProgress(next);
+  return next;
+}
+
+export function saveCloudStagesConfig(
+  prev: UserProgressState,
+  config: CloudStageConfigItem[]
+): UserProgressState {
+  const next: UserProgressState = {
+    ...prev,
+    cloudStagesConfig: config,
+  };
+  saveProgress(next);
+  return next;
+}
+
+export function upsertJobApplication(
+  prev: UserProgressState,
+  job: JobApplicationRecord
+): UserProgressState {
+  const current = prev.jobApplications || [];
+  const exists = current.some((j) => j.id === job.id);
+  const updated = exists ? current.map((j) => (j.id === job.id ? job : j)) : [job, ...current];
+  const next: UserProgressState = {
+    ...prev,
+    jobApplications: updated,
+  };
+  saveProgress(next);
+  return next;
+}
+
+export function deleteJobApplication(prev: UserProgressState, jobId: string): UserProgressState {
+  const next: UserProgressState = {
+    ...prev,
+    jobApplications: (prev.jobApplications || []).filter((j) => j.id !== jobId),
+  };
+  saveProgress(next);
+  return next;
+}
+
+export function toggleKnowledgeBookmark(
+  prev: UserProgressState,
+  bookmark: KnowledgeBookmark
+): UserProgressState {
+  const current = prev.knowledgeBookmarks || [];
+  const exists = current.some((b) => b.refId === bookmark.refId && b.itemType === bookmark.itemType);
+  const updated = exists
+    ? current.filter((b) => !(b.refId === bookmark.refId && b.itemType === bookmark.itemType))
+    : [bookmark, ...current];
+  const next: UserProgressState = {
+    ...prev,
+    knowledgeBookmarks: updated,
+  };
+  saveProgress(next);
+  return next;
+}
+
+export function addMistakeLog(prev: UserProgressState, entry: MistakeLogEntry): UserProgressState {
+  const next: UserProgressState = {
+    ...prev,
+    mistakeLogs: [entry, ...(prev.mistakeLogs || [])],
+  };
+  saveProgress(next);
+  return next;
+}
+
+export function deleteMistakeLog(prev: UserProgressState, entryId: string): UserProgressState {
+  const next: UserProgressState = {
+    ...prev,
+    mistakeLogs: (prev.mistakeLogs || []).filter((m) => m.id !== entryId),
+  };
+  saveProgress(next);
+  return next;
+}
+
+export function toggleSprintPaused(prev: UserProgressState): UserProgressState {
+  const next: UserProgressState = {
+    ...prev,
+    sprintPaused: !prev.sprintPaused,
+  };
+  saveProgress(next);
+  return next;
+}
+
+export function saveLastActiveContext(
+  prev: UserProgressState,
+  ctx: NonNullable<UserProgressState['lastActiveContext']>
+): UserProgressState {
+  const next: UserProgressState = {
+    ...prev,
+    lastActiveContext: ctx,
   };
   saveProgress(next);
   return next;
@@ -666,256 +914,110 @@ export function markMcqBriefingRead(
   return next;
 }
 
-export interface ThemeOptionMeta {
-  id: ThemeId;
-  name: string;
-  collection: ThemeCollection;
-  collectionLabel: string;
-  tag: string;
-  isDark: boolean;
-  frame: string;
-  surface: string;
-  card: string;
-  secondary: string;
-  border: string;
-  text: string;
-  accent: string;
-  secondaryAccent: string;
-  canvas: string;
-  palette: [string, string, string, string, string];
+export function setStudyPlanHorizon(
+  prev: UserProgressState,
+  horizon: 30 | 60 | 90
+): UserProgressState {
+  const next: UserProgressState = {
+    ...prev,
+    studyPlanHorizon: horizon,
+  };
+  saveProgress(next);
+  return next;
 }
 
-export const DEFAULT_THEME_ID: ThemeId = 'coquette-aesthetic';
+export function toggleStudyPlanTask(
+  prev: UserProgressState,
+  taskId: string
+): UserProgressState {
+  const set = new Set(prev.studyPlanCompletedTaskIds || []);
+  if (set.has(taskId)) set.delete(taskId);
+  else set.add(taskId);
+  const next: UserProgressState = {
+    ...prev,
+    studyPlanCompletedTaskIds: Array.from(set),
+  };
+  saveProgress(next);
+  return next;
+}
 
-export const THEME_OPTIONS: ThemeOptionMeta[] = [
-  // 🌸 Soft Mode
-  {
-    id: 'coquette-aesthetic',
-    name: 'Coquette Aesthetic 🎀',
-    collection: 'soft',
-    collectionLabel: '🌸 Soft Mode',
-    tag: 'Default · Pastel Blush & Satin Rose',
-    isDark: false,
-    frame: '#F8C8DC',
-    surface: '#FFF9FB',
-    card: '#FFFFFF',
-    secondary: '#FFF0F5',
-    border: '#F2D7E3',
-    text: '#2D1822',
-    accent: '#D8799D',
-    secondaryAccent: '#F4AFC5',
-    canvas: '#FFF9FB',
-    palette: ['#F8C8DC', '#F4AFC5', '#D8799D', '#FFFFFF', '#FFF0F5'],
-  },
-  {
-    id: 'lavender-dream',
-    name: 'Lavender Dream 💜',
-    collection: 'soft',
-    collectionLabel: '🌸 Soft Mode',
-    tag: 'Periwinkle Mist & Soft Violet',
-    isDark: false,
-    frame: '#B9A7E8',
-    surface: '#FCFBFF',
-    card: '#FFFFFF',
-    secondary: '#F6F3FC',
-    border: '#E5DDF5',
-    text: '#211A38',
-    accent: '#8170B5',
-    secondaryAccent: '#D8C9F0',
-    canvas: '#FCFBFF',
-    palette: ['#B9A7E8', '#D8C9F0', '#8170B5', '#FFFFFF', '#F6F3FC'],
-  },
-  {
-    id: 'clean-girl',
-    name: 'Clean Girl 🤍',
-    collection: 'soft',
-    collectionLabel: '🌸 Soft Mode',
-    tag: 'Warm Linen & Minimalist Taupe',
-    isDark: false,
-    frame: '#F8F5EF',
-    surface: '#FFFFFF',
-    card: '#FFFFFF',
-    secondary: '#FCFBF8',
-    border: '#EAE3D7',
-    text: '#1F1B17',
-    accent: '#A99A8A',
-    secondaryAccent: '#E8DED0',
-    canvas: '#FFFFFF',
-    palette: ['#F8F5EF', '#E8DED0', '#A99A8A', '#FFFFFF', '#FCFBF8'],
-  },
+export function updateDailyTarget(
+  prev: UserProgressState,
+  dailyTarget: number
+): UserProgressState {
+  const clamped = Math.max(1, Math.min(25, Math.round(dailyTarget)));
+  const next: UserProgressState = {
+    ...prev,
+    dailyTarget: clamped,
+  };
+  saveProgress(next);
+  return next;
+}
 
-  // 🖤 Dark Mode
-  {
-    id: 'dark-cherry',
-    name: 'Dark Cherry 🍒',
-    collection: 'dark',
-    collectionLabel: '🖤 Dark Mode',
-    tag: 'Velvet Burgundy & Rose Quartz',
-    isDark: true,
-    frame: '#4A001F',
-    surface: '#14050D',
-    card: '#190811',
-    secondary: '#260D1A',
-    border: '#3D1729',
-    text: '#FFF1E8',
-    accent: '#8F1238',
-    secondaryAccent: '#E9A5B5',
-    canvas: '#14050D',
-    palette: ['#4A001F', '#8F1238', '#190811', '#E9A5B5', '#FFF1E8'],
-  },
-  {
-    id: 'midnight-luxury',
-    name: 'Midnight Luxury 🖤',
-    collection: 'dark',
-    collectionLabel: '🖤 Dark Mode',
-    tag: 'Obsidian Noir & Champagne Gold',
-    isDark: true,
-    frame: '#090909',
-    surface: '#0E0E0E',
-    card: '#121212',
-    secondary: '#191919',
-    border: '#282520',
-    text: '#F5F5F5',
-    accent: '#C5A46D',
-    secondaryAccent: '#E5CFA0',
-    canvas: '#0E0E0E',
-    palette: ['#090909', '#191919', '#C5A46D', '#121212', '#F5F5F5'],
-  },
-  {
-    id: 'cyber-neon',
-    name: 'Cyber Neon 💿',
-    collection: 'dark',
-    collectionLabel: '🖤 Dark Mode',
-    tag: 'Electric Violet & Hyper Cyan',
-    isDark: true,
-    frame: '#080810',
-    surface: '#0D0D18',
-    card: '#11111E',
-    secondary: '#18182B',
-    border: '#252542',
-    text: '#F0F4FF',
-    accent: '#8B5CF6',
-    secondaryAccent: '#00D9FF',
-    canvas: '#0D0D18',
-    palette: ['#080810', '#8B5CF6', '#00D9FF', '#11111E', '#F0F4FF'],
-  },
-  {
-    id: 'chocolate-cream',
-    name: 'Chocolate & Cream 🍫',
-    collection: 'dark',
-    collectionLabel: '🖤 Dark Mode',
-    tag: 'Espresso Frame & Warm Cream Cards',
-    isDark: false,
-    frame: '#35221B',
-    surface: '#FBF4EA',
-    card: '#F5EBDD',
-    secondary: '#EDE0CE',
-    border: '#DFCEBA',
-    text: '#2A1A14',
-    accent: '#96715D',
-    secondaryAccent: '#593A2E',
-    canvas: '#FBF4EA',
-    palette: ['#35221B', '#593A2E', '#96715D', '#F5EBDD', '#2A1A14'],
-  },
+export function exportProgressJson(state: UserProgressState): string {
+  return JSON.stringify(
+    {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      theme: loadTheme(),
+      fontPreset: loadFontPreset(),
+      progress: state,
+    },
+    null,
+    2
+  );
+}
 
-  // ⚡ Energy Mode
-  {
-    id: 'retro-sporty',
-    name: 'Retro Sporty ⚡',
-    collection: 'energy',
-    collectionLabel: '⚡ Energy Mode',
-    tag: 'Varsity Tangerine & Cobalt Ink',
-    isDark: false,
-    frame: '#F47B35',
-    surface: '#FFFDF9',
-    card: '#FFFFFF',
-    secondary: '#FFF0D5',
-    border: '#F2DEC0',
-    text: '#1C2541',
-    accent: '#2455D6',
-    secondaryAccent: '#F47B35',
-    canvas: '#FFFDF9',
-    palette: ['#F47B35', '#2455D6', '#FFF0D5', '#FFFFFF', '#1C2541'],
-  },
-  {
-    id: 'sporty-minimalist',
-    name: 'Sporty Minimalist 🏃‍♀️',
-    collection: 'energy',
-    collectionLabel: '⚡ Energy Mode',
-    tag: 'Carbon Track & Volt Lime',
-    isDark: false,
-    frame: '#111111',
-    surface: '#FAFAFA',
-    card: '#FFFFFF',
-    secondary: '#F4F4F5',
-    border: '#E4E4E7',
-    text: '#111111',
-    accent: '#C5F542',
-    secondaryAccent: '#111111',
-    canvas: '#FAFAFA',
-    palette: ['#111111', '#FFFFFF', '#C5F542', '#F4F4F5', '#111111'],
-  },
-  {
-    id: 'sunset-energy',
-    name: 'Sunset Energy 🌅',
-    collection: 'energy',
-    collectionLabel: '⚡ Energy Mode',
-    tag: 'Peach Horizon & Tangerine Coral',
-    isDark: false,
-    frame: '#FFC6A5',
-    surface: '#FFFCFA',
-    card: '#FFFFFF',
-    secondary: '#FFF6F0',
-    border: '#F7DEC9',
-    text: '#2B1710',
-    accent: '#F26B38',
-    secondaryAccent: '#FF8066',
-    canvas: '#FFFCFA',
-    palette: ['#FFC6A5', '#FF8066', '#F26B38', '#FFFFFF', '#FFF6F0'],
-  },
-  {
-    id: 'ocean-blue',
-    name: 'Ocean Blue 🌊',
-    collection: 'energy',
-    collectionLabel: '⚡ Energy Mode',
-    tag: 'Deep Atlantic Frame & Crisp Seafoam',
-    isDark: false,
-    frame: '#142B4A',
-    surface: '#F9FCFE',
-    card: '#FFFFFF',
-    secondary: '#F4FAFC',
-    border: '#D8EAF2',
-    text: '#0F223D',
-    accent: '#2878A5',
-    secondaryAccent: '#56A8D4',
-    canvas: '#F9FCFE',
-    palette: ['#142B4A', '#2878A5', '#F4FAFC', '#FFFFFF', '#0F223D'],
-  },
-  {
-    id: 'matcha-girl',
-    name: 'Matcha Girl 🍵',
-    collection: 'energy',
-    collectionLabel: '⚡ Energy Mode',
-    tag: 'Botanical Sage & Ceremonial Matcha',
-    isDark: false,
-    frame: '#A3B18A',
-    surface: '#FCFBF7',
-    card: '#FFFFFF',
-    secondary: '#F6F5EA',
-    border: '#DDE3D5',
-    text: '#1B2920',
-    accent: '#344E41',
-    secondaryAccent: '#CAD2C5',
-    canvas: '#FCFBF7',
-    palette: ['#A3B18A', '#CAD2C5', '#344E41', '#F6F5EA', '#FFFFFF'],
-  },
-];
+export function importProgressJson(rawJson: string): {
+  ok: boolean;
+  progress?: UserProgressState;
+  theme?: ThemeId;
+  fontPreset?: FontPreset;
+  error?: string;
+} {
+  try {
+    const parsed = JSON.parse(rawJson) as {
+      progress?: Partial<UserProgressState>;
+      theme?: ThemeId;
+      fontPreset?: FontPreset;
+    };
+    const candidate = parsed.progress || (parsed as Partial<UserProgressState>);
+    if (!candidate || !Array.isArray(candidate.solvedQuestionIds)) {
+      return { ok: false, error: 'Invalid DataForge DE progress JSON format.' };
+    }
+    const merged: UserProgressState = {
+      ...getDefaultProgress(),
+      ...candidate,
+    };
+    saveProgress(merged);
+    if (parsed.theme && THEME_OPTIONS.some((t) => t.id === parsed.theme)) {
+      saveTheme(parsed.theme);
+    }
+    if (parsed.fontPreset && FONT_PRESETS.some((f) => f.id === parsed.fontPreset)) {
+      saveFontPreset(parsed.fontPreset);
+    }
+    return {
+      ok: true,
+      progress: merged,
+      theme: parsed.theme,
+      fontPreset: parsed.fontPreset,
+    };
+  } catch {
+    return { ok: false, error: 'Could not parse JSON file. Check syntax and retry.' };
+  }
+}
+
+export function resetAllProgress(): UserProgressState {
+  const fresh = getDefaultProgress();
+  saveProgress(fresh);
+  return fresh;
+}
 
 export const DEFAULT_THEME_SCHEDULER: ThemeSchedulerConfig = {
   enabled: false,
-  morningTheme: 'coquette-aesthetic',
-  afternoonTheme: 'matcha-girl',
-  eveningTheme: 'dark-cherry',
+  morningTheme: 'warm-oat-sage',
+  afternoonTheme: 'mint-sky-breeze',
+  eveningTheme: 'obsidian-plum-dark',
 };
 
 export function getTimeBucketForHour(hour: number): 'morning' | 'afternoon' | 'evening' {
@@ -978,173 +1080,15 @@ export function saveTheme(theme: ThemeId): void {
   }
 }
 
-export interface FontPresetMeta {
-  id: FontPreset;
-  order: number;
-  label: string;
-  desc: string;
-  headingFont: string;
-  bodyFont: string;
-  monoFont: string;
-  sampleHeadline: string;
-  sampleCode: string;
-}
-
-export const FONT_PRESETS: FontPresetMeta[] = [
-  {
-    id: 'modern',
-    order: 1,
-    label: 'Modern Tech',
-    desc: 'Space Grotesk + Inter + JetBrains Mono',
-    headingFont: "'Space Grotesk', sans-serif",
-    bodyFont: "'Inter', sans-serif",
-    monoFont: "'JetBrains Mono', monospace",
-    sampleHeadline: 'Pipeline Watermark SLA',
-    sampleCode: 'OVER (PARTITION BY user_id)',
-  },
-  {
-    id: 'editorial',
-    order: 2,
-    label: 'Editorial Minimal',
-    desc: 'Outfit + Plus Jakarta Sans + Fira Code',
-    headingFont: "'Outfit', sans-serif",
-    bodyFont: "'Plus Jakarta Sans', sans-serif",
-    monoFont: "'Fira Code', monospace",
-    sampleHeadline: 'Lakehouse Star Schema',
-    sampleCode: 'SELECT row_num != 1 => MERGE',
-  },
-  {
-    id: 'classic',
-    order: 3,
-    label: 'Classic Clean',
-    desc: 'Inter + Inter + JetBrains Mono',
-    headingFont: "'Inter', sans-serif",
-    bodyFont: "'Inter', sans-serif",
-    monoFont: "'JetBrains Mono', monospace",
-    sampleHeadline: 'Staff Data Architecture',
-    sampleCode: 'QUALIFY ROW_NUMBER() = 1',
-  },
-  {
-    id: 'geometric-pro',
-    order: 4,
-    label: 'Geometric Pro',
-    desc: 'Manrope + DM Sans + Source Code Pro',
-    headingFont: "'Manrope', sans-serif",
-    bodyFont: "'DM Sans', sans-serif",
-    monoFont: "'Source Code Pro', monospace",
-    sampleHeadline: 'Incremental Backfill DAG',
-    sampleCode: 'WHERE dt >= CURRENT_DATE - 7',
-  },
-  {
-    id: 'swiss-grid',
-    order: 5,
-    label: 'Swiss Grid',
-    desc: 'Work Sans + IBM Plex Sans + IBM Plex Mono',
-    headingFont: "'Work Sans', sans-serif",
-    bodyFont: "'IBM Plex Sans', sans-serif",
-    monoFont: "'IBM Plex Mono', monospace",
-    sampleHeadline: 'Deterministic Shuffle Plan',
-    sampleCode: 'df.repartition(64, "tenant")',
-  },
-  {
-    id: 'neo-grotesque',
-    order: 6,
-    label: 'Neo-Grotesque',
-    desc: 'Sora + Rubik + Space Mono',
-    headingFont: "'Sora', sans-serif",
-    bodyFont: "'Rubik', sans-serif",
-    monoFont: "'Space Mono', monospace",
-    sampleHeadline: 'Idempotent Kafka Sink',
-    sampleCode: 'COMMIT OFFSET = 948120',
-  },
-  {
-    id: 'sharp-tech',
-    order: 7,
-    label: 'Sharp Tech',
-    desc: 'Syne + Inter + JetBrains Mono',
-    headingFont: "'Syne', sans-serif",
-    bodyFont: "'Inter', sans-serif",
-    monoFont: "'JetBrains Mono', monospace",
-    sampleHeadline: 'Vector RAG Indexing',
-    sampleCode: 'ANN_SEARCH(embed, k=12)',
-  },
-  {
-    id: 'humanist-crisp',
-    order: 8,
-    label: 'Humanist Crisp',
-    desc: 'Nunito Sans + Lato + Roboto Mono',
-    headingFont: "'Nunito Sans', sans-serif",
-    bodyFont: "'Lato', sans-serif",
-    monoFont: "'Roboto Mono', monospace",
-    sampleHeadline: 'SCD Type-2 Dimension',
-    sampleCode: 'valid_to = TIMESTAMP "9999"',
-  },
-  {
-    id: 'executive-serif',
-    order: 9,
-    label: 'Executive Serif-Sans',
-    desc: 'Playfair Display + Plus Jakarta Sans + Fira Code',
-    headingFont: "'Playfair Display', serif",
-    bodyFont: "'Plus Jakarta Sans', sans-serif",
-    monoFont: "'Fira Code', monospace",
-    sampleHeadline: 'Hiring Committee Rubric',
-    sampleCode: 'SLA_P99 <= 250ms && ZERO_LOSS',
-  },
-  {
-    id: 'compact-terminal',
-    order: 10,
-    label: 'Compact Terminal',
-    desc: 'Chakra Petch + IBM Plex Sans + Share Tech Mono',
-    headingFont: "'Chakra Petch', sans-serif",
-    bodyFont: "'IBM Plex Sans', sans-serif",
-    monoFont: "'Share Tech Mono', monospace",
-    sampleHeadline: 'Telemetry Ingestion Bus',
-    sampleCode: 'WATERMARK_DELAY = 15s;',
-  },
-  {
-    id: 'nordic-clean',
-    order: 11,
-    label: 'Nordic Clean',
-    desc: 'Lexend + Albert Sans + JetBrains Mono',
-    headingFont: "'Lexend', sans-serif",
-    bodyFont: "'Albert Sans', sans-serif",
-    monoFont: "'JetBrains Mono', monospace",
-    sampleHeadline: 'H3 Spatial Catchment',
-    sampleCode: 'h3.latlng_to_cell(lat, lon, 8)',
-  },
-  {
-    id: 'high-contrast',
-    order: 12,
-    label: 'High-Contrast Modern',
-    desc: 'Montserrat + Open Sans + Inconsolata',
-    headingFont: "'Montserrat', sans-serif",
-    bodyFont: "'Open Sans', sans-serif",
-    monoFont: "'Inconsolata', monospace",
-    sampleHeadline: 'Petabyte Scan Pruning',
-    sampleCode: 'CLUSTER BY region, event_ts',
-  },
-  {
-    id: 'mono-hacker',
-    order: 13,
-    label: 'Pure Monospace Hacker',
-    desc: 'JetBrains Mono (All Tiers)',
-    headingFont: "'JetBrains Mono', monospace",
-    bodyFont: "'JetBrains Mono', monospace",
-    monoFont: "'JetBrains Mono', monospace",
-    sampleHeadline: 'EXPLAIN ANALYZE STAGE 01',
-    sampleCode: 'SCAN orders USING idx_dt',
-  },
-];
-
 export function loadFontPreset(): FontPreset {
   try {
     const val = localStorage.getItem(FONT_PRESET_KEY);
     if (FONT_PRESETS.some((p) => p.id === val)) {
       return val as FontPreset;
     }
-    return 'executive-serif';
+    return DEFAULT_FONT_PRESET;
   } catch {
-    return 'executive-serif';
+    return DEFAULT_FONT_PRESET;
   }
 }
 

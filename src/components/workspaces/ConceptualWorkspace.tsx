@@ -134,9 +134,9 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
             #{String(question.number).padStart(3, '0')} · {question.company}
           </span>
           <div className="flex items-center gap-2">
-            {isSolved && <span className="text-success font-semibold">✅ Completed</span>}
+            {isSolved && <span className="text-success font-medium">Completed</span>}
             <span
-              className={`px-2 py-0.5 rounded-full font-semibold ${
+              className={`px-2 py-0.5 rounded-md font-medium ${
                 question.difficulty === 'Easy'
                   ? 'badge-easy'
                   : question.difficulty === 'Medium'
@@ -144,7 +144,6 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
                   : 'badge-hard'
               }`}
             >
-              {question.difficulty === 'Easy' ? '🟢' : question.difficulty === 'Medium' ? '🟡' : '🔴'}{' '}
               {question.difficulty}
             </span>
           </div>
@@ -157,15 +156,9 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
         <div className="flex flex-wrap gap-2">
           <button
             onClick={() => onOpenConcept(question.concept)}
-            className="btn-tactile inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-accent/15 text-accent border border-accent/30"
+            className="btn-tactile inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-secondary text-accent border border-subtle hover:border-accent"
           >
-            🧩 {question.concept}
-          </button>
-          <button
-            onClick={() => onAskCopilot('Help me structure a Staff-level answer for this question.')}
-            className="btn-tactile inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-accent text-accent-contrast hover:bg-accent-hover"
-          >
-            ✨ Ask Study AI
+            {question.concept}
           </button>
         </div>
 

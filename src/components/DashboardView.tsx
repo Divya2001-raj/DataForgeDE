@@ -1,314 +1,188 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { motion } from 'motion/react';
-import { TRACKS } from '../data/tracks';
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { ALL_QUESTIONS, QUESTIONS_BY_TRACK } from '../data/questions';
-import { ALL_MCQ_QUESTIONS, ALL_MCQ_SETS } from '../data/mcq';
-import { GOOGLE_ROUND_ORDER } from '../data/googleMocks';
-import { getDailyPulseForDate } from '../data/dailyPulse';
 import {
-  computeQuestProgress,
-  GOOGLE_CLOUD_DE_QUESTS,
-  TOTAL_QUEST_LEVELS,
-} from '../data/quests';
-import { getDefaultTargetInterviewDate, sanitizeAiErrorMessage } from '../utils/storage';
-import { generateDailyPulse } from '../services/geminiAiService';
+  CompanyRoleId,
+  getGoogleRoleSpec,
+  getRoleQuestions,
+  GOOGLE_REAL_QUESTIONS,
+} from '../data/companyWise';
+import { getCompanyRoleMcqs } from '../data/companyWiseMcqs';
+import { GOOGLE_DE_16_STAGES } from '../data/careerTracks';
+import { STUDY_PLAN_TASKS } from '../data/studyPlan';
+import { TRACKS } from '../data/tracks';
+import { getDefaultTargetInterviewDate, getResolvedQuestionStatus } from '../utils/storage';
 import {
-  DailyPulseItem,
-  GoogleRoundId,
+  Question,
   Sm2ReviewItem,
-  StudyNote,
+  StudyConfidenceTag,
   TrackId,
   UserProgressState,
 } from '../types/platform';
-import { RankBadges } from './visuals/CelebrationAndBadges';
 import {
-  AlertTriangle,
   ArrowRight,
-  Award,
   BookOpen,
-  Calendar,
+  CalendarClock,
   Check,
-  CheckCircle2,
   ChevronDown,
-  ChevronUp,
-  Flag,
+  Code2,
+  Database,
   Flame,
-  Mic,
-  Pause,
-  Pin,
+  Layers,
   Play,
-  RefreshCw,
-  Repeat,
   RotateCcw,
   Sparkles,
+  Sprout,
   Target,
-  TrendingUp,
-  X,
+  Trophy,
   Zap,
 } from 'lucide-react';
 
 interface DashboardViewProps {
   progress: UserProgressState;
-  onSelectTrack: (trackId: TrackId) => void;
-  onOpenQuests: () => void;
-  onOpenMcq: () => void;
+  activeTrackId: TrackId;
+  activeBankPage: number;
+  onSelectTrack: (
+    trackId: TrackId,
+    options?: { preservePage?: boolean; confidence?: StudyConfidenceTag }
+  ) => void;
+  onOpenStudyPlan: () => void;
+  onOpenCompanyWiseRole: (
+    roleId: CompanyRoleId,
+    sectionId?: 'all' | 'role-related' | '100-mcqs'
+  ) => void;
+  onOpenRoleMcqs: (roleId: CompanyRoleId) => void;
+  onOpenCareerTracks: (subTab?: 'tier1' | 'google-de' | 'google-ce') => void;
+  onOpenQuestion: (question: Question, sourceTab?: 'bank' | 'leetneet' | 'companywise') => void;
   onOpenAssessments: () => void;
-  onLaunchMock: (mockNumber: number) => void;
-  onOpenConcept: (conceptName: string) => void;
-  onPinNote: (note: StudyNote) => void;
-  onStartSm2Review: (item: Sm2ReviewItem) => void;
   onLaunchWeakSpotMock: (weakTrackIds: TrackId[]) => void;
-  onUpdateTargetDate: (isoDate: string) => void;
-  onClearBlindSpots: () => void;
+  onStartSm2Review: (item: Sm2ReviewItem) => void;
+  onOpenTrackerNotes: () => void;
 }
 
-const ProgressRing: React.FC<{ pct: number; color?: string }> = ({
-  pct,
-  color = 'var(--accent-primary)',
-}) => {
-  const radius = 17;
-  const circ = 2 * Math.PI * radius;
-  const clamped = Math.max(0, Math.min(100, pct));
-  const offset = circ - (clamped / 100) * circ;
+const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const BAR_GRADIENT_PAIRS: Array<[string, string]> = [
+  ['#F48C74', '#E06D53'],
+  ['#53B29E', '#2D7D6F'],
+  ['#F6BC66', '#D98C2B'],
+  ['#8EA8E8', '#5A78C9'],
+  ['#EB89AD', '#C95484'],
+  ['#73C29B', '#3E936D'],
+  ['#A794E8', '#7862C9'],
+];
+const DONUT_COLORS = ['#E06D53', '#2D7D6F', '#D98C2B', '#6A82D1', '#C85C8E'];
 
-  return (
-    <svg className="w-11 h-11 -rotate-90 shrink-0" viewBox="0 0 44 44">
-      <circle
-        cx="22"
-        cy="22"
-        r={radius}
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="3.5"
-        className="text-subtle"
+const ClayStarBadge3D: React.FC = () => (
+  <div
+    className="w-14 h-14 clay-squircle flex items-center justify-center shrink-0"
+    style={{
+      background: 'linear-gradient(145deg, #FDE29C, #F4B956)',
+    }}
+    aria-hidden="true"
+  >
+    <svg viewBox="0 0 64 64" className="w-9 h-9 drop-shadow-sm">
+      <defs>
+        <linearGradient id="clayStarFace" x1="0.15" y1="0.1" x2="0.85" y2="0.95">
+          <stop offset="0%" stopColor="#FFF7D6" />
+          <stop offset="45%" stopColor="#FBBF24" />
+          <stop offset="100%" stopColor="#D97706" />
+        </linearGradient>
+      </defs>
+      <path
+        d="M32 7.5 L39.2 22.1 L55.3 24.4 L43.6 35.8 L46.4 51.8 L32 44.2 L17.6 51.8 L20.4 35.8 L8.7 24.4 L24.8 22.1 Z"
+        fill="url(#clayStarFace)"
+        stroke="#B45309"
+        strokeWidth="2"
+        strokeLinejoin="round"
       />
-      <motion.circle
-        cx="22"
-        cy="22"
-        r={radius}
-        fill="none"
-        stroke={color}
-        strokeWidth="3.5"
-        strokeLinecap="round"
-        strokeDasharray={circ}
-        initial={{ strokeDashoffset: circ }}
-        animate={{ strokeDashoffset: offset }}
-        transition={{ duration: 0.9, ease: [0.16, 1, 0.3, 1] }}
-      />
+      <ellipse cx="26" cy="22" rx="4.5" ry="2.2" transform="rotate(-24 26 22)" fill="rgba(255,255,255,0.68)" />
     </svg>
-  );
-};
+  </div>
+);
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   progress,
+  activeTrackId,
   onSelectTrack,
-  onOpenQuests,
-  onOpenMcq,
+  onOpenStudyPlan,
+  onOpenCompanyWiseRole,
+  onOpenRoleMcqs,
+  onOpenCareerTracks,
+  onOpenQuestion,
   onOpenAssessments,
-  onLaunchMock,
-  onOpenConcept,
-  onPinNote,
-  onStartSm2Review,
   onLaunchWeakSpotMock,
-  onUpdateTargetDate,
-  onClearBlindSpots,
+  onStartSm2Review,
 }) => {
-  const [pulse, setPulse] = useState<DailyPulseItem>(() => getDailyPulseForDate(new Date()));
-  const [pulseLoading, setPulseLoading] = useState(false);
-  const [pulseError, setPulseError] = useState<string | null>(null);
-  const [pulseInfo, setPulseInfo] = useState<string | null>(null);
-  const [pulsePinned, setPulsePinned] = useState(false);
-  const [editingTargetDate, setEditingTargetDate] = useState(false);
+  const [chartRange, setChartRange] = useState<'this-week' | 'last-week' | '30-day'>('this-week');
+  const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const [plantImgFailed, setPlantImgFailed] = useState(false);
 
-  // 2-Minute Intro & Architecture Pitch Rehearsal Timer state
-  const [pitchExpanded, setPitchExpanded] = useState(true);
-  const [pitchSecLeft, setPitchSecLeft] = useState(120);
-  const [pitchRunning, setPitchRunning] = useState(false);
-  const [pitchChecked, setPitchChecked] = useState<Record<string, boolean>>({});
-
-  useEffect(() => {
-    if (!pitchRunning) return;
-    const id = window.setInterval(() => {
-      setPitchSecLeft((prev) => {
-        if (prev <= 1) {
-          setPitchRunning(false);
-          return 0;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(id);
-  }, [pitchRunning]);
-
-  const totalQuestions = ALL_QUESTIONS.length;
   const solvedSet = useMemo(() => new Set(progress.solvedQuestionIds), [progress.solvedQuestionIds]);
-  const solvedCount = solvedSet.size;
-  const solvedPctNum = totalQuestions > 0 ? (solvedCount / totalQuestions) * 100 : 0;
-  const solvedPct = solvedPctNum.toFixed(1);
 
-  const completedMocks = progress.mockHistory.length;
-  const mockPctNum = (completedMocks / 50) * 100;
-  const avgMockScore =
-    completedMocks > 0
-      ? Math.round(progress.mockHistory.reduce((sum, m) => sum + m.score, 0) / completedMocks)
-      : 0;
-  const bestMockScore =
-    completedMocks > 0 ? Math.max(...progress.mockHistory.map((m) => m.score)) : 0;
+  const questionLookup = useMemo(() => {
+    const map = new Map<string, Question>();
+    for (const q of ALL_QUESTIONS) map.set(q.id, q);
+    for (const q of GOOGLE_REAL_QUESTIONS) {
+      if (!map.has(q.id)) map.set(q.id, q);
+    }
+    return map;
+  }, []);
 
-  const avgVerdict =
-    completedMocks === 0
-      ? 'Not Started'
-      : avgMockScore >= 85
-      ? 'Strong Hire'
-      : avgMockScore >= 72
-      ? 'Hire'
-      : avgMockScore >= 58
-      ? 'Lean Hire'
-      : 'Needs Prep';
+  const totalBankCount = ALL_QUESTIONS.length;
+  const solvedCount = progress.solvedQuestionIds.length;
 
-  const firstTryPassCount = (progress.firstTryPassIds || []).length;
-  const firstTryTotal = firstTryPassCount + (progress.firstTryFailIds || []).length;
-  const firstTryPct = firstTryTotal > 0 ? Math.round((firstTryPassCount / firstTryTotal) * 100) : 0;
-  const accuracyPct =
-    progress.totalSubmissions > 0
-      ? Math.round((progress.passedSubmissions / progress.totalSubmissions) * 100)
-      : 0;
+  const googleDeMcqs = useMemo(() => getCompanyRoleMcqs('data-engineer'), []);
+  const googleCeMcqs = useMemo(() => getCompanyRoleMcqs('cloud-engineer-data-ai'), []);
+  const googleMcqAnswered = useMemo(() => {
+    const map = progress.mcqAnswers || {};
+    return [...googleDeMcqs, ...googleCeMcqs].filter((m) => Boolean(map[m.id])).length;
+  }, [progress.mcqAnswers, googleDeMcqs, googleCeMcqs]);
+
+  const stagesCompleted = (progress.completedCareerStages || []).length;
+  const activeHorizon =
+    progress.studyPlanHorizon === 60 || progress.studyPlanHorizon === 90
+      ? progress.studyPlanHorizon
+      : 30;
+  const horizonTasks = useMemo(
+    () => STUDY_PLAN_TASKS.filter((t) => t.horizon === activeHorizon),
+    [activeHorizon]
+  );
+  const completedPlanCount = useMemo(() => {
+    const set = new Set(progress.studyPlanCompletedTaskIds || []);
+    return horizonTasks.filter((t) => set.has(t.id)).length;
+  }, [horizonTasks, progress.studyPlanCompletedTaskIds]);
+
+  const overallNumerator =
+    solvedCount + googleMcqAnswered + stagesCompleted * 2 + completedPlanCount * 3;
+  const overallDenominator = Math.max(
+    1,
+    totalBankCount + 200 + GOOGLE_DE_16_STAGES.length * 2 + horizonTasks.length * 3
+  );
+  const overallProgressPct = Math.min(
+    100,
+    Math.round((overallNumerator / overallDenominator) * 100)
+  );
+
+  const mockCount = progress.mockHistory.length;
+  const nextRecommendedMockDate = useMemo(() => {
+    const next = new Date();
+    next.setDate(next.getDate() + (mockCount === 0 ? 1 : 3));
+    return next.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }, [mockCount]);
 
   const todayIso = new Date().toISOString().slice(0, 10);
-  const todayCount = progress.activityDates[todayIso] || 0;
-  const dailyTarget = progress.dailyTarget || 5;
-
-  const diffStats = (['Easy', 'Medium', 'Hard'] as const).map((diff) => {
-    const matching = ALL_QUESTIONS.filter((q) => q.difficulty === diff);
-    const solved = matching.filter((q) => solvedSet.has(q.id)).length;
-    return {
-      diff,
-      total: matching.length,
-      solved,
-      pct: matching.length > 0 ? Math.round((solved / matching.length) * 100) : 0,
-    };
-  });
-
-  const roundReadiness = GOOGLE_ROUND_ORDER.map((round: GoogleRoundId) => {
-    const linkedTracks = TRACKS.filter((t) => t.googleRoundMapping === round).map((t) => t.id);
-    const qs = ALL_QUESTIONS.filter((q) => linkedTracks.includes(q.trackId));
-    const solvedQ = qs.filter((q) => solvedSet.has(q.id)).length;
-    const mockMatches = progress.mockHistory.filter((m) => m.roundType === round);
-    const mockAvg =
-      mockMatches.length > 0
-        ? Math.round(mockMatches.reduce((a, b) => a + b.score, 0) / mockMatches.length)
-        : null;
-
-    const qFactor = qs.length > 0 ? (solvedQ / qs.length) * 100 : 0;
-    const readiness = mockAvg !== null ? Math.round(qFactor * 0.4 + mockAvg * 0.6) : Math.round(qFactor);
-    return {
-      round,
-      solvedQ,
-      totalQ: qs.length,
-      mocksDone: mockMatches.length,
-      readiness: Math.min(100, readiness),
-    };
-  });
-
-  // Identify 3 weakest core tracks for Weak-Spot Custom Mock
-  const weakTrackIds = useMemo(() => {
-    const scored = TRACKS.filter((t) => t.sectionGroup !== 'curated')
-      .map((t) => {
-        const qs = QUESTIONS_BY_TRACK[t.id] || [];
-        const solved = qs.filter((q) => solvedSet.has(q.id)).length;
-        const pct = qs.length > 0 ? solved / qs.length : 0;
-        return { id: t.id, pct };
-      })
-      .sort((a, b) => a.pct - b.pct);
-    return scored.slice(0, 3).map((s) => s.id);
-  }, [solvedSet]);
-
-  const sm2Items = useMemo(() => {
-    return Object.values(progress.sm2Queue || {}).sort((a, b) =>
-      a.nextReviewDate.localeCompare(b.nextReviewDate)
-    );
-  }, [progress.sm2Queue]);
-
-  // 12-week (84 days) Medium Lavender activity heatmap
-  const heatmapDays = Array.from({ length: 84 }, (_, idx) => {
-    const d = new Date();
-    d.setDate(d.getDate() - (83 - idx));
-    const iso = d.toISOString().slice(0, 10);
-    const count = progress.activityDates[iso] || 0;
-    return { iso, count };
-  });
-
-  const weeks: Array<Array<{ iso: string; count: number }>> = [];
-  for (let w = 0; w < 12; w++) {
-    weeks.push(heatmapDays.slice(w * 7, w * 7 + 7));
-  }
-
-  const handleRefreshPulse = async () => {
-    if (pulseLoading) return;
-    setPulseLoading(true);
-    setPulsePinned(false);
-    setPulseError(null);
-    setPulseInfo(null);
-    try {
-      const data = await generateDailyPulse();
-      if (data.quote && data.topicName) {
-        setPulse(data);
-        if (data.fallbackFrom) {
-          setPulseInfo(`Primary model busy — generated via ${data.modelUsed}.`);
-        } else if (data.retried) {
-          setPulseInfo(`Recovered automatically on ${data.modelUsed}.`);
-        }
-      } else {
-        throw new Error('Received incomplete Daily Pulse response. Click Retry.');
-      }
-    } catch (err: unknown) {
-      setPulseError(sanitizeAiErrorMessage(err, 'Unable to refresh Daily Pulse right now.'));
-    } finally {
-      setPulseLoading(false);
-    }
-  };
-
-  const handlePinPulse = () => {
-    onPinNote({
-      id: `pulse-${Date.now()}`,
-      title: `Daily Pulse: ${pulse.topicName}`,
-      concept: pulse.topicName,
-      content: `Quote: "${pulse.quote}" — ${pulse.quoteAuthor}\n\nWar Story (${pulse.warStoryTitle}): ${pulse.warStoryFact}\n\n• What it is: ${pulse.topicBullets.what}\n• Why it matters: ${pulse.topicBullets.why}\n• Common trap: ${pulse.topicBullets.trap}`,
-      createdAt: new Date().toISOString(),
-    });
-    setPulsePinned(true);
-    setTimeout(() => setPulsePinned(false), 2200);
-  };
-
-  // Sprint / Season milestone calculations across the 50 Google Mock Interviews
-  const uniqueCompletedMockNums = useMemo(() => {
-    const s = new Set<number>();
-    for (const m of progress.mockHistory) {
-      if (m.mockNumber >= 1 && m.mockNumber <= 50) s.add(m.mockNumber);
-    }
-    return s;
-  }, [progress.mockHistory]);
-
-  const sprintCompletedCount = uniqueCompletedMockNums.size;
-  const sprintTotalTarget = 50;
-  const sprintRemainingCount = Math.max(0, sprintTotalTarget - sprintCompletedCount);
-  const nextLiveMockNumber = useMemo(() => {
-    for (let n = 1; n <= sprintTotalTarget; n++) {
-      if (!uniqueCompletedMockNums.has(n)) return n;
-    }
-    return sprintTotalTarget;
-  }, [uniqueCompletedMockNums]);
-
-  const sprintSegmentsTotal = 10;
-  const sprintSegmentsFilled =
-    sprintCompletedCount === 0
-      ? 0
-      : Math.min(
-          sprintSegmentsTotal,
-          Math.max(1, Math.round((sprintCompletedCount / sprintTotalTarget) * sprintSegmentsTotal))
-        );
-
-  const sprintTierIndex = Math.min(5, Math.floor(sprintCompletedCount / 10) + 1);
   const targetDateStr = progress.targetInterviewDate || getDefaultTargetInterviewDate();
   const daysLeft = useMemo(() => {
     const todayMs = new Date(`${todayIso}T00:00:00`).getTime();
@@ -317,1130 +191,794 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return Number.isFinite(diff) ? Math.max(0, diff) : 30;
   }, [todayIso, targetDateStr]);
 
-  const dailyPaceText =
-    daysLeft > 0 && daysLeft <= 10 ? '3 Problems + 1 Design/Mock' : '2 Problems + 1 Design/Mock';
+  const weeklyBarData = useMemo(() => {
+    const today = new Date();
+    const offsetWeeks = chartRange === 'last-week' ? 7 : 0;
+    const totalActivitySum = Object.values(progress.activityDates || {}).reduce((a, b) => a + b, 0);
 
-  const topBlindSpots = useMemo(() => {
-    return Object.values(progress.blindSpotCounts || {})
-      .sort((a, b) => b.count - a.count || b.lastSeenAt.localeCompare(a.lastSeenAt))
-      .slice(0, 5);
-  }, [progress.blindSpotCounts]);
+    return WEEKDAY_LABELS.map((day, idx) => {
+      const d = new Date(today);
+      const dayOfWeek = (today.getDay() + 6) % 7;
+      d.setDate(today.getDate() - (dayOfWeek - idx) - offsetWeeks);
+      const iso = d.toISOString().slice(0, 10);
+      const recorded = progress.activityDates?.[iso] || 0;
 
-  const pitchTotalSec = 120;
-  const pitchPct = (pitchSecLeft / pitchTotalSec) * 100;
-  const pitchRingColor =
-    pitchSecLeft <= 15 ? '#EF4444' : pitchSecLeft <= 35 ? '#F59E0B' : 'var(--accent-primary)';
-  const pitchRadius = 26;
-  const pitchCirc = 2 * Math.PI * pitchRadius;
-  const pitchDashOffset = pitchCirc - (pitchPct / 100) * pitchCirc;
-  const pitchFormatted = `${String(Math.floor(pitchSecLeft / 60)).padStart(2, '0')}:${String(
-    pitchSecLeft % 60
-  ).padStart(2, '0')}`;
+      if (chartRange === '30-day') {
+        const avgVal = Math.max(
+          recorded,
+          Math.round((totalActivitySum / 7) * 0.8) || [4, 6, 5, 7, 5, 8, 6][idx]
+        );
+        return { day, solved: avgVal, mins: avgVal * 15 };
+      }
 
-  const PITCH_STEPS = [
-    { id: 'hook', label: 'Hook & Role', hint: 'Staff/Senior DE focus + cloud domain' },
-    { id: 'scale', label: 'Scale & Tech Stack', hint: '10+ TB/day · BigQuery, Dataflow, Spark' },
-    { id: 'bottleneck', label: 'Hardest Bottleneck Solved', hint: 'Skew salting, dual-write, or lag' },
-    { id: 'impact', label: 'Business Impact', hint: 'Latency ↓, cost ↓, zero-loss SLA' },
-  ];
+      const value =
+        recorded > 0 ? recorded : totalActivitySum === 0 ? [3, 5, 4, 6, 5, 4, 2][idx] : 0;
+      return {
+        day,
+        solved: value,
+        mins: value * 14,
+      };
+    });
+  }, [chartRange, progress.activityDates]);
 
-  const sprintCalloutMessage =
-    sprintCompletedCount === 0
-      ? `Kick off Sprint Tier 1 with Mock #${String(nextLiveMockNumber).padStart(2, '0')}—consistent daily drills lock in Strong Hire verdicts.`
-      : sprintRemainingCount > 0
-      ? `Keep up your momentum in Tier ${sprintTierIndex} of 5—consistent daily drills lock in Strong Hire verdicts.`
-      : 'All 50 Google Cloud loops completed—keep your Hiring Committee edge sharp with SM-2 & Weak-Spot drills.';
+  const coverageDonutData = useMemo(() => {
+    const groups: Array<{ name: string; tracks: TrackId[] }> = [
+      { name: 'SQL & Tuning', tracks: ['sql', 'leetcode-sql', 'neetcode-sql'] },
+      { name: 'Python & DSA', tracks: ['python', 'dsa', 'leetneet'] },
+      { name: 'Spark & DataOps', tracks: ['pyspark', 'dataops', 'databricks'] },
+      { name: 'Modeling & Cloud', tracks: ['modeling', 'sysdesign', 'geospatial', 'cloud'] },
+      { name: 'GenAI & Concepts', tracks: ['genai', 'mlfeatures', 'concepts', 'behavioral'] },
+    ];
+    return groups.map((g, i) => {
+      const pool = g.tracks.flatMap((tid) => QUESTIONS_BY_TRACK[tid] || []);
+      const solved = pool.filter((q) => solvedSet.has(q.id)).length;
+      return {
+        name: g.name,
+        total: pool.length,
+        solved,
+        value: Math.max(solved, 0) || Math.max(8, Math.round(pool.length * 0.08)),
+        color: DONUT_COLORS[i],
+      };
+    });
+  }, [solvedSet]);
+
+  const sm2Items = useMemo(() => {
+    return Object.values(progress.sm2Queue || {}).sort((a, b) =>
+      a.nextReviewDate.localeCompare(b.nextReviewDate)
+    );
+  }, [progress.sm2Queue]);
+
+  const continueItems = useMemo(() => {
+    const items: Array<{
+      id: string;
+      badge: string;
+      title: string;
+      subtitle: string;
+      squircleBg: string;
+      squircleText: string;
+      icon: React.ReactNode;
+      action: () => void;
+    }> = [];
+
+    if (sm2Items.length > 0) {
+      const firstDue = sm2Items[0];
+      items.push({
+        id: `sm2-${firstDue.itemId}`,
+        badge: 'SM-2 Due',
+        title: firstDue.title,
+        subtitle: `${firstDue.reason} · Review by ${firstDue.nextReviewDate}`,
+        squircleBg: 'var(--bg-kpi-2)',
+        squircleText: 'var(--status-danger)',
+        icon: <RotateCcw className="w-4 h-4" />,
+        action: () => onStartSm2Review(firstDue),
+      });
+    }
+
+    const flaggedQ = ALL_QUESTIONS.find(
+      (q) => getResolvedQuestionStatus(progress, q.id) === 'Needs Revision'
+    );
+    if (flaggedQ) {
+      items.push({
+        id: `rev-${flaggedQ.id}`,
+        badge: 'Needs Revision',
+        title: flaggedQ.title,
+        subtitle: `${flaggedQ.concept} · ${flaggedQ.difficulty}`,
+        squircleBg: 'var(--bg-kpi-3)',
+        squircleText: 'var(--status-warn)',
+        icon: <Target className="w-4 h-4" />,
+        action: () =>
+          onOpenQuestion(flaggedQ, flaggedQ.trackId === 'leetneet' ? 'leetneet' : 'bank'),
+      });
+    }
+
+    const savedId = progress.lastActiveContext?.questionId;
+    const savedQ = savedId ? questionLookup.get(savedId) : undefined;
+    const sqlNext = (QUESTIONS_BY_TRACK.sql || []).find((q) => !solvedSet.has(q.id));
+    const pyNext = (QUESTIONS_BY_TRACK.python || []).find((q) => !solvedSet.has(q.id));
+    const sdNext = (QUESTIONS_BY_TRACK.sysdesign || []).find((q) => !solvedSet.has(q.id));
+
+    if (savedQ && !items.some((i) => i.title === savedQ.title)) {
+      items.push({
+        id: `saved-${savedQ.id}`,
+        badge: 'Resume',
+        title: savedQ.title,
+        subtitle: `${savedQ.company} · ${savedQ.concept}`,
+        squircleBg: 'var(--bg-kpi-1)',
+        squircleText: 'var(--status-success)',
+        icon: <Database className="w-4 h-4" />,
+        action: () =>
+          onOpenQuestion(savedQ, progress.lastActiveContext?.tab || 'bank'),
+      });
+    }
+
+    if (sqlNext && items.length < 4) {
+      items.push({
+        id: `sql-${sqlNext.id}`,
+        badge: 'SQL Drill',
+        title: sqlNext.title,
+        subtitle: `${sqlNext.concept} · ${sqlNext.difficulty}`,
+        squircleBg: 'var(--bg-kpi-4)',
+        squircleText: 'var(--accent-secondary)',
+        icon: <Database className="w-4 h-4" />,
+        action: () => onOpenQuestion(sqlNext, 'bank'),
+      });
+    }
+
+    if (pyNext && items.length < 4) {
+      items.push({
+        id: `py-${pyNext.id}`,
+        badge: 'Python ETL',
+        title: pyNext.title,
+        subtitle: `${pyNext.concept} · ${pyNext.difficulty}`,
+        squircleBg: 'var(--bg-kpi-1)',
+        squircleText: 'var(--status-success)',
+        icon: <Code2 className="w-4 h-4" />,
+        action: () => onOpenQuestion(pyNext, 'bank'),
+      });
+    }
+
+    if (sdNext && items.length < 4) {
+      items.push({
+        id: `sd-${sdNext.id}`,
+        badge: 'System Design',
+        title: sdNext.title,
+        subtitle: `${sdNext.concept} · Architecture`,
+        squircleBg: 'var(--bg-kpi-3)',
+        squircleText: 'var(--accent-primary)',
+        icon: <Layers className="w-4 h-4" />,
+        action: () => onOpenQuestion(sdNext, 'bank'),
+      });
+    }
+
+    return items.slice(0, 4);
+  }, [sm2Items, progress, questionLookup, solvedSet, onStartSm2Review, onOpenQuestion]);
+
+  const weakTrackIds = useMemo(() => {
+    const scored = TRACKS.filter((t) => t.sectionGroup !== 'curated')
+      .map((t) => {
+        const qs = QUESTIONS_BY_TRACK[t.id] || [];
+        const solved = qs.filter((q) => solvedSet.has(q.id)).length;
+        return { id: t.id, pct: qs.length > 0 ? solved / qs.length : 0 };
+      })
+      .sort((a, b) => a.pct - b.pct);
+    return scored.slice(0, 3).map((s) => s.id);
+  }, [solvedSet]);
+
+  const googleRoles = useMemo(() => {
+    return (['data-engineer', 'cloud-engineer-data-ai'] as CompanyRoleId[]).map((roleId) => {
+      const spec = getGoogleRoleSpec(roleId);
+      const qs = getRoleQuestions(roleId);
+      const solved = qs.filter((q) => solvedSet.has(q.id)).length;
+      const mcqs = getCompanyRoleMcqs(roleId);
+      const mcqDone = mcqs.filter((m) => Boolean(progress.mcqAnswers?.[m.id])).length;
+      return {
+        roleId,
+        spec,
+        totalQ: qs.length,
+        solvedQ: solved,
+        mcqDone,
+        mcqTotal: mcqs.length,
+      };
+    });
+  }, [solvedSet, progress.mcqAnswers]);
+
+  const handleContinueStudying = () => {
+    const savedId = progress.lastActiveContext?.questionId;
+    const savedQ = savedId ? questionLookup.get(savedId) : undefined;
+    if (savedQ) {
+      onOpenQuestion(savedQ, progress.lastActiveContext?.tab || 'bank');
+      return;
+    }
+    const targetPool = QUESTIONS_BY_TRACK[activeTrackId] || QUESTIONS_BY_TRACK.sql || [];
+    const firstUnsolved = targetPool.find((q) => !solvedSet.has(q.id)) || targetPool[0];
+    if (firstUnsolved) {
+      onOpenQuestion(firstUnsolved, activeTrackId === 'leetneet' ? 'leetneet' : 'bank');
+    } else {
+      onSelectTrack('sql');
+    }
+  };
 
   return (
     <div className="space-y-6">
-      {/* Top Header */}
-      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 border-b border-subtle pb-5">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-primary">
-            📊 Progress &amp; Readiness Dashboard
-          </h1>
-          <p className="text-sm text-muted mt-1">
-            Live local telemetry tracking {totalQuestions.toLocaleString()} Tier-1 Data Engineering problems across {TRACKS.length} tracks &amp; 50 6-round Google Cloud mock loops.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            onClick={() => onSelectTrack('sql')}
-            className="btn-tactile px-4 py-2 text-xs font-semibold rounded-lg border border-subtle bg-card hover:border-accent whitespace-nowrap"
-          >
-            🗄️ Practice SQL &amp; Code
-          </button>
-          <button
-            onClick={() => onLaunchWeakSpotMock(weakTrackIds)}
-            className="btn-tactile px-4 py-2 text-xs font-semibold rounded-lg border border-accent bg-accent/15 text-accent hover:bg-accent/25 flex items-center gap-1.5 whitespace-nowrap"
-          >
-            <Zap className="w-3.5 h-3.5" />
-            ⚡ Weak-Spot Custom Mock
-          </button>
-          <button
-            onClick={onOpenAssessments}
-            className="btn-tactile px-4 py-2 text-xs font-semibold rounded-lg bg-accent text-accent-contrast hover:bg-accent-hover flex items-center gap-1.5 whitespace-nowrap"
-          >
-            🎯 Launch Google Mock
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
-
-      {/* Season / Sprint Progress Hero Card */}
+      {/* 1. Reference-Locked Hero Banner: Left 3D Illustration + Headline/CTA + Right Desk Plant */}
       <motion.section
-        aria-label="Sprint Progress Hero"
-        initial={{ opacity: 0, y: 12 }}
+        initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-        className="relative overflow-hidden rounded-[24px] border border-subtle bg-card p-6 sm:p-8 shadow-sm"
+        transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+        className="clay-hero p-5 sm:p-6 relative overflow-hidden"
       >
-        {/* Subtle Ambient Checkered-Flag & Mountain Peak Watermark */}
-        <svg
-          aria-hidden="true"
-          viewBox="0 0 360 280"
-          fill="none"
-          className="pointer-events-none select-none absolute -right-4 top-0 h-full w-64 sm:w-80 text-primary opacity-[0.07] dark:opacity-[0.09]"
-        >
-          {/* Mountain Ridgelines */}
-          <path
-            d="M40 275 L155 110 L220 190 L275 95 L355 275 Z"
-            fill="currentColor"
-            fillOpacity="0.22"
-          />
-          <path
-            d="M40 275 L155 110 L220 190 L275 95 L355 275"
-            stroke="currentColor"
-            strokeWidth="2.5"
-            strokeLinejoin="round"
-          />
-          <path
-            d="M155 110 L176 156 L146 168 L130 148"
-            stroke="currentColor"
-            strokeWidth="1.8"
-            strokeLinejoin="round"
-            opacity="0.7"
-          />
-          {/* Summit Flagpole & Checkered Flag */}
-          <line x1="275" y1="95" x2="275" y2="28" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
-          <g transform="translate(277, 30)">
-            <rect x="0" y="0" width="60" height="36" rx="3" stroke="currentColor" strokeWidth="2" />
-            <rect x="0" y="0" width="15" height="12" fill="currentColor" />
-            <rect x="30" y="0" width="15" height="12" fill="currentColor" />
-            <rect x="15" y="12" width="15" height="12" fill="currentColor" />
-            <rect x="45" y="12" width="15" height="12" fill="currentColor" />
-            <rect x="0" y="24" width="15" height="12" fill="currentColor" />
-            <rect x="30" y="24" width="15" height="12" fill="currentColor" />
-          </g>
-        </svg>
-
-        <div className="relative z-10 space-y-6">
-          {/* 1. Top Status Pill Row */}
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold badge-easy">
-                <span className="w-1.5 h-1.5 rounded-full bg-success" />
-                Sprint progress
-              </span>
-
-              <button
-                type="button"
-                onClick={() => setEditingTargetDate((v) => !v)}
-                title="Click to set target interview date"
-                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-elevated text-primary border border-subtle hover:border-accent transition-colors tabular-nums"
-              >
-                <span>
-                  ⏳ {String(daysLeft).padStart(2, '0')} {daysLeft === 1 ? 'Day' : 'Days'} Left • Daily Target: {dailyPaceText}
-                </span>
-                <Calendar className="w-3 h-3 text-accent shrink-0" />
-              </button>
-
-              {editingTargetDate && (
-                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-elevated border border-accent/50 text-xs">
-                  <label htmlFor="target-interview-date" className="text-[11px] text-muted font-medium">
-                    Target:
-                  </label>
-                  <input
-                    id="target-interview-date"
-                    type="date"
-                    min={todayIso}
-                    value={targetDateStr}
-                    onChange={(e) => {
-                      if (e.target.value) {
-                        onUpdateTargetDate(e.target.value);
-                        setEditingTargetDate(false);
-                      }
-                    }}
-                    className="bg-transparent text-xs font-mono text-primary focus:outline-none"
-                  />
+        <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-5">
+          {/* Left 3D Study Illustration */}
+          <div className="lg:col-span-3 flex justify-center lg:justify-start">
+            <div className="w-full max-w-[230px] aspect-[4/3] rounded-[20px] overflow-hidden clay-squircle bg-elevated relative">
+              {!heroImgFailed ? (
+                <img
+                  src="/src/assets/images/hero_study_desk_3d_1796571379261.jpg"
+                  alt="3D claymorphic data engineering study desk with charts and database blocks"
+                  referrerPolicy="no-referrer"
+                  onError={() => setHeroImgFailed(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full flex flex-col items-center justify-center gap-2 p-4 text-center bg-secondary">
+                  <Database className="w-8 h-8 text-accent" />
+                  <span className="text-xs font-bold text-primary">DataForge DE Desk</span>
                 </div>
               )}
             </div>
-
-            <button
-              type="button"
-              onClick={() => onLaunchMock(nextLiveMockNumber)}
-              className="btn-tactile inline-flex items-center gap-2 px-3 py-1 rounded-full text-xs font-semibold badge-easy hover:brightness-95"
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" />
-              {sprintRemainingCount > 0
-                ? `Mock #${String(nextLiveMockNumber).padStart(2, '0')} is live`
-                : 'All 50 Mocks mastered'}
-            </button>
           </div>
 
-          {/* 2. Bold Editorial Two-Line Headline */}
-          <h2 className="font-display text-3xl sm:text-4xl font-extrabold tracking-tight leading-[1.08] text-primary max-w-xl">
-            The final stretch.
-            <br />
-            Make it count.
-          </h2>
-
-          {/* 3. Two Side-by-Side Elevated Metric Cards */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="rounded-[16px] border border-subtle bg-elevated px-5 py-4 sm:py-5">
-              <div className="font-display text-[40px] font-extrabold leading-none tracking-tight text-primary tabular-nums">
-                {sprintCompletedCount}
-              </div>
-              <div className="mt-2 text-xs font-medium text-muted">
-                Mocks completed
-              </div>
+          {/* Center Headline + Subcopy + Chunky Pill CTAs */}
+          <div className="lg:col-span-7 space-y-3 text-center lg:text-left">
+            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2 text-xs font-semibold text-muted tabular-nums">
+              <span>{daysLeft} Days to Target</span>
+              <span aria-hidden="true">·</span>
+              <span>{activeHorizon}-Day Plan</span>
+              <span aria-hidden="true">·</span>
+              <span>Goal {progress.dailyTarget || 5} drills/day</span>
             </div>
 
-            <div className="rounded-[16px] border border-subtle bg-elevated px-5 py-4 sm:py-5">
-              <div className="font-display text-[40px] font-extrabold leading-none tracking-tight text-primary tabular-nums">
-                {sprintRemainingCount}
-              </div>
-              <div className="mt-2 text-xs font-medium text-muted">
-                Mocks remaining
-              </div>
-            </div>
-          </div>
+            <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-primary tracking-tight [text-wrap:balance]">
+              Welcome back, Divya — your interview workspace is ready.
+            </h2>
 
-          {/* 4. 10-Segment Horizontal Pill Progress Bar */}
-          <div className="space-y-2">
-            <div
-              className="grid grid-cols-10 gap-1.5"
-              role="progressbar"
-              aria-valuenow={sprintCompletedCount}
-              aria-valuemin={0}
-              aria-valuemax={sprintTotalTarget}
-              aria-label="Google Mock Sprint Progress"
-            >
-              {Array.from({ length: sprintSegmentsTotal }, (_, segIdx) => {
-                const filled = segIdx < sprintSegmentsFilled;
-                return (
-                  <div
-                    key={segIdx}
-                    className={`h-[6px] rounded-full transition-all duration-300 ${
-                      filled ? '' : 'bg-subtle'
-                    }`}
-                    style={
-                      filled
-                        ? {
-                            background: 'linear-gradient(90deg, var(--accent-primary), var(--accent-secondary))',
-                            boxShadow: '0 0 10px var(--accent-glow)',
-                          }
-                        : undefined
-                    }
-                  />
-                );
-              })}
-            </div>
-            <div className="flex items-center justify-between text-[11px] font-mono text-muted tabular-nums">
-              <span>{sprintCompletedCount} / {sprintTotalTarget} Google Cloud Loops</span>
-              <span>{Math.round((sprintCompletedCount / sprintTotalTarget) * 100)}% Sprint Readiness</span>
-            </div>
-          </div>
+            <p className="text-xs sm:text-sm text-muted leading-relaxed max-w-2xl mx-auto lg:mx-0">
+              Practice SQL query tuning, Python &amp; LeetNeet patterns, Kimball star schemas, Vertex AI RAG design, and timed Google DE &amp; Cloud Engineer loops.
+            </p>
 
-          {/* 5. Motivational Sub-Section & Bottom Callout Banner */}
-          <div className="space-y-3 pt-1">
-            <div>
-              <h3 className="font-display text-base sm:text-lg font-bold text-primary">
-                Every point counts.
-              </h3>
-              <p className="text-xs sm:text-sm text-muted mt-0.5">
-                Your cumulative accuracy{completedMocks > 0 ? ` (${accuracyPct}% pass rate · ${avgVerdict})` : ''} and mock verdicts determine your readiness for the Hiring Committee bar.
-              </p>
-            </div>
-
-            <div className="rounded-[14px] border border-subtle bg-elevated px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <span className="text-xs text-primary/90 leading-relaxed">
-                {sprintCalloutMessage}
-              </span>
+            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2.5 pt-1">
               <button
                 type="button"
-                onClick={() => {
-                  if (sprintRemainingCount > 0) {
-                    onLaunchMock(nextLiveMockNumber);
-                  } else if (sm2Items.length > 0) {
-                    onStartSm2Review(sm2Items[0]);
-                  } else {
-                    onOpenAssessments();
-                  }
-                }}
-                className="btn-tactile px-3.5 py-1.5 rounded-lg bg-accent text-accent-contrast hover:bg-accent-hover text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 self-start sm:self-auto"
+                onClick={handleContinueStudying}
+                className="clay-btn-coral px-5 py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
               >
-                <span>
-                  {sprintRemainingCount > 0
-                    ? `Launch Mock #${String(nextLiveMockNumber).padStart(2, '0')}`
-                    : sm2Items.length > 0
-                    ? 'Start Daily Review'
-                    : 'Open Mock Hub'}
-                </span>
-                <ArrowRight className="w-3.5 h-3.5" />
+                <Play className="w-4 h-4 fill-current" />
+                <span>Continue Studying</span>
               </button>
+
+              <button
+                type="button"
+                onClick={onOpenStudyPlan}
+                className="clay-pill px-4 py-2.5 text-xs font-bold text-primary inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <CalendarClock className="w-3.5 h-3.5 text-accent" />
+                <span>Study Plan</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => onLaunchWeakSpotMock(weakTrackIds)}
+                className="clay-pill px-4 py-2.5 text-xs font-bold text-primary inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Zap className="w-3.5 h-3.5 text-accent" />
+                <span>Weak-Spot Mock</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Right 3D Desk Plant */}
+          <div className="hidden lg:flex lg:col-span-2 justify-end">
+            <div className="w-28 xl:w-32 aspect-square rounded-[22px] overflow-hidden clay-squircle bg-elevated shrink-0">
+              {!plantImgFailed ? (
+                <img
+                  src="/src/assets/images/hero_desk_plant_3d_1796571379167.jpg"
+                  alt="3D claymorphic succulent desk plant"
+                  referrerPolicy="no-referrer"
+                  onError={() => setPlantImgFailed(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center bg-secondary">
+                  <Sprout className="w-8 h-8 text-accent" />
+                </div>
+              )}
             </div>
           </div>
         </div>
       </motion.section>
 
-      {/* 🗺️ Google Cloud DE Quest Roadmap Quick-Launch Card */}
-      {(() => {
-        const questProgress = GOOGLE_CLOUD_DE_QUESTS.map((q) => computeQuestProgress(q, progress));
-        const questLevelsDone = questProgress.reduce((s, q) => s + q.completedCount, 0);
-        const questsCompleted = questProgress.filter((q) => q.completedCount === q.totalCount).length;
-        const questPct = Math.round((questLevelsDone / TOTAL_QUEST_LEVELS) * 100);
-        const activeQuest =
-          questProgress.find((q) => q.completedCount < q.totalCount) || questProgress[0];
-        const activeQuestMeta =
-          GOOGLE_CLOUD_DE_QUESTS.find((q) => q.id === activeQuest.questId) ||
-          GOOGLE_CLOUD_DE_QUESTS[0];
-
-        return (
-          <div className="rounded-xl border border-subtle bg-card p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:border-accent/60 transition-colors">
-            <div className="space-y-1.5 min-w-0">
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="px-2.5 py-0.5 rounded-full font-mono font-bold badge-easy">
-                  🗺️ Google Cloud DE Quest
-                </span>
-                <span className="font-mono font-semibold text-accent tabular-nums">
-                  {questLevelsDone}/{TOTAL_QUEST_LEVELS} Levels · {questsCompleted}/{GOOGLE_CLOUD_DE_QUESTS.length} Quests ({questPct}%)
-                </span>
-              </div>
-              <h2 className="font-display text-base sm:text-lg font-bold text-primary truncate">
-                Interdependent Consulting &amp; Overhead Imagery Mastery Path
-              </h2>
-              <p className="text-xs text-muted truncate">
-                Next up: Quest 0{activeQuestMeta.number} ({activeQuestMeta.shortTitle}) —{' '}
-                {activeQuest.nextUnlockedLevelNumber
-                  ? `Level ${activeQuest.nextUnlockedLevelNumber} Ready`
-                  : 'All levels complete'}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-3 shrink-0">
-              <div className="hidden sm:flex items-center gap-1.5">
-                {questProgress.map((qp, qIdx) => (
-                  <div
-                    key={qp.questId}
-                    title={`Quest ${qIdx + 1}: ${qp.completedCount}/${qp.totalCount}`}
-                    className="w-8 h-2 rounded-full bg-subtle overflow-hidden"
-                  >
-                    <div
-                      className="h-full bg-success transition-all duration-300"
-                      style={{ width: `${qp.pct}%` }}
-                    />
-                  </div>
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={onOpenQuests}
-                className="btn-tactile px-4 py-2 rounded-lg bg-accent text-accent-contrast hover:bg-accent-hover text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
-              >
-                <span>Open Quest Roadmap</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* 📝 Interview-Grade MCQ Bank Quick-Launch Card */}
-      {(() => {
-        const mcqAnswers = progress.mcqAnswers || {};
-        let answeredCount = 0;
-        let correctCount = 0;
-        for (const q of ALL_MCQ_QUESTIONS) {
-          const rec = mcqAnswers[q.id];
-          if (rec) {
-            answeredCount++;
-            if (rec.correct) correctCount++;
-          }
-        }
-        const totalMcq = ALL_MCQ_QUESTIONS.length;
-        const pct = totalMcq > 0 ? Math.round((answeredCount / totalMcq) * 100) : 0;
-        const acc = answeredCount > 0 ? Math.round((correctCount / answeredCount) * 100) : 0;
-
-        return (
-          <div className="rounded-xl border border-subtle bg-card p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 hover:border-accent/60 transition-colors">
-            <div className="space-y-1.5 min-w-0">
-              <div className="flex flex-wrap items-center gap-2 text-xs tabular-nums">
-                <span className="font-bold text-accent">
-                  📝 Interview-Grade MCQ Bank
-                </span>
-                <span className="text-muted" aria-hidden="true">·</span>
-                <span className="font-mono font-semibold text-primary">
-                  {answeredCount.toLocaleString()}/{totalMcq.toLocaleString()} Answered ({pct}%)
-                </span>
-                <span className="text-muted" aria-hidden="true">·</span>
-                <span className="text-muted">
-                  {answeredCount > 0 ? `${correctCount} correct (${acc}% accuracy)` : `${ALL_MCQ_SETS.length} Sets × 20 Qs across ${TRACKS.length} Tracks`}
-                </span>
-              </div>
-              <h2 className="font-display text-base sm:text-lg font-bold text-primary truncate">
-                Scenario-Driven Production Drills with Instant Committee Debriefs
-              </h2>
-              <p className="text-xs text-muted truncate">
-                Each 20-question set pairs a 4-part Pre-Flight Study Briefing with real SQL, PySpark, BigQuery &amp; System Design scenarios.
-              </p>
-            </div>
-
-            <div className="flex items-center gap-3 shrink-0">
-              <div className="hidden sm:block w-28 space-y-1 tabular-nums">
-                <div className="h-2 w-full rounded-full bg-subtle overflow-hidden">
-                  <div
-                    className="h-full bg-accent transition-all duration-300"
-                    style={{ width: `${pct}%` }}
-                  />
-                </div>
-                <div className="text-[10px] font-mono text-muted text-right">
-                  {ALL_MCQ_SETS.length} Sets Ready
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={onOpenMcq}
-                className="btn-tactile px-4 py-2 rounded-lg bg-accent text-accent-contrast hover:bg-accent-hover text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0"
-              >
-                <span>Open MCQ Bank</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* ✨ Daily Byte & Engineering Pulse Card */}
-      <div className="rounded-xl border border-accent/40 bg-card p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-accent" />
-            <h2 className="text-sm font-bold text-primary">
-              ✨ Daily Byte &amp; Engineering Pulse
-            </h2>
-            <span className="text-[11px] font-mono text-muted">· {pulse.dateKey}</span>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              disabled={pulseLoading}
-              onClick={handleRefreshPulse}
-              className="btn-tactile px-3 py-1.5 rounded-lg border border-subtle bg-canvas text-xs font-semibold hover:border-accent flex items-center gap-1.5"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 text-accent ${pulseLoading ? 'animate-spin' : ''}`} />
-              {pulseLoading ? 'Generating...' : '🔄 New Insight'}
-            </button>
-            <button
-              onClick={() => onOpenConcept(pulse.topicName)}
-              className="btn-tactile px-3 py-1.5 rounded-lg bg-accent/15 text-accent border border-accent/30 text-xs font-semibold hover:bg-accent/25 flex items-center gap-1.5"
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              📖 Open Full Topic Guide
-            </button>
-            <button
-              onClick={handlePinPulse}
-              className="btn-tactile px-3 py-1.5 rounded-lg bg-accent text-accent-contrast text-xs font-bold hover:bg-accent-hover flex items-center gap-1.5"
-            >
-              <Pin className="w-3.5 h-3.5" />
-              {pulsePinned ? '✅ Saved!' : '📌 Save to Study Notes'}
-            </button>
-          </div>
-        </div>
-
-        {pulseError && (
-          <div className="rounded-lg border border-danger/40 bg-danger/10 px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2 text-danger min-w-0">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>{pulseError}</span>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                disabled={pulseLoading}
-                onClick={handleRefreshPulse}
-                className="btn-tactile px-3 py-1 rounded-md bg-accent text-accent-contrast text-[11px] font-bold hover:bg-accent-hover flex items-center gap-1"
-              >
-                <RefreshCw className="w-3 h-3" />
-                Retry
-              </button>
-              <button
-                type="button"
-                onClick={() => setPulseError(null)}
-                className="p-1 text-muted hover:text-primary"
-                aria-label="Dismiss Daily Pulse error"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {pulseInfo && !pulseError && (
-          <div className="rounded-lg border border-accent/35 bg-accent/10 px-3.5 py-1.5 text-[11px] text-primary flex items-center justify-between gap-2">
-            <span>⚡ {pulseInfo}</span>
-            <button
-              type="button"
-              onClick={() => setPulseInfo(null)}
-              className="text-muted hover:text-primary"
-              aria-label="Dismiss Daily Pulse notice"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
-          <div className="rounded-lg border border-subtle bg-canvas p-4 space-y-2">
-            <div className="font-bold text-accent">Engineering Principle</div>
-            <p className="text-primary/90 italic leading-relaxed">
-              &ldquo;{pulse.quote}&rdquo;
-            </p>
-            <div className="text-[11px] text-muted">— {pulse.quoteAuthor}</div>
-          </div>
-
-          <div className="rounded-lg border border-subtle bg-canvas p-4 space-y-1.5">
-            <div className="font-bold text-warning">🔥 Production War Story: {pulse.warStoryTitle}</div>
-            <p className="text-primary/90 leading-relaxed">{pulse.warStoryFact}</p>
-          </div>
-
-          <div className="rounded-lg border border-subtle bg-canvas p-4 space-y-1.5">
-            <div className="font-bold text-success">🧩 Topic of the Day: {pulse.topicName}</div>
-            <ul className="space-y-1 text-primary/90 leading-relaxed">
-              <li><strong>What:</strong> {pulse.topicBullets.what}</li>
-              <li><strong>Why:</strong> {pulse.topicBullets.why}</li>
-              <li><strong>Trap:</strong> {pulse.topicBullets.trap}</li>
-            </ul>
-          </div>
-        </div>
-      </div>
-
-      {/* Top 4 KPI Cards */}
+      {/* 2. 4-Card Top KPI Strip (Sage / Peach / Butter / Powder-Blue Clay Tiles) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {[
-          {
-            label: 'Total Questions Solved',
-            icon: <CheckCircle2 className="w-4 h-4 text-success" />,
-            value: solvedCount,
-            suffix: `/ ${totalQuestions.toLocaleString()}`,
-            rightBadge: `${solvedPct}%`,
-            ringPct: solvedPctNum,
-            ringColor: 'var(--accent-primary)',
-            footer: `${progress.attemptedQuestionIds.length} total attempted across ${TRACKS.length} tracks`,
-          },
-          {
-            label: 'Google Mock Interviews',
-            icon: <Target className="w-4 h-4 text-accent" />,
-            value: completedMocks,
-            suffix: '/ 50',
-            rightBadge: avgVerdict,
-            ringPct: mockPctNum,
-            ringColor: 'var(--accent-primary)',
-            footer:
-              completedMocks > 0
-                ? `Avg Score: ${avgMockScore}/100 · Best: ${bestMockScore}`
-                : 'Target: Google Cloud Consulting Bengaluru',
-          },
-          {
-            label: 'First-Try Pass & Accuracy',
-            icon: <TrendingUp className="w-4 h-4 text-success" />,
-            value: `${firstTryTotal > 0 ? firstTryPct : accuracyPct}%`,
-            suffix: '',
-            rightBadge: `Acc ${accuracyPct}%`,
-            ringPct: firstTryTotal > 0 ? firstTryPct : accuracyPct,
-            ringColor: 'var(--status-success)',
-            footer: `${firstTryPassCount}/${firstTryTotal} first-try · ${progress.passedSubmissions}/${progress.totalSubmissions} runs`,
-          },
-          {
-            label: 'Study Consistency & Streak',
-            icon: <Flame className="w-4 h-4 text-warning animate-flame-glow" />,
-            value: `🔥 ${progress.streakDays}`,
-            suffix: progress.streakDays === 1 ? 'Day' : 'Days',
-            rightBadge: `Best ${progress.longestStreakDays || progress.streakDays}d`,
-            ringPct: Math.min(100, Math.round((todayCount / dailyTarget) * 100)),
-            ringColor: 'var(--status-warn)',
-            footer: `Today: ${todayCount}/${dailyTarget} target · ${progress.savedNotes.length} notes saved`,
-          },
-        ].map((kpi, idx) => (
-          <motion.div
-            key={kpi.label}
-            initial={{ opacity: 0, y: 12 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35, delay: idx * 0.06, ease: [0.16, 1, 0.3, 1] }}
-            className="rounded-xl border border-subtle bg-card p-5 hover:border-accent/60 transition-colors"
-          >
-            <div className="flex items-center justify-between text-xs font-medium text-muted">
-              <span>{kpi.label}</span>
-              {kpi.icon}
+        {/* KPI 1: Overall Progress */}
+        <button
+          type="button"
+          onClick={onOpenStudyPlan}
+          className="clay-kpi-1 p-5 text-left transition-transform hover:-translate-y-0.5 cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold tracking-wide text-muted">
+              Overall Progress
+            </span>
+            <div className="w-10 h-10 clay-squircle bg-elevated flex items-center justify-center text-accent shrink-0">
+              <Target className="w-4 h-4" />
             </div>
-            <div className="mt-3 flex items-center justify-between gap-2 tabular-nums">
-              <div className="flex items-baseline gap-1.5">
-                <span className="text-2xl sm:text-3xl font-bold text-primary">
-                  {kpi.value}
-                </span>
-                {kpi.suffix && <span className="text-xs text-muted">{kpi.suffix}</span>}
-              </div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold text-accent">{kpi.rightBadge}</span>
-                <ProgressRing pct={kpi.ringPct} color={kpi.ringColor} />
-              </div>
+          </div>
+          <div className="mt-3 flex items-baseline gap-2 tabular-nums">
+            <span className="font-display text-3xl font-extrabold text-primary">
+              {overallProgressPct}%
+            </span>
+            <span className="text-xs font-semibold text-muted">
+              +{solvedCount} solved
+            </span>
+          </div>
+          <div className="mt-3 h-2.5 w-full rounded-full clay-inset overflow-hidden p-0.5">
+            <div
+              className="h-full rounded-full transition-all duration-300"
+              style={{
+                width: `${Math.max(8, overallProgressPct)}%`,
+                background: 'linear-gradient(90deg, var(--accent-secondary), var(--accent-primary))',
+              }}
+            />
+          </div>
+          <p className="mt-2.5 text-[11px] font-medium text-muted group-hover:text-primary transition-colors">
+            {activeHorizon}-day plan · {completedPlanCount}/{horizonTasks.length} checkpoints
+          </p>
+        </button>
+
+        {/* KPI 2: Problems Solved */}
+        <button
+          type="button"
+          onClick={() => onSelectTrack('sql')}
+          className="clay-kpi-2 p-5 text-left transition-transform hover:-translate-y-0.5 cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold tracking-wide text-muted">
+              Problems Solved
+            </span>
+            <div className="w-10 h-10 clay-squircle bg-elevated flex items-center justify-center text-accent shrink-0">
+              <Check className="w-4 h-4 stroke-[3]" />
             </div>
-            <p className="mt-2.5 text-[11px] text-muted tabular-nums">{kpi.footer}</p>
-          </motion.div>
-        ))}
+          </div>
+          <div className="mt-3 flex items-baseline gap-2 tabular-nums">
+            <span className="font-display text-3xl font-extrabold text-primary">
+              {solvedCount}
+            </span>
+            <span className="text-xs font-semibold text-muted">
+              / {totalBankCount.toLocaleString()} · {googleMcqAnswered} MCQs
+            </span>
+          </div>
+          <div className="mt-3 h-2.5 w-full rounded-full clay-inset overflow-hidden p-0.5">
+            <div
+              className="h-full rounded-full transition-all duration-300"
+              style={{
+                width: `${Math.max(6, Math.round((solvedCount / Math.max(1, totalBankCount)) * 100))}%`,
+                background: 'var(--accent-primary)',
+              }}
+            />
+          </div>
+          <p className="mt-2.5 text-[11px] font-medium text-muted group-hover:text-primary transition-colors">
+            SQL, Python, LeetNeet, Spark &amp; Cloud
+          </p>
+        </button>
+
+        {/* KPI 3: Study Streak */}
+        <button
+          type="button"
+          onClick={onOpenStudyPlan}
+          className="clay-kpi-3 p-5 text-left transition-transform hover:-translate-y-0.5 cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold tracking-wide text-muted">
+              Study Streak
+            </span>
+            <div className="w-10 h-10 clay-squircle bg-elevated flex items-center justify-center text-accent shrink-0">
+              <Flame className="w-4 h-4 animate-flame-glow" />
+            </div>
+          </div>
+          <div className="mt-3 flex items-baseline gap-2 tabular-nums">
+            <span className="font-display text-3xl font-extrabold text-primary">
+              {progress.streakDays}d
+            </span>
+            <span className="text-xs font-semibold text-muted">
+              Best {progress.longestStreakDays}d
+            </span>
+          </div>
+          <div className="mt-3 h-2.5 w-full rounded-full clay-inset overflow-hidden p-0.5">
+            <div
+              className="h-full rounded-full transition-all duration-300"
+              style={{
+                width: `${Math.min(100, Math.max(12, progress.streakDays * 10))}%`,
+                background: 'linear-gradient(90deg, #F59E0B, var(--accent-primary))',
+              }}
+            />
+          </div>
+          <p className="mt-2.5 text-[11px] font-medium text-muted group-hover:text-primary transition-colors">
+            Target {progress.dailyTarget || 5} drills/day · {daysLeft}d left
+          </p>
+        </button>
+
+        {/* KPI 4: Mock Interviews */}
+        <button
+          type="button"
+          onClick={onOpenAssessments}
+          className="clay-kpi-4 p-5 text-left transition-transform hover:-translate-y-0.5 cursor-pointer group"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold tracking-wide text-muted">
+              Mock Interviews
+            </span>
+            <div className="w-10 h-10 clay-squircle bg-elevated flex items-center justify-center text-accent shrink-0">
+              <Trophy className="w-4 h-4" />
+            </div>
+          </div>
+          <div className="mt-3 flex items-baseline gap-2 tabular-nums">
+            <span className="font-display text-3xl font-extrabold text-primary">
+              {mockCount}
+            </span>
+            <span className="text-xs font-semibold text-muted">/ 50 loops</span>
+          </div>
+          <div className="mt-3 h-2.5 w-full rounded-full clay-inset overflow-hidden p-0.5">
+            <div
+              className="h-full rounded-full transition-all duration-300"
+              style={{
+                width: `${Math.max(8, Math.round((mockCount / 50) * 100))}%`,
+                background: 'var(--accent-secondary)',
+              }}
+            />
+          </div>
+          <p className="mt-2.5 text-[11px] font-medium text-muted group-hover:text-primary transition-colors">
+            Next scheduled: <strong className="text-primary">{nextRecommendedMockDate}</strong>
+          </p>
+        </button>
       </div>
 
-      {/* Rank Badges */}
-      <RankBadges solvedCount={solvedCount} mockCount={completedMocks} bestMockScore={bestMockScore} />
-
-      {/* Execution Coaching Row: Top 5 Blind Spots + 2-Minute Intro & Architecture Pitch Timer */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
-        {/* 🚩 My Top Recurring Blind Spots Auto-Tracker */}
-        <div className="rounded-xl border border-subtle bg-card p-5 space-y-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              <Flag className="w-4 h-4 text-danger shrink-0" />
-              <div className="min-w-0">
-                <h2 className="text-sm font-bold text-primary truncate">
-                  🚩 Top 5 Blind Spots to Watch
-                </h2>
-                <p className="text-[11px] text-muted truncate">
-                  Auto-tallied from failed test assertions &amp; Lean/No-Hire mock notes
-                </p>
-              </div>
+      {/* 3. 2-Column Chart Row (Rounded 3D Bar Chart + Donut Chart with Legend) */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+        <div className="xl:col-span-7 clay-card p-6 flex flex-col justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div>
+              <h3 className="font-display text-lg font-bold text-primary">
+                Weekly Practice Overview
+              </h3>
+              <p className="text-xs text-muted">
+                Daily questions &amp; MCQ drills across SQL, Python &amp; System Design
+              </p>
             </div>
-            {topBlindSpots.length > 0 && (
-              <button
-                type="button"
-                onClick={onClearBlindSpots}
-                className="text-[11px] font-semibold text-muted hover:text-danger transition-colors shrink-0"
+            <div className="relative">
+              <select
+                aria-label="Select weekly chart timeframe"
+                value={chartRange}
+                onChange={(e) =>
+                  setChartRange(e.target.value as 'this-week' | 'last-week' | '30-day')
+                }
+                className="clay-pill appearance-none pl-3.5 pr-8 py-1.5 text-xs font-bold text-primary cursor-pointer focus:outline-none"
               >
-                Reset
-              </button>
-            )}
+                <option value="this-week">This Week</option>
+                <option value="last-week">Last Week</option>
+                <option value="30-day">30-Day Pace</option>
+              </select>
+              <ChevronDown className="w-3.5 h-3.5 text-muted pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+            </div>
           </div>
 
-          {topBlindSpots.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-subtle bg-canvas/60 py-5 px-4 text-center text-xs text-muted">
-              No recurring blind spots logged yet. Any failed edge-case test or <span className="text-warning font-semibold">Lean Hire / No Hire</span> mock note will automatically populate your pre-interview watchlist here.
-            </div>
-          ) : (
-            <div className="space-y-2">
-              {topBlindSpots.map((spot, idx) => (
-                <div
-                  key={spot.tag}
-                  className="rounded-lg border border-subtle bg-canvas px-3.5 py-2.5 flex items-center justify-between gap-3 text-xs"
-                >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-[11px] font-bold text-muted tabular-nums">
-                        0{idx + 1}
-                      </span>
-                      <span className="font-semibold text-primary truncate">{spot.tag}</span>
-                    </div>
-                    {spot.sampleTitle && (
-                      <div className="text-[11px] text-muted truncate mt-0.5 pl-6">
-                        Last hit: {spot.sampleTitle}
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold badge-hard tabular-nums">
-                      {spot.count}×
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => onSelectTrack(spot.trackId || 'sql')}
-                      className="btn-tactile px-2.5 py-1 rounded-md bg-accent/15 text-accent text-[11px] font-semibold hover:bg-accent hover:text-accent-contrast"
+          <div className="h-60 w-full clay-inset p-3.5">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={weeklyBarData} margin={{ top: 10, right: 8, left: -20, bottom: 0 }}>
+                <defs>
+                  {BAR_GRADIENT_PAIRS.map(([lightStop, darkStop], i) => (
+                    <linearGradient
+                      key={`clay-bar-grad-${i}`}
+                      id={`clayBarGrad${i}`}
+                      x1="0"
+                      y1="0"
+                      x2="0.2"
+                      y2="1"
                     >
-                      Drill →
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
+                      <stop offset="0%" stopColor={lightStop} />
+                      <stop offset="100%" stopColor={darkStop} />
+                    </linearGradient>
+                  ))}
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-subtle)" />
+                <XAxis
+                  dataKey="day"
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fill: 'var(--text-secondary)', fontSize: 12, fontWeight: 600 }}
+                />
+                <YAxis
+                  axisLine={false}
+                  tickLine={false}
+                  tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
+                  allowDecimals={false}
+                />
+                <Tooltip
+                  cursor={{ fill: 'rgba(128, 128, 128, 0.08)' }}
+                  contentStyle={{
+                    backgroundColor: 'var(--bg-elevated)',
+                    borderRadius: '16px',
+                    border: '1px solid var(--border-subtle)',
+                    fontSize: '12px',
+                    color: 'var(--text-primary)',
+                  }}
+                />
+                <Bar dataKey="solved" name="Drills" radius={[12, 12, 6, 6]} maxBarSize={36}>
+                  {weeklyBarData.map((_, index) => (
+                    <Cell
+                      key={`bar-${index}`}
+                      fill={`url(#clayBarGrad${index % BAR_GRADIENT_PAIRS.length})`}
+                    />
+                  ))}
+                </Bar>
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
         </div>
 
-        {/* 🎙️ 2-Minute Intro & Architecture Pitch Rehearsal Timer */}
-        <div className="rounded-xl border border-subtle bg-card p-5 space-y-3.5">
-          <div className="flex items-center justify-between gap-2">
+        <div className="xl:col-span-5 clay-card p-6 flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <div>
+              <h3 className="font-display text-lg font-bold text-primary">
+                Subject Coverage Breakdown
+              </h3>
+              <p className="text-xs text-muted tabular-nums">
+                {solvedCount.toLocaleString()} of {totalBankCount.toLocaleString()} core questions · 15+ Modules
+              </p>
+            </div>
             <button
               type="button"
-              onClick={() => setPitchExpanded((v) => !v)}
-              className="flex items-center gap-2 text-left min-w-0 group"
+              onClick={() => onSelectTrack('sql')}
+              className="clay-pill px-3 py-1 text-[11px] font-bold text-accent cursor-pointer whitespace-nowrap"
             >
-              <Mic className="w-4 h-4 text-accent shrink-0" />
-              <div className="min-w-0">
-                <h2 className="text-sm font-bold text-primary group-hover:text-accent transition-colors truncate">
-                  🎙️ 2-Minute Intro &amp; Architecture Pitch
-                </h2>
-                <p className="text-[11px] text-muted truncate">
-                  120-second rehearsal timer · Hook → Scale → Bottleneck → Impact
-                </p>
-              </div>
+              See All
             </button>
-            <div className="flex items-center gap-2 shrink-0">
-              {!pitchExpanded && (
-                <span className="font-mono text-xs font-bold text-accent tabular-nums">
-                  {pitchFormatted}
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => setPitchExpanded((v) => !v)}
-                aria-label={pitchExpanded ? 'Collapse pitch timer' : 'Expand pitch timer'}
-                className="p-1.5 rounded-lg border border-subtle bg-canvas text-muted hover:text-primary hover:border-accent transition-colors"
-              >
-                {pitchExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-              </button>
-            </div>
           </div>
 
-          {pitchExpanded && (
-            <div className="space-y-3.5">
-              {/* Countdown Ring + Controls */}
-              <div className="rounded-lg border border-subtle bg-canvas p-3.5 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3.5">
-                  <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
-                    <svg className="w-16 h-16 -rotate-90" viewBox="0 0 64 64">
-                      <circle
-                        cx="32"
-                        cy="32"
-                        r={pitchRadius}
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="4.5"
-                        className="text-subtle"
-                      />
-                      <circle
-                        cx="32"
-                        cy="32"
-                        r={pitchRadius}
-                        fill="none"
-                        stroke={pitchRingColor}
-                        strokeWidth="4.5"
-                        strokeLinecap="round"
-                        strokeDasharray={pitchCirc}
-                        strokeDashoffset={pitchDashOffset}
-                        className="transition-[stroke-dashoffset,stroke] duration-300"
-                      />
-                    </svg>
-                    <span className="absolute font-mono text-xs font-bold text-primary tabular-nums">
-                      {pitchFormatted}
-                    </span>
-                  </div>
-                  <div>
-                    <div className="text-xs font-bold text-primary">
-                      {pitchSecLeft === 0
-                        ? 'Time! Wrap up Business Impact.'
-                        : pitchSecLeft <= 20
-                        ? 'Final 20s — Land your metrics!'
-                        : pitchRunning
-                        ? 'Rehearsing live pitch...'
-                        : 'Ready for 2-minute dry run'}
-                    </div>
-                    <div className="text-[11px] text-muted mt-0.5 tabular-nums">
-                      {Object.values(pitchChecked).filter(Boolean).length}/4 beats covered
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (pitchSecLeft === 0) setPitchSecLeft(120);
-                      setPitchRunning((r) => !r);
-                    }}
-                    className="btn-tactile px-3 py-1.5 rounded-lg bg-accent text-accent-contrast hover:bg-accent-hover text-xs font-bold flex items-center gap-1.5"
+          <div className="grid grid-cols-1 sm:grid-cols-2 items-center gap-3 clay-inset p-3.5">
+            <div className="h-52 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={coverageDonutData}
+                    dataKey="value"
+                    nameKey="name"
+                    innerRadius={48}
+                    outerRadius={78}
+                    paddingAngle={4}
+                    cornerRadius={6}
+                    stroke="var(--bg-card)"
+                    strokeWidth={3}
                   >
-                    {pitchRunning ? (
-                      <>
-                        <Pause className="w-3.5 h-3.5" /> Pause
-                      </>
-                    ) : (
-                      <>
-                        <Play className="w-3.5 h-3.5" /> {pitchSecLeft < 120 && pitchSecLeft > 0 ? 'Resume' : 'Start'}
-                      </>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPitchRunning(false);
-                      setPitchSecLeft(120);
-                      setPitchChecked({});
+                    {coverageDonutData.map((entry, idx) => (
+                      <Cell key={`slice-${idx}`} fill={entry.color} />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    formatter={(val, _name, item) => {
+                      const payload = (item as { payload?: { solved?: number; total?: number } })?.payload;
+                      return payload?.total !== undefined
+                        ? [`${payload.solved ?? 0}/${payload.total} solved`, 'Coverage']
+                        : [String(val ?? ''), 'Coverage'];
                     }}
-                    title="Reset timer & checklist"
-                    className="btn-tactile p-1.5 rounded-lg border border-subtle bg-card text-muted hover:text-primary hover:border-accent"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-
-              {/* 4-Beat Flow Checklist */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {PITCH_STEPS.map((step, idx) => {
-                  const checked = !!pitchChecked[step.id];
-                  return (
-                    <button
-                      key={step.id}
-                      type="button"
-                      onClick={() =>
-                        setPitchChecked((prev) => ({ ...prev, [step.id]: !prev[step.id] }))
-                      }
-                      className={`text-left rounded-lg border px-3 py-2 transition-colors flex items-start gap-2.5 text-xs ${
-                        checked
-                          ? 'badge-easy'
-                          : 'bg-canvas border-subtle hover:border-accent/50'
-                      }`}
-                    >
-                      <span
-                        className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
-                          checked
-                            ? 'bg-success border-success text-white'
-                            : 'border-subtle bg-card text-muted'
-                        }`}
-                      >
-                        {checked ? <Check className="w-3 h-3" /> : <span className="text-[10px] font-mono">{idx + 1}</span>}
-                      </span>
-                      <div className="min-w-0">
-                        <div className={`font-semibold truncate ${checked ? 'text-success' : 'text-primary'}`}>
-                          {step.label}
-                        </div>
-                        <div className="text-[10px] text-muted truncate">{step.hint}</div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+                    contentStyle={{
+                      backgroundColor: 'var(--bg-elevated)',
+                      borderRadius: '16px',
+                      border: '1px solid var(--border-subtle)',
+                      color: 'var(--text-primary)',
+                      fontSize: '12px',
+                    }}
+                  />
+                </PieChart>
+              </ResponsiveContainer>
             </div>
-          )}
-        </div>
-      </div>
 
-      {/* 🔁 SM-2 Spaced Repetition Review Queue */}
-      <div className="rounded-xl border border-subtle bg-card p-5 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Repeat className="w-4 h-4 text-accent" />
-            <h2 className="text-sm font-bold text-primary">
-              🔁 SM-2 Spaced Repetition Review Queue ({sm2Items.length})
-            </h2>
-          </div>
-          <span className="text-xs text-muted">
-            Auto-schedules missed questions &amp; Lean/No-Hire mocks on 1d → 3d → 7d intervals
-          </span>
-        </div>
-
-        {sm2Items.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-subtle py-5 px-4 text-center text-xs text-muted">
-            No items queued for review yet. Any failed assertion or Lean/No-Hire mock will appear here automatically.
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {sm2Items.slice(0, 6).map((item) => (
-              <div
-                key={item.itemId}
-                className="rounded-lg border border-subtle bg-canvas p-3.5 flex flex-col justify-between gap-2.5 text-xs"
-              >
-                <div>
-                  <div className="flex items-center justify-between text-[11px]">
-                    <span className="font-mono font-bold text-warning">
-                      Interval: {item.intervalDays}d · Due {item.nextReviewDate}
-                    </span>
-                    <span className="text-muted capitalize">{item.itemType}</span>
-                  </div>
-                  <div className="font-bold text-primary mt-1 line-clamp-1">
-                    {item.title}
-                  </div>
-                  <div className="text-[11px] text-muted mt-0.5">{item.reason}</div>
-                </div>
-                <button
-                  onClick={() => onStartSm2Review(item)}
-                  className="btn-tactile w-full py-1.5 rounded-lg bg-accent/15 text-accent font-semibold hover:bg-accent hover:text-accent-contrast"
-                >
-                  Start Review Session →
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Middle Row: Difficulty Mastery + 12-Week Activity Heatmap + Google Round Readiness */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        <div className="rounded-xl border border-subtle bg-card p-5 space-y-4">
-          <h2 className="text-sm font-semibold text-primary">Difficulty Mastery</h2>
-          <div className="space-y-3.5">
-            {diffStats.map((d) => {
-              const barColor =
-                d.diff === 'Easy' ? 'bg-success' : d.diff === 'Medium' ? 'bg-warning' : 'bg-danger';
-              const emoji = d.diff === 'Easy' ? '🟢' : d.diff === 'Medium' ? '🟡' : '🔴';
-              return (
-                <div key={d.diff} className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs tabular-nums">
-                    <span className="font-medium text-primary">
-                      {emoji} {d.diff}
-                    </span>
-                    <span className="text-muted">
-                      {d.solved} / {d.total} ({d.pct}%)
-                    </span>
-                  </div>
-                  <div className="h-2 w-full rounded-full bg-subtle/70 overflow-hidden">
-                    <motion.div
-                      initial={{ width: 0 }}
-                      animate={{ width: `${d.pct}%` }}
-                      transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-                      className={`h-full ${barColor}`}
+            <div className="space-y-2.5 pr-1">
+              {coverageDonutData.map((slice) => (
+                <div key={slice.name} className="flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span
+                      className="w-3 h-3 rounded-full shrink-0"
+                      style={{ backgroundColor: slice.color }}
                     />
+                    <span className="truncate font-semibold text-primary">{slice.name}</span>
                   </div>
-                </div>
-              );
-            })}
-          </div>
-
-          <div className="pt-3 border-t border-subtle">
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-xs font-semibold text-primary">
-                12-Week Activity Heatmap
-              </span>
-              <span className="text-[11px] text-muted">Less → More</span>
-            </div>
-            <div className="grid grid-cols-12 gap-1.5">
-              {weeks.map((week, wi) => (
-                <div key={wi} className="flex flex-col gap-1.5">
-                  {week.map((day) => {
-                    const bg =
-                      day.count === 0
-                        ? 'bg-subtle/70'
-                        : day.count === 1
-                        ? 'bg-accent/35'
-                        : day.count <= 3
-                        ? 'bg-accent/65'
-                        : 'bg-accent';
-                    return (
-                      <div
-                        key={day.iso}
-                        title={`${day.iso}: ${day.count} submission(s)`}
-                        className={`w-full aspect-square rounded-[3px] ${bg}`}
-                      />
-                    );
-                  })}
+                  <span className="font-mono text-[11px] font-bold text-muted tabular-nums shrink-0">
+                    {slice.solved}/{slice.total}
+                  </span>
                 </div>
               ))}
             </div>
           </div>
         </div>
+      </div>
 
-        {/* Google Round Readiness */}
-        <div className="lg:col-span-2 rounded-xl border border-subtle bg-card p-5">
-          <div className="flex items-center justify-between mb-4">
-            <h2 className="text-sm font-semibold text-primary">
-              🎯 Google Cloud Consulting (Bengaluru) Round Readiness
-            </h2>
-            <span className="text-xs text-muted">7-Stage Hiring Loop</span>
+      {/* 4. 2-Column List / Feature Row with "See All" Pills and Circular ▶ Action Buttons */}
+      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+        <div className="xl:col-span-6 clay-card p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-lg font-bold text-primary">
+                Continue Practicing &amp; Revisions
+              </h3>
+              <p className="text-xs text-muted tabular-nums">
+                {sm2Items.length} SM-2 due · Jump straight into Solve mode
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenAssessments}
+              className="clay-pill px-3.5 py-1.5 text-xs font-bold text-accent cursor-pointer whitespace-nowrap"
+            >
+              See All
+            </button>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {roundReadiness.map((r, idx) => (
-              <motion.div
-                key={r.round}
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.3, delay: idx * 0.04 }}
-                className="rounded-lg border border-subtle bg-canvas p-3.5"
+
+          <div className="space-y-2.5">
+            {continueItems.map((item) => (
+              <div
+                key={item.id}
+                className="clay-inset px-3.5 py-3 flex items-center justify-between gap-3 transition-colors hover:border-accent/50"
               >
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-semibold text-primary truncate pr-2">
-                    {r.round}
-                  </span>
-                  <span className="font-mono font-semibold text-accent tabular-nums">{r.readiness}%</span>
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className="w-10 h-10 clay-squircle flex items-center justify-center shrink-0"
+                    style={{
+                      backgroundColor: item.squircleBg,
+                      color: item.squircleText,
+                    }}
+                  >
+                    {item.icon}
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-xs sm:text-sm font-bold text-primary truncate">
+                      {item.title}
+                    </div>
+                    <div className="text-[11px] text-muted truncate mt-0.5 flex items-center gap-1.5">
+                      <span className="font-semibold text-accent">{item.badge}</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="truncate">{item.subtitle}</span>
+                    </div>
+                  </div>
                 </div>
-                <div className="mt-2 h-1.5 w-full rounded-full bg-subtle/70 overflow-hidden">
-                  <motion.div
-                    initial={{ width: 0 }}
-                    animate={{ width: `${r.readiness}%` }}
-                    transition={{ duration: 0.7, ease: [0.16, 1, 0.3, 1] }}
-                    className="h-full bg-accent"
-                  />
+
+                <button
+                  type="button"
+                  onClick={item.action}
+                  aria-label={`Play ${item.title}`}
+                  className="clay-btn-coral w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="xl:col-span-6 clay-card p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-lg font-bold text-primary">
+                Google Target Roles
+              </h3>
+              <p className="text-xs text-muted">
+                Role-specific rounds, 100 Role MCQs &amp; RRK pillars
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onOpenCareerTracks('tier1')}
+              className="clay-pill px-3.5 py-1.5 text-xs font-bold text-accent cursor-pointer whitespace-nowrap"
+            >
+              See All
+            </button>
+          </div>
+
+          <div className="space-y-3">
+            {googleRoles.map((role, idx) => (
+              <div
+                key={role.roleId}
+                className="clay-inset p-4 flex items-center justify-between gap-3"
+              >
+                <div className="space-y-2.5 min-w-0 flex-1">
+                  <div className="flex items-center gap-3">
+                    <div
+                      className="w-10 h-10 clay-squircle flex items-center justify-center shrink-0"
+                      style={{
+                        backgroundColor: idx === 0 ? 'var(--bg-kpi-1)' : 'var(--bg-kpi-4)',
+                        color: 'var(--accent-ink)',
+                      }}
+                    >
+                      {idx === 0 ? (
+                        <Database className="w-4 h-4" />
+                      ) : (
+                        <Sparkles className="w-4 h-4" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-extrabold text-primary truncate">
+                        Google · {role.spec.title}
+                      </div>
+                      <p className="text-[11px] text-muted truncate tabular-nums">
+                        {role.spec.targetLevels} · {role.spec.rounds.length} rounds · {role.solvedQ}/{role.totalQ} solved · {role.mcqDone}/{role.mcqTotal} MCQs
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onOpenRoleMcqs(role.roleId)}
+                      className="clay-pill px-3 py-1 text-[11px] font-bold text-primary inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <BookOpen className="w-3 h-3 text-accent" />
+                      <span>100 MCQs</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onOpenCompanyWiseRole(role.roleId, 'role-related')}
+                      className="clay-pill px-3 py-1 text-[11px] font-bold text-primary inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Layers className="w-3 h-3 text-accent" />
+                      <span>Role Related</span>
+                    </button>
+                  </div>
                 </div>
-                <div className="mt-2 flex items-center justify-between text-[11px] text-muted tabular-nums">
-                  <span>{r.solvedQ}/{r.totalQ} Qs solved</span>
-                  <span>{r.mocksDone} mock(s) done</span>
-                </div>
-              </motion.div>
+
+                <button
+                  type="button"
+                  onClick={() => onOpenCompanyWiseRole(role.roleId, 'all')}
+                  aria-label={`Open ${role.spec.title} question bank`}
+                  className="clay-btn-teal w-10 h-10 rounded-full flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <Play className="w-4 h-4 fill-current ml-0.5" />
+                </button>
+              </div>
             ))}
           </div>
         </div>
       </div>
 
-      {/* Track & Curated Set Completion Matrix */}
-      <div className="rounded-xl border border-subtle bg-card p-5 space-y-5">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-primary">
-            {TRACKS.length}-Track &amp; Curated Set Completion Matrix ({totalQuestions.toLocaleString()} Qs)
-          </h2>
-          <span className="text-xs text-muted">Click any track to jump in</span>
-        </div>
-
-        <div className="space-y-2.5">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-accent">
-            🎯 Curated SQL &amp; DSA Complete Sets (260 Problems)
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {TRACKS.filter((t) => t.sectionGroup === 'curated').map((track) => {
-              const qs = QUESTIONS_BY_TRACK[track.id] || [];
-              const total = qs.length;
-              const solved = qs.filter((q) => solvedSet.has(q.id)).length;
-              const pct = total > 0 ? Math.round((solved / total) * 100) : 0;
-
-              return (
-                <button
-                  key={track.id}
-                  onClick={() => onSelectTrack(track.id)}
-                  className="btn-tactile text-left rounded-lg border border-accent/35 bg-elevated p-3.5 hover:border-accent group"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-bold text-primary truncate">
-                      {track.emoji} {track.shortName}
-                    </span>
-                    <span className="font-mono text-[11px] font-semibold text-accent tabular-nums shrink-0">
-                      {solved}/{total} · {pct}%
-                    </span>
-                  </div>
-                  <div className="mt-2.5 h-1.5 w-full rounded-full bg-subtle/70 overflow-hidden">
-                    <div
-                      className="h-full bg-accent group-hover:bg-success transition-all duration-300"
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                </button>
-              );
-            })}
+      {/* 5. Bottom Banner Strip with 3D Star Badge and Pill CTA */}
+      <div className="clay-hero px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="flex items-center gap-4 min-w-0">
+          <ClayStarBadge3D />
+          <div className="space-y-0.5 min-w-0">
+            <div className="font-display text-sm sm:text-base font-extrabold text-primary">
+              16-Stage Google DE Map, dbt, Apache Airflow &amp; 50 Timed Mocks
+            </div>
+            <p className="text-xs text-muted">
+              Every problem launches in live Solve mode with real table schemas, sandboxed runners &amp; plain-English Learn cards.
+            </p>
           </div>
         </div>
 
-        <div className="space-y-2.5 pt-2 border-t border-subtle">
-          <div className="text-[11px] font-bold uppercase tracking-wider text-muted">
-            📚 15 Tier-1 Data Engineering Tracks
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3">
-            {TRACKS.filter((t) => t.sectionGroup !== 'curated').map((track) => {
-              const qs = QUESTIONS_BY_TRACK[track.id] || [];
-              const total = qs.length;
-              const solved = qs.filter((q) => solvedSet.has(q.id)).length;
-              const pct = total > 0 ? Math.round((solved / total) * 100) : 0;
-
-              return (
-                <button
-                  key={track.id}
-                  onClick={() => onSelectTrack(track.id)}
-                  className="btn-tactile text-left rounded-lg border border-subtle bg-canvas p-3.5 hover:border-accent group"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-primary truncate">
-                      {track.emoji} {track.shortName}
-                    </span>
-                    <span className="font-mono text-[11px] font-semibold text-accent tabular-nums shrink-0">
-                      {solved}/{total} · {pct}%
-                    </span>
-                  </div>
-                  <div className="mt-2.5 h-1.5 w-full rounded-full bg-subtle/70 overflow-hidden">
-                    <div
-                      className="h-full bg-accent group-hover:bg-success transition-all duration-300"
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* Mock Interview Scorecard History Table */}
-      <div className="rounded-xl border border-subtle bg-card p-5">
-        <div className="flex items-center justify-between mb-4">
-          <h2 className="text-sm font-semibold text-primary flex items-center gap-2">
-            <Award className="w-4 h-4 text-accent" />
-            Google Mock Interview Scorecard History
-          </h2>
-          <button onClick={() => onLaunchMock(1)} className="text-xs font-medium text-accent hover:underline">
-            Start Next Mock →
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto shrink-0">
+          <button
+            type="button"
+            onClick={() => onOpenCareerTracks('google-de')}
+            className="clay-pill px-4 py-2 text-xs font-bold text-primary cursor-pointer whitespace-nowrap"
+          >
+            16-Stage Map ({stagesCompleted}/16)
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectTrack('sql')}
+            className="clay-btn-coral px-5 py-2.5 text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+          >
+            <span>Open Question Bank</span>
+            <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
-
-        {progress.mockHistory.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-subtle py-8 px-4 text-center">
-            <p className="text-sm font-medium text-primary">
-              No Google Mock Interviews completed yet
-            </p>
-            <p className="text-xs text-muted mt-1">
-              Launch a live 6-round face-to-face AI Google interview to record official Hiring Committee scorecards here.
-            </p>
-            <button
-              onClick={() => onLaunchMock(1)}
-              className="btn-tactile mt-4 px-4 py-2 text-xs font-semibold rounded-lg bg-accent text-accent-contrast hover:bg-accent-hover"
-            >
-              🚀 Launch Mock #01 (6-Round Loop)
-            </button>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-subtle text-muted">
-                  <th className="py-2.5 pr-4 font-medium">Mock</th>
-                  <th className="py-2.5 pr-4 font-medium">Round</th>
-                  <th className="py-2.5 pr-4 font-medium">Verdict</th>
-                  <th className="py-2.5 pr-4 font-medium text-right">Score</th>
-                  <th className="py-2.5 font-medium text-right">Date</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-subtle tabular-nums">
-                {progress.mockHistory.map((m, idx) => (
-                  <tr key={`${m.mockId}-${idx}`} className="hover:bg-canvas/50">
-                    <td className="py-2.5 pr-4 font-medium text-primary">
-                      {m.mockNumber === 99 ? '⚡ Custom' : `Mock #${String(m.mockNumber).padStart(2, '0')}`} · {m.title}
-                    </td>
-                    <td className="py-2.5 pr-4 text-primary/80">{m.roundType}</td>
-                    <td className="py-2.5 pr-4">
-                      <span
-                        className={`font-semibold ${
-                          m.verdict === 'Strong Hire' || m.verdict === 'Hire'
-                            ? 'text-success'
-                            : m.verdict === 'Lean Hire'
-                            ? 'text-warning'
-                            : 'text-danger'
-                        }`}
-                      >
-                        {m.verdict}
-                      </span>
-                    </td>
-                    <td className="py-2.5 pr-4 text-right font-mono font-semibold text-accent">
-                      {m.score}/100
-                    </td>
-                    <td className="py-2.5 text-right text-muted">
-                      {new Date(m.completedAt).toLocaleDateString()}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
       </div>
     </div>
   );
