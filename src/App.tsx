@@ -53,6 +53,8 @@ import {
   addGeneratedDsaQuestion,
   addMistakeLog,
   addStudyNote,
+  DEFAULT_DARK_THEME_ID,
+  DEFAULT_THEME_ID,
   deleteCarlStory,
   deleteJobApplication,
   deleteMistakeLog,
@@ -110,6 +112,7 @@ import { ConceptDrawer } from './components/ConceptDrawer';
 import { PatternMasterclassDrawer } from './components/PatternMasterclassDrawer';
 import { StudyCopilotDrawer, CopilotContextSnapshot } from './components/StudyCopilotDrawer';
 import { ThemeStudioModal } from './components/ThemeStudioModal';
+import { ThemeSwitcherPopover } from './components/ThemeSwitcherPopover';
 import { IdeWorkspace } from './components/workspaces/IdeWorkspace';
 import { ArchitectureWorkspace } from './components/workspaces/ArchitectureWorkspace';
 import { ModelingWorkspace } from './components/workspaces/ModelingWorkspace';
@@ -319,14 +322,25 @@ function hexToRgbString(hex: string): string {
   return `${r}, ${g}, ${b}`;
 }
 
-function getAccentContrast(hex: string): string {
+function srgbToLinear(c: number): number {
+  const s = c / 255;
+  return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+}
+
+function getRelativeLum(hex: string): number {
   const clean = hex.replace('#', '');
-  if (clean.length !== 6) return '#FFFFFF';
-  const r = parseInt(clean.slice(0, 2), 16);
-  const g = parseInt(clean.slice(2, 4), 16);
-  const b = parseInt(clean.slice(4, 6), 16);
-  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return lum > 0.72 ? '#1E1A16' : '#FFFFFF';
+  if (clean.length !== 6) return 0.2;
+  const r = srgbToLinear(parseInt(clean.slice(0, 2), 16));
+  const g = srgbToLinear(parseInt(clean.slice(2, 4), 16));
+  const b = srgbToLinear(parseInt(clean.slice(4, 6), 16));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function getAccentContrast(hex: string): string {
+  const lum = getRelativeLum(hex);
+  const whiteContrast = 1.05 / (lum + 0.05);
+  const darkContrast = (lum + 0.05) / 0.065;
+  return darkContrast > whiteContrast ? '#1E1216' : '#FFFFFF';
 }
 
 function shiftHexBrightness(hex: string, delta: number): string {
@@ -380,6 +394,7 @@ export default function App() {
   });
   const [previewTheme, setPreviewTheme] = useState<ThemeId | null>(null);
   const [showThemeMenu, setShowThemeMenu] = useState(false);
+  const [showThemePopover, setShowThemePopover] = useState(false);
   const [studioInitialTab, setStudioInitialTab] = useState<'themes' | 'fonts' | 'backup'>('themes');
   const [showProgressPopover, setShowProgressPopover] = useState(false);
   const [showNotificationsPopover, setShowNotificationsPopover] = useState(false);
@@ -484,7 +499,14 @@ export default function App() {
       meta.outerFrame || shiftHexBrightness(meta.surface, meta.isDark ? -6 : -8);
     const stripBg = meta.stripBg || meta.sidebar;
 
-    // Exact Reference CSS Custom Properties
+    // Core 5 Theme Tokens Requested (--bg-canvas, --color-primary, --color-secondary, --color-text, --color-accent)
+    root.style.setProperty('--bg-canvas', meta.canvas);
+    root.style.setProperty('--color-primary', meta.primaryColor);
+    root.style.setProperty('--color-secondary', meta.secondaryColor);
+    root.style.setProperty('--color-text', meta.text);
+    root.style.setProperty('--color-accent', meta.accent);
+
+    // Exact Reference & Clay Custom Properties
     root.style.setProperty('--bg-outer-frame', outerFrame);
     root.style.setProperty('--bg-strip', stripBg);
     root.style.setProperty('--bg-shell', meta.frame);
@@ -511,7 +533,6 @@ export default function App() {
 
     // Semantic Mirror Tokens for Shared Sub-Components
     root.style.setProperty('--bg-frame', meta.frame);
-    root.style.setProperty('--bg-canvas', meta.canvas);
     root.style.setProperty('--bg-surface', meta.surface);
     root.style.setProperty('--bg-elevated', meta.elevated);
     root.style.setProperty('--bg-sidebar', meta.sidebar);
@@ -536,12 +557,15 @@ export default function App() {
       '--accent-hover',
       shiftHexBrightness(meta.accent, meta.isDark ? 12 : -14)
     );
-    root.style.setProperty(
-      '--accent-ink',
-      meta.isDark
-        ? shiftHexBrightness(meta.accent, 18)
-        : shiftHexBrightness(meta.accent, -55)
-    );
+    const accentLum = getRelativeLum(meta.accent);
+    const accentInk = meta.isDark
+      ? accentLum < 0.25
+        ? shiftHexBrightness(meta.accent, 34)
+        : meta.accent
+      : accentLum > 0.26
+      ? shiftHexBrightness(meta.accent, -52)
+      : meta.accent;
+    root.style.setProperty('--accent-ink', accentInk);
     root.style.setProperty('--accent-secondary', meta.secondaryAccent);
     root.style.setProperty('--accent-contrast', getAccentContrast(meta.accent));
     root.style.setProperty('--accent-rgb', accentRgb);
@@ -595,6 +619,7 @@ export default function App() {
       setMobileSidebarOpen(false);
       setShowProgressPopover(false);
       setShowNotificationsPopover(false);
+      setShowThemePopover(false);
     },
     [cancelStudyVoice]
   );
@@ -602,6 +627,7 @@ export default function App() {
   const openAppearanceStudio = (tab: 'themes' | 'fonts' | 'backup') => {
     setStudioInitialTab(tab);
     setShowProgressPopover(false);
+    setShowThemePopover(false);
     setShowThemeMenu(true);
   };
 
@@ -1556,12 +1582,13 @@ export default function App() {
 
   return (
     <div className="app-viewport text-primary transition-colors duration-200">
-      {(showProgressPopover || showNotificationsPopover) && (
+      {(showProgressPopover || showNotificationsPopover || showThemePopover) && (
         <div
           aria-hidden="true"
           onClick={() => {
             setShowProgressPopover(false);
             setShowNotificationsPopover(false);
+            setShowThemePopover(false);
           }}
           className="fixed inset-0 z-20"
         />
@@ -1781,14 +1808,32 @@ export default function App() {
                 )}
               </div>
 
-              {/* Far-Right Pair of Mint-Sage Circular Icon Buttons (Bell + Profile/Theme Menu) */}
+              {/* Header Controls: Live Pink Light/Dark Toggle + 22-Theme Selector + Notifications + Profile */}
               <div className="flex items-center gap-2 shrink-0">
+                <ThemeSwitcherPopover
+                  isOpen={showThemePopover}
+                  onToggle={() => {
+                    setShowThemePopover((v) => !v);
+                    setShowNotificationsPopover(false);
+                    setShowProgressPopover(false);
+                  }}
+                  onClose={() => setShowThemePopover(false)}
+                  activeTheme={theme}
+                  previewTheme={previewTheme}
+                  onSelectTheme={(tid) => {
+                    setPreviewTheme(null);
+                    setTheme(tid);
+                  }}
+                  onOpenStudio={openAppearanceStudio}
+                />
+
                 <div className="relative">
                   <button
                     type="button"
                     onClick={() => {
                       setShowNotificationsPopover((v) => !v);
                       setShowProgressPopover(false);
+                      setShowThemePopover(false);
                     }}
                     aria-label="Study Reminders and Revisions"
                     className="clay-icon-btn relative cursor-pointer"
@@ -1867,6 +1912,7 @@ export default function App() {
                     onClick={() => {
                       setShowProgressPopover((v) => !v);
                       setShowNotificationsPopover(false);
+                      setShowThemePopover(false);
                     }}
                     aria-label="Profile, Themes & Progress Menu"
                     aria-expanded={showProgressPopover}
@@ -1883,27 +1929,36 @@ export default function App() {
                             Divya · Progress &amp; Studio
                           </div>
                           <div className="text-[10.5px] text-muted tabular-nums">
-                            {progress.streakDays}d streak · {activeThemeMeta.name.replace(' (Default)', '')}
+                            {progress.streakDays}d streak ·{' '}
+                            {activeThemeMeta.name
+                              .replace(' (Default Light)', '')
+                              .replace(' (Default Dark)', '')}
                           </div>
                         </div>
                         <button
                           type="button"
                           onClick={() => {
                             setPreviewTheme(null);
-                            setTheme(activeThemeMeta.isDark ? 'warm-oat-sage' : 'obsidian-plum-dark');
+                            setTheme(
+                              activeThemeMeta.isDark ? DEFAULT_THEME_ID : DEFAULT_DARK_THEME_ID
+                            );
                           }}
-                          title={activeThemeMeta.isDark ? 'Switch to Light Clay' : 'Switch to Dark Clay'}
+                          title={
+                            activeThemeMeta.isDark
+                              ? 'Switch to Pink Light (Soft Blush Pink)'
+                              : 'Switch to Pink Dark (Pink & Midnight)'
+                          }
                           className="clay-pill px-2.5 py-1 text-[10.5px] font-bold text-primary inline-flex items-center gap-1 cursor-pointer"
                         >
                           {activeThemeMeta.isDark ? (
                             <>
-                              <Sun className="w-3 h-3 text-amber-500" />
-                              <span>Light</span>
+                              <Sun className="w-3 h-3 text-amber-400" />
+                              <span>Pink Light</span>
                             </>
                           ) : (
                             <>
                               <Moon className="w-3 h-3 text-accent" />
-                              <span>Dark</span>
+                              <span>Pink Dark</span>
                             </>
                           )}
                         </button>

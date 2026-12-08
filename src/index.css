@@ -37,57 +37,62 @@
     --app-font-body: var(--font-body);
     --app-font-mono: var(--font-mono);
 
-    /* Default Soft Matte-Clay Theme (image_35cea2.jpg Reference) */
-    --bg-outer-frame: #EEDCC6;
-    --bg-shell: #FBF4E8;
-    --bg-shell-grad: linear-gradient(180deg, #FBF4E8 0%, #F9F0E2 100%);
-    --bg-aside-grad: linear-gradient(180deg, #DCE7E0 0%, #D5E2DA 100%);
-    --bg-active-pill: #FFFDF9;
-    --bg-hero-grad: linear-gradient(135deg, #F7D5BE 0%, #FADFC9 100%);
-    --bg-banner-grad: linear-gradient(135deg, #F9D5BD 0%, #FBE2CE 100%);
-    --bg-strip: #CFE0D5;
-    --bg-card: #FFFDF9;
-    --bg-card-1: #EBF1E4;
-    --bg-card-2: #F9DCD2;
-    --bg-card-3: #FBE8BD;
-    --bg-card-4: #E2EAF0;
-    --bg-chart: #FFFDF9;
-    --bg-pill: #FFFDF9;
-    --bg-btn: #F28E6B;
-    --bg-btn-explore: #5E8A7E;
-    --ink: #3E3125;
-    --muted: #857667;
-    --shadow: 0 6px 16px rgba(155, 132, 106, 0.14), inset 2px 2px 4px rgba(255, 255, 255, 0.78), inset -2px -2px 5px rgba(175, 152, 126, 0.16);
-    --rim-highlight: rgba(255, 255, 255, 0.78);
-    --rim-outer: rgba(155, 132, 106, 0.12);
+    /* Default Theme: Soft Blush Pink (Light Mode) */
+    --bg-canvas: #FFF5F7;
+    --color-primary: #E8A1B1;
+    --color-secondary: #F7DCE3;
+    --color-text: #49343C;
+    --color-accent: #C65F80;
+
+    --bg-outer-frame: #F9E2E8;
+    --bg-shell: #FFF5F7;
+    --bg-shell-grad: linear-gradient(180deg, #FFF5F7 0%, #FDF0F3 100%);
+    --bg-aside-grad: linear-gradient(180deg, #F7DCE3 0%, #F5D4DC 100%);
+    --bg-active-pill: #FFFFFF;
+    --bg-hero-grad: linear-gradient(135deg, #F4CFD8 0%, #FAE5EB 100%);
+    --bg-banner-grad: linear-gradient(135deg, #F4CFD8 0%, #F7DCE3 100%);
+    --bg-strip: #F5D4DC;
+    --bg-card: #FFFCFD;
+    --bg-card-1: #FBE7EC;
+    --bg-card-2: #F5D3DB;
+    --bg-card-3: #FDEFD8;
+    --bg-card-4: #F2F0F4;
+    --bg-chart: #FFFCFD;
+    --bg-pill: #FFFDFE;
+    --bg-btn: #C65F80;
+    --bg-btn-explore: #AB5471;
+    --ink: #49343C;
+    --muted: #85747B;
+    --shadow: 0 6px 16px rgba(73, 52, 60, 0.11), inset 2px 2px 4px rgba(255, 255, 255, 0.80), inset -2px -2px 5px rgba(73, 52, 60, 0.06);
+    --rim-highlight: rgba(255, 255, 255, 0.82);
+    --rim-outer: rgba(73, 52, 60, 0.10);
 
     /* Semantic Mirror Tokens for Shared Sub-Components */
-    --bg-frame: #FBF4E8;
-    --bg-canvas: #FBF4E8;
-    --bg-surface: #F4EBDC;
-    --bg-elevated: #FFFDF9;
-    --bg-sidebar: #DCE7E0;
-    --bg-secondary: #F5EFE4;
-    --bg-editor: #FFFDF9;
-    --bg-hero: #F7D5BE;
-    --bg-kpi-1: #EBF1E4;
-    --bg-kpi-2: #F9DCD2;
-    --bg-kpi-3: #FBE8BD;
-    --bg-kpi-4: #E2EAF0;
-    --border-subtle: #EAE0D2;
+    --bg-frame: #FFF5F7;
+    --bg-surface: #FCEBEF;
+    --bg-elevated: #FFFDFE;
+    --bg-sidebar: #F7DCE3;
+    --bg-secondary: #F7DCE3;
+    --bg-editor: #FFFFFF;
+    --bg-hero: #F4CFD8;
+    --bg-kpi-1: #FBE7EC;
+    --bg-kpi-2: #F5D3DB;
+    --bg-kpi-3: #FDEFD8;
+    --bg-kpi-4: #F2F0F4;
+    --border-subtle: #E0C6CD;
 
-    --text-primary: #3E3125;
-    --text-secondary: #857667;
-    --text-muted: #857667;
+    --text-primary: #49343C;
+    --text-secondary: #85747B;
+    --text-muted: #85747B;
 
-    --accent-primary: #F28E6B;
-    --accent-ink: #C55D3C;
-    --accent-secondary: #5E8A7E;
-    --accent-hover: #E37C58;
+    --accent-primary: #C65F80;
+    --accent-ink: #8F2849;
+    --accent-secondary: #AB5471;
+    --accent-hover: #B85172;
     --accent-contrast: #FFFFFF;
     --explore-contrast: #FFFFFF;
-    --accent-rgb: 242, 142, 107;
-    --accent-glow: rgba(242, 142, 107, 0.28);
+    --accent-rgb: 198, 95, 128;
+    --accent-glow: rgba(198, 95, 128, 0.26);
 
     --status-success: #15803d;
     --status-success-bg: rgba(21, 128, 61, 0.11);
@@ -105,51 +110,49 @@
 
     /* Soft Diffused Matte-Clay Shadows */
     --clay-shadow-shell:
-      0 18px 42px rgba(135, 108, 78, 0.14),
-      inset 2px 2px 5px rgba(255, 255, 255, 0.72);
+      0 18px 42px rgba(73, 52, 60, 0.12),
+      inset 2px 2px 5px rgba(255, 255, 255, 0.78);
 
     --clay-shadow-card:
-      0 6px 16px rgba(155, 132, 106, 0.14),
-      inset 2px 2px 4px rgba(255, 255, 255, 0.78),
-      inset -2px -2px 5px rgba(175, 152, 126, 0.16);
+      var(--shadow);
 
     --clay-shadow-sidebar:
-      0 6px 18px rgba(135, 122, 106, 0.12),
-      inset 2px 2px 4px rgba(255, 255, 255, 0.65),
-      inset -2px -2px 5px rgba(126, 148, 136, 0.14);
+      0 6px 18px rgba(73, 52, 60, 0.10),
+      inset 2px 2px 4px rgba(255, 255, 255, 0.70),
+      inset -2px -2px 5px rgba(176, 126, 142, 0.12);
 
     --clay-shadow-hero:
-      0 6px 16px rgba(165, 124, 96, 0.14),
-      inset 2px 2px 4px rgba(255, 255, 255, 0.74),
-      inset -2px -2px 5px rgba(190, 140, 112, 0.16);
+      0 6px 16px rgba(73, 52, 60, 0.11),
+      inset 2px 2px 4px rgba(255, 255, 255, 0.76),
+      inset -2px -2px 5px rgba(176, 126, 142, 0.14);
 
     --clay-shadow-pill:
-      0 4px 12px rgba(155, 132, 106, 0.12),
-      inset 1.5px 1.5px 3px rgba(255, 255, 255, 0.80),
-      inset -1.5px -1.5px 3px rgba(175, 152, 126, 0.12);
+      0 4px 12px rgba(73, 52, 60, 0.09),
+      inset 1.5px 1.5px 3px rgba(255, 255, 255, 0.84),
+      inset -1.5px -1.5px 3px rgba(176, 126, 142, 0.10);
 
     --clay-shadow-pill-active:
-      0 5px 14px rgba(145, 122, 98, 0.14),
-      inset 2px 2px 4px rgba(255, 255, 255, 0.86);
+      0 5px 14px rgba(73, 52, 60, 0.12),
+      inset 2px 2px 4px rgba(255, 255, 255, 0.88);
 
     --clay-shadow-btn:
-      inset 1.5px 1.5px 3.5px rgba(255, 255, 255, 0.36),
-      inset -2px -2px 5px rgba(120, 48, 24, 0.14),
-      0 6px 14px rgba(242, 142, 107, 0.28);
+      inset 1.5px 1.5px 3.5px rgba(255, 255, 255, 0.34),
+      inset -2px -2px 5px rgba(73, 52, 60, 0.16),
+      0 6px 14px var(--accent-glow);
 
     --clay-shadow-btn-explore:
       inset 1.5px 1.5px 3.5px rgba(255, 255, 255, 0.28),
-      inset -2px -2px 5px rgba(24, 48, 42, 0.18),
-      0 6px 14px rgba(94, 138, 126, 0.24);
+      inset -2px -2px 5px rgba(73, 52, 60, 0.18),
+      0 6px 14px rgba(73, 52, 60, 0.18);
 
     --clay-shadow-inset:
-      inset 1.5px 1.5px 4px rgba(155, 132, 106, 0.14),
-      inset -1.5px -1.5px 4px rgba(255, 255, 255, 0.76);
+      inset 1.5px 1.5px 4px rgba(73, 52, 60, 0.10),
+      inset -1.5px -1.5px 4px rgba(255, 255, 255, 0.78);
 
     --clay-shadow-squircle:
-      0 4px 10px rgba(155, 132, 106, 0.12),
-      inset 1.5px 1.5px 3px rgba(255, 255, 255, 0.85),
-      inset -1.5px -1.5px 3px rgba(175, 152, 126, 0.14);
+      0 4px 10px rgba(73, 52, 60, 0.10),
+      inset 1.5px 1.5px 3px rgba(255, 255, 255, 0.86),
+      inset -1.5px -1.5px 3px rgba(176, 126, 142, 0.12);
 
     --shadow-soft: var(--clay-shadow-card);
   }

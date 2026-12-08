@@ -802,11 +802,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </button>
           </div>
 
-          {/* Wide Soft-Tinted Scene Banner (#D7E6D8 / #DCE7EE) with Cozy Illustration + White Caption + Bottom-Right Play */}
+          {/* Wide Theme-Tinted Scene Banner with Cozy Illustration + White Caption + Bottom-Right Play */}
           <div
             className="relative rounded-[20px] overflow-hidden min-h-[176px] p-4 flex flex-col justify-between border border-[var(--rim-highlight)]"
             style={{
-              backgroundColor: '#D7E6D8',
+              backgroundColor: 'var(--bg-hero)',
             }}
           >
             {!sceneImgFailed && (
@@ -822,7 +822,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               className="absolute inset-0"
               style={{
                 background:
-                  'linear-gradient(180deg, rgba(215, 230, 216, 0.25) 0%, rgba(40, 52, 46, 0.72) 100%)',
+                  'linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(28, 16, 22, 0.72) 100%)',
               }}
             />
 

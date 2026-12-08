@@ -1,28 +1,30 @@
 export type Difficulty = 'Easy' | 'Medium' | 'Hard';
 
 export type ThemeId =
-  | 'warm-oat-sage'
-  | 'rose-quartz-blush'
-  | 'mint-sky-breeze'
-  | 'lavender-lilac-clay'
-  | 'lemon-honey-clay'
-  | 'sky-breeze'
-  | 'editorial-parchment'
-  | 'nordic-frost'
-  | 'sandstone-desert'
-  | 'kyoto-matcha'
-  | 'monochrome-ink'
-  | 'obsidian-plum-dark'
-  | 'midnight-slate-cyan'
-  | 'velvet-espresso-crimson'
-  | 'forest-night-emerald'
-  | 'nocturne-indigo-coral'
-  | 'cyber-violet'
-  | 'copper-patina'
-  | 'sunset-coral-plum'
-  | 'high-contrast-daylight';
+  | 'soft-blush-pink'
+  | 'coquette-pink'
+  | 'cherry-blossom'
+  | 'dusty-rose-luxury'
+  | 'pink-midnight'
+  | 'strawberry-milk'
+  | 'barbiecore-pink'
+  | 'lavender-rose'
+  | 'sakura-night'
+  | 'rose-gold'
+  | 'cherry-red'
+  | 'crimson-luxury'
+  | 'scarlet-white'
+  | 'burgundy-wine'
+  | 'blood-moon'
+  | 'matcha-green'
+  | 'midnight-blue'
+  | 'butter-yellow'
+  | 'lilac-dream'
+  | 'mocha-brown'
+  | 'cyber-teal'
+  | 'peach-coral';
 
-export type ThemeCollection = 'dark' | 'pastel' | 'editorial' | 'monochrome';
+export type ThemeCollection = 'pink' | 'red' | 'palette';
 
 export interface ThemeSchedulerConfig {
   enabled: boolean;

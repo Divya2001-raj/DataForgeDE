@@ -21,6 +21,7 @@ import {
   UserProgressState,
 } from '../types/platform';
 import {
+  DEFAULT_DARK_THEME_ID,
   DEFAULT_FONT_PRESET,
   DEFAULT_THEME_ID,
   FEATURED_CLAY_THEME_IDS,
@@ -33,6 +34,7 @@ import {
 } from '../data/themesAndFonts';
 
 export {
+  DEFAULT_DARK_THEME_ID,
   DEFAULT_FONT_PRESET,
   DEFAULT_THEME_ID,
   FEATURED_CLAY_THEME_IDS,
@@ -1021,9 +1023,9 @@ export function resetAllProgress(): UserProgressState {
 
 export const DEFAULT_THEME_SCHEDULER: ThemeSchedulerConfig = {
   enabled: false,
-  morningTheme: 'warm-oat-sage',
-  afternoonTheme: 'mint-sky-breeze',
-  eveningTheme: 'obsidian-plum-dark',
+  morningTheme: 'soft-blush-pink',
+  afternoonTheme: 'cherry-blossom',
+  eveningTheme: 'pink-midnight',
 };
 
 export function getTimeBucketForHour(hour: number): 'morning' | 'afternoon' | 'evening' {
