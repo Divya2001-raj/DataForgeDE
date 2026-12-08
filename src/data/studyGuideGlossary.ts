@@ -1,6 +1,12 @@
+import {
+  EXTRA_STUDY_GUIDE_GLOSSARY,
+  GLOSSARY_FROM_SCRATCH_ANALOGIES,
+} from './studyGuideExtraGlossary';
+
 export interface StudyGuideTermDetail {
   term: string;
   category: string;
+  fromScratch?: string;
   plainMeaning: string;
   howToUse: string;
   whatItIs?: string;
@@ -80,26 +86,34 @@ export interface SelfContainedStudyGuide {
 export function resolveFiveDimensions(item: StudyGuideTermDetail): Required<
   Pick<
     StudyGuideTermDetail,
-    'whatItIs' | 'whyUsed' | 'whatIsUsed' | 'howUsed' | 'whereUsed' | 'tradeOff'
+    'fromScratch' | 'whatItIs' | 'whyUsed' | 'whatIsUsed' | 'howUsed' | 'whereUsed' | 'tradeOff'
   >
 > {
+  const fromScratch = item.fromScratch || item.plainMeaning;
+  const whatItIs = item.whatItIs || item.plainMeaning;
+  const whyUsed =
+    item.whyUsed ||
+    `Without ${item.term}, implementations in ${item.category} miss edge cases or incur avoidable compute/latency overhead.`;
+  const whatIsUsed = item.whatIsUsed || item.term;
+  const howUsed = item.howUsed || item.howToUse;
+  const whereUsed =
+    item.whereUsed || `Production ${item.category.toLowerCase()} pipelines and technical design reviews.`;
+  const tradeOff =
+    item.tradeOff ||
+    `Applying ${item.term} blindly without checking grain, bounds, or failure modes can introduce subtle bugs or cost spikes.`;
+
   return {
-    whatItIs: item.whatItIs || item.plainMeaning,
-    whyUsed:
-      item.whyUsed ||
-      `Helps solve accuracy, speed, or clarity challenges in ${item.category} problems.`,
-    whatIsUsed: item.whatIsUsed || item.term,
-    howUsed: item.howUsed || item.howToUse,
-    whereUsed:
-      item.whereUsed ||
-      `Real ${item.category} workflows, pipelines, and technical interview questions.`,
-    tradeOff:
-      item.tradeOff ||
-      'Double-check edge cases like empty inputs, NULL values, ties, and memory limits.',
+    fromScratch,
+    whatItIs,
+    whyUsed,
+    whatIsUsed,
+    howUsed,
+    whereUsed,
+    tradeOff,
   };
 }
 
-export const STUDY_GUIDE_GLOSSARY: StudyGuideGlossaryEntry[] = [
+const CORE_STUDY_GUIDE_GLOSSARY: StudyGuideGlossaryEntry[] = [
   // ================= BASIC & INTERMEDIATE SQL CLAUSES (SEPARATE 1-TERM CARDS) =================
   {
     id: 'sql-select-projection',
@@ -3752,6 +3766,14 @@ export const STUDY_GUIDE_GLOSSARY: StudyGuideGlossaryEntry[] = [
   },
 ];
 
+export const STUDY_GUIDE_GLOSSARY: StudyGuideGlossaryEntry[] = [
+  ...CORE_STUDY_GUIDE_GLOSSARY.map((entry) => ({
+    ...entry,
+    fromScratch: entry.fromScratch || GLOSSARY_FROM_SCRATCH_ANALOGIES[entry.id] || entry.plainMeaning,
+  })),
+  ...EXTRA_STUDY_GUIDE_GLOSSARY,
+];
+
 function containsGlossaryKeyword(haystack: string, kw: string): boolean {
   const lowerKw = kw.toLowerCase();
   if (/^[a-z0-9_ .-]+$/.test(lowerKw)) {
@@ -3836,6 +3858,7 @@ export function matchGlossaryTermsForText(
   return scored.slice(0, maxTerms).map(({ entry }) => ({
     term: entry.term,
     category: entry.category,
+    fromScratch: entry.fromScratch,
     plainMeaning: entry.plainMeaning,
     howToUse: entry.howToUse,
     whatItIs: entry.whatItIs,

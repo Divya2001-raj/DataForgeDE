@@ -522,7 +522,7 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
             <div className="flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-accent shrink-0" />
               <h3 className="font-display text-sm sm:text-[15px] font-bold text-primary">
-                Layer 1 · Terms &amp; Plain-English Definitions + Quick Definition MCQs
+                Layer 1 · Terms &amp; Concepts Explained From Scratch + Quick Definition MCQs
               </h3>
             </div>
             {renderSectionListenBtn('terms', 'Layer 1 Terms')}
@@ -545,10 +545,14 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
                     </span>
                   </div>
                   <dl className="space-y-1.5 text-[11px] sm:text-xs leading-relaxed flex-1">
-                    <div>
-                      <dt className="inline font-bold text-primary">
-                        What Is It? (Plain-English Definition):{' '}
+                    <div className="pb-1 border-b border-subtle/50">
+                      <dt className="inline font-bold text-accent">
+                        From Scratch (Plain English + Analogy):{' '}
                       </dt>
+                      <dd className="inline text-primary">{d.fromScratch}</dd>
+                    </div>
+                    <div>
+                      <dt className="inline font-bold text-primary">What Is It? </dt>
                       <dd className="inline text-primary/90">{d.whatItIs}</dd>
                     </div>
                     <div>
@@ -569,7 +573,7 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
                     </div>
                   </dl>
                   <div className="pt-1.5 border-t border-subtle/60 text-[11px] text-muted leading-relaxed">
-                    <strong className="text-danger">Trade-off / Watch-out:</strong>{' '}
+                    <strong className="text-danger">Watch-Out / Common Mistake:</strong>{' '}
                     {d.tradeOff}
                   </div>
                 </div>

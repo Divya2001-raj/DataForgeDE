@@ -26,6 +26,8 @@ import {
   FEATURED_CLAY_THEME_IDS,
   FONT_PRESETS,
   FontPresetMeta,
+  resolveFontPreset,
+  resolveThemeId,
   THEME_OPTIONS,
   ThemeOptionMeta,
 } from '../data/themesAndFonts';
@@ -990,17 +992,21 @@ export function importProgressJson(rawJson: string): {
       ...candidate,
     };
     saveProgress(merged);
-    if (parsed.theme && THEME_OPTIONS.some((t) => t.id === parsed.theme)) {
-      saveTheme(parsed.theme);
+    let importedTheme: ThemeId | undefined;
+    if (parsed.theme) {
+      importedTheme = resolveThemeId(parsed.theme);
+      saveTheme(importedTheme);
     }
-    if (parsed.fontPreset && FONT_PRESETS.some((f) => f.id === parsed.fontPreset)) {
-      saveFontPreset(parsed.fontPreset);
+    let importedFont: FontPreset | undefined;
+    if (parsed.fontPreset) {
+      importedFont = resolveFontPreset(parsed.fontPreset);
+      saveFontPreset(importedFont);
     }
     return {
       ok: true,
       progress: merged,
-      theme: parsed.theme,
-      fontPreset: parsed.fontPreset,
+      theme: importedTheme,
+      fontPreset: importedFont,
     };
   } catch {
     return { ok: false, error: 'Could not parse JSON file. Check syntax and retry.' };
@@ -1041,13 +1047,11 @@ export function loadThemeScheduler(): ThemeSchedulerConfig {
     const raw = localStorage.getItem(THEME_SCHEDULER_KEY);
     if (!raw) return DEFAULT_THEME_SCHEDULER;
     const parsed = JSON.parse(raw) as Partial<ThemeSchedulerConfig>;
-    const valid = (id: unknown, fallback: ThemeId): ThemeId =>
-      THEME_OPTIONS.some((t) => t.id === id) ? (id as ThemeId) : fallback;
     return {
       enabled: Boolean(parsed.enabled),
-      morningTheme: valid(parsed.morningTheme, DEFAULT_THEME_SCHEDULER.morningTheme),
-      afternoonTheme: valid(parsed.afternoonTheme, DEFAULT_THEME_SCHEDULER.afternoonTheme),
-      eveningTheme: valid(parsed.eveningTheme, DEFAULT_THEME_SCHEDULER.eveningTheme),
+      morningTheme: parsed.morningTheme ? resolveThemeId(parsed.morningTheme) : DEFAULT_THEME_SCHEDULER.morningTheme,
+      afternoonTheme: parsed.afternoonTheme ? resolveThemeId(parsed.afternoonTheme) : DEFAULT_THEME_SCHEDULER.afternoonTheme,
+      eveningTheme: parsed.eveningTheme ? resolveThemeId(parsed.eveningTheme) : DEFAULT_THEME_SCHEDULER.eveningTheme,
     };
   } catch {
     return DEFAULT_THEME_SCHEDULER;
@@ -1065,8 +1069,8 @@ export function saveThemeScheduler(config: ThemeSchedulerConfig): void {
 export function loadTheme(): ThemeId {
   try {
     const val = localStorage.getItem(THEME_KEY);
-    if (THEME_OPTIONS.some((t) => t.id === val)) return val as ThemeId;
-    return DEFAULT_THEME_ID;
+    if (!val) return DEFAULT_THEME_ID;
+    return resolveThemeId(val);
   } catch {
     return DEFAULT_THEME_ID;
   }
@@ -1083,10 +1087,8 @@ export function saveTheme(theme: ThemeId): void {
 export function loadFontPreset(): FontPreset {
   try {
     const val = localStorage.getItem(FONT_PRESET_KEY);
-    if (FONT_PRESETS.some((p) => p.id === val)) {
-      return val as FontPreset;
-    }
-    return DEFAULT_FONT_PRESET;
+    if (!val) return DEFAULT_FONT_PRESET;
+    return resolveFontPreset(val);
   } catch {
     return DEFAULT_FONT_PRESET;
   }

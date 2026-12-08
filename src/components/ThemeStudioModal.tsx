@@ -298,7 +298,7 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
               </span>
             </div>
 
-            {/* TAB 1: THEMES (30) */}
+            {/* TAB 1: THEMES (20) */}
             {studioTab === 'themes' && (
               <>
                 <div className="px-5 sm:px-6 py-3 border-b border-subtle bg-secondary/50 space-y-3 shrink-0">
@@ -465,15 +465,15 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
                         >
                           <div
                             className="w-full h-28 rounded-xl p-2 transition-transform duration-200 group-hover:scale-[1.01] border"
-                            style={{ backgroundColor: t.frame, borderColor: t.border }}
+                            style={{ background: t.shellGrad, borderColor: t.border }}
                           >
                             <div
                               className="w-full h-full rounded-[10px] p-2 flex gap-2 shadow-sm border overflow-hidden"
-                              style={{ backgroundColor: t.surface, borderColor: t.border }}
+                              style={{ background: t.shellGrad, borderColor: t.border }}
                             >
                               <div
                                 className="w-11 h-full rounded-md p-1.5 flex flex-col justify-between shrink-0 border"
-                                style={{ backgroundColor: t.sidebar, borderColor: t.border }}
+                                style={{ background: t.asideGrad, borderColor: t.border }}
                               >
                                 <div className="space-y-1.5">
                                   <div
@@ -500,7 +500,7 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
                               <div className="flex-1 flex flex-col gap-1.5 min-w-0">
                                 <div
                                   className="h-4 rounded-md px-1.5 flex items-center justify-between border"
-                                  style={{ backgroundColor: t.card, borderColor: t.border }}
+                                  style={{ background: t.heroGrad, borderColor: t.border }}
                                 >
                                   <div className="flex items-center gap-1">
                                     <span
@@ -525,7 +525,7 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
                                 <div className="flex-1 grid grid-cols-2 gap-1.5 min-h-0">
                                   <div
                                     className="rounded-md p-1.5 border flex flex-col justify-between"
-                                    style={{ backgroundColor: t.elevated, borderColor: t.border }}
+                                    style={{ backgroundColor: t.kpi1, borderColor: t.border }}
                                   >
                                     <span
                                       className="text-[11px] font-bold leading-none"
@@ -546,7 +546,7 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
 
                                   <div
                                     className="rounded-md p-1.5 border flex flex-col justify-between"
-                                    style={{ backgroundColor: t.card, borderColor: t.border }}
+                                    style={{ backgroundColor: t.chartBg, borderColor: t.border }}
                                   >
                                     <div className="flex items-center justify-between">
                                       <span
@@ -619,7 +619,7 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
               </>
             )}
 
-            {/* TAB 2: TYPOGRAPHY (30 FONTS) */}
+            {/* TAB 2: TYPOGRAPHY (20 FONTS) */}
             {studioTab === 'fonts' && (
               <>
                 <div className="px-5 sm:px-6 py-3 border-b border-subtle bg-secondary/50 flex flex-wrap items-center justify-between gap-3 shrink-0">

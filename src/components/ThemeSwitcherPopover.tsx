@@ -1,7 +1,7 @@
 import React, { useMemo } from 'react';
 import { Check, Moon, Palette, SlidersHorizontal, Sun } from 'lucide-react';
 import { ThemeId } from '../types/platform';
-import { FEATURED_CLAY_THEME_IDS, THEME_OPTIONS, ThemeOptionMeta } from '../utils/storage';
+import { FEATURED_CLAY_THEME_IDS, FONT_PRESETS, THEME_OPTIONS, ThemeOptionMeta } from '../utils/storage';
 
 interface ThemeSwitcherPopoverProps {
   isOpen: boolean;
@@ -55,7 +55,7 @@ export const ThemeSwitcherPopover: React.FC<ThemeSwitcherPopoverProps> = ({
           onClick={handleQuickLightDark}
           title={activeMeta.isDark ? 'Switch to Light Clay (Warm Oat & Sage)' : 'Switch to Dark Clay (Obsidian Plum Dark)'}
           aria-label={activeMeta.isDark ? 'Switch to Light Clay theme' : 'Switch to Dark Clay theme'}
-          className="clay-pill w-9 h-9 flex items-center justify-center text-primary cursor-pointer shrink-0"
+          className="clay-icon-btn cursor-pointer shrink-0"
         >
           {activeMeta.isDark ? (
             <Sun className="w-4 h-4 text-amber-600 dark:text-amber-400" />
@@ -70,7 +70,7 @@ export const ThemeSwitcherPopover: React.FC<ThemeSwitcherPopoverProps> = ({
           aria-label="Open Theme Switcher"
           aria-expanded={isOpen}
           title={`Active theme: ${activeMeta.name}`}
-          className={`px-3 py-1.5 text-xs font-bold flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer transition-all ${
+          className={`h-[42px] px-3 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-all ${
             isOpen || previewTheme ? 'clay-pill-active' : 'clay-pill text-primary'
           }`}
         >
@@ -89,8 +89,8 @@ export const ThemeSwitcherPopover: React.FC<ThemeSwitcherPopoverProps> = ({
             />
           </span>
           <Palette className="w-3.5 h-3.5 text-accent hidden sm:inline shrink-0" />
-          <span className="hidden md:inline max-w-[130px] truncate">{activeMeta.name.replace(' (Default)', '')}</span>
-          <span className="md:hidden">Themes</span>
+          <span className="hidden lg:inline max-w-[115px] truncate">{activeMeta.name.replace(' (Default)', '')}</span>
+          <span className="lg:hidden">Themes</span>
         </button>
       </div>
 
@@ -209,7 +209,7 @@ export const ThemeSwitcherPopover: React.FC<ThemeSwitcherPopoverProps> = ({
               }}
               className="clay-pill flex-1 py-1.5 px-3 text-[11px] font-bold text-primary cursor-pointer"
             >
-              30 Fonts
+              {FONT_PRESETS.length} Fonts
             </button>
             <button
               type="button"

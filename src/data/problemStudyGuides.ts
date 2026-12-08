@@ -11,6 +11,12 @@ import {
 } from './studyGuideGlossary';
 import { getTrackStudyGuide } from './trackStudyGuides';
 import { extractDatasetPreviewFromSql } from '../utils/datasetPreviewExtractor';
+import {
+  buildTailoredUncoveredTerms,
+  contextualizeTermForQuestion,
+  extractQuestionContext,
+  QuestionContextSnapshot,
+} from './questionTermSynthesizer';
 
 const BOILERPLATE_PROMPT_RE =
   /\.\s+(Implement a clean|Walk through the underlying|Design a scalable|Design the Fact|Structure your response)[\s\S]*$/i;
@@ -124,6 +130,7 @@ function buildQuestionSchemaCards(
       cards.push({
         term: `Table Schema: ${tbl.tableName}`,
         category: 'Problem Schema & Columns',
+        fromScratch: `Think of \`${tbl.tableName}\` as a spreadsheet tab in this problem holding ${tbl.columns.length} columns (${colNames.join(', ')}). Reading the column names first ensures you pick exact spellings and spot flags or timestamps.`,
         plainMeaning: `The \`${tbl.tableName}\` table holds ${tbl.columns.length} columns: ${colNames.join(', ')}.`,
         howToUse: `Check each column name and sample value in Table Schemas before writing your query so your column names and filters match exactly.`,
         whatItIs: `Input table \`${tbl.tableName}\` used directly in "${question.title}", storing columns ${tbl.columns.map((c) => c.name).join(', ')}.`,
@@ -142,15 +149,20 @@ function buildQuestionSchemaCards(
     return cards;
   }
 
+  const examplesBlob = (question.examples || [])
+    .map((ex) => `${ex.title || ''} ${ex.inputTable?.tableName || ''} ${ex.inputTable?.columns?.join(' ') || ''} ${ex.explanation || ''}`)
+    .join(' ');
+
   const relevanceBlob = [
     question.title,
     cleanPrompt,
+    examplesBlob,
     hasAuthenticSol ? question.solutionCode || '' : '',
   ]
     .join(' ')
     .toLowerCase();
 
-  const promptRelevanceBlob = `${question.title} ${cleanPrompt}`.toLowerCase();
+  const promptRelevanceBlob = `${question.title} ${cleanPrompt} ${examplesBlob}`.toLowerCase();
 
   // Only emit dataset-specific column/metric cards when the question ACTUALLY uses those columns/metrics
   if (
@@ -162,6 +174,8 @@ function buildQuestionSchemaCards(
     cards.push({
       term: 'customers SCD2 Columns (`effective_from`, `effective_to`, `is_current`)',
       category: 'Problem Schema & Columns',
+      fromScratch:
+        'Imagine a VIP membership card log showing every date range a customer held Silver vs. Gold (`effective_from` to `effective_to`). Checking `is_current = 1` ignores old memberships, whereas matching the order date inside `[effective_from, effective_to]` picks the right tier on purchase day.',
       plainMeaning:
         'Each customer can have multiple rows in `customers` showing when they held each tier (`effective_from` to `effective_to`), plus `is_current` marking only their newest row.',
       howToUse:
@@ -184,6 +198,8 @@ function buildQuestionSchemaCards(
     cards.push({
       term: 'Ad Telemetry Schema (`ad_impressions`, `ad_clicks`, `cost_micros`)',
       category: 'Problem Schema & Metric',
+      fromScratch:
+        'Think of `cost_micros` like counting money in millionths of a dollar (so `1,500,000 micros` = `$1.50`), while `ad_impressions` holds mobile ad views that sometimes arrive twice with the same `event_id`. Clean duplicates first before dividing by `1e6`!',
       plainMeaning:
         '`ad_impressions` can contain duplicate retries sharing the same `event_id`; `cost_micros` stores ad spend in millionths of a dollar (`cost_micros / 1e6 = $`).',
       howToUse:
@@ -201,23 +217,25 @@ function buildQuestionSchemaCards(
     });
   } else if (
     question.datasetId === 'rideshare_trips' &&
-    /\b(?:h3_index|fare_usd|zones|trips|rideshare|cancelled)\b/.test(relevanceBlob)
+    /\b(?:h3_index|fare_usd|zones|trips|rideshare|cancelled|utilization|zone-level)\b/.test(relevanceBlob)
   ) {
     cards.push({
       term: 'Rideshare Schema (`zones`, `trips`, `h3_index`, `fare_usd`)',
       category: 'Problem Schema & Metric',
+      fromScratch:
+        'Picture two tables linked by neighborhood hexagon code (`h3_index`): `zones` lists every city neighborhood, and `trips` records every ride (`COMPLETED` with a dollar fare, or `CANCELLED` with `$0`). Keep quiet zero-ride zones visible using `LEFT JOIN`!',
       plainMeaning:
         '`zones` and `trips` connect through hexagon cell ID `h3_index`. Cancelled trips still live in `trips` with `fare_usd = 0.0`, which pulls `AVG(fare_usd)` down unless filtered.',
       howToUse:
-        'Put `t.status = "COMPLETED"` inside the `LEFT JOIN ... ON` condition (or a CTE) so quiet zones with 0 rides still show cleanly.',
+        'Put `t.status = "COMPLETED"` inside the `LEFT JOIN ... ON` condition (or count conditional `CASE WHEN t.status = "CANCELLED"` flags cleanly) so quiet zones still show.',
       whatItIs:
         'Mobility trip and spatial zone schema linked by `h3_index` with trip status states (`COMPLETED`, `CANCELLED`).',
       whyUsed:
-        'Keeps $0 cancelled trips out of fare averages without accidentally hiding zero-trip zones.',
-      whatIsUsed: '`zones LEFT JOIN trips ON z.h3_index = t.h3_index AND t.status = "COMPLETED"`.',
+        'Keeps $0 cancelled trips out of completed fare averages without accidentally hiding zero-trip zones.',
+      whatIsUsed: '`zones LEFT JOIN trips ON z.h3_index = t.h3_index AND t.status = "COMPLETED"` (or conditional `SUM(CASE WHEN ...)`).',
       howUsed:
         'Filter completed status inside `ON` or a pre-filtered CTE rather than the outer `WHERE` clause.',
-      whereUsed: 'City zone fare averages, surge heatmaps, and driver utilization metrics.',
+      whereUsed: 'City zone fare averages, cancellation ratios, surge heatmaps, and driver utilization metrics.',
       tradeOff:
         'Airport/downtown `h3_index` cells receive way more rows than suburbs—watch for join skew at cluster scale.',
     });
@@ -230,6 +248,8 @@ function buildQuestionSchemaCards(
     cards.push({
       term: 'Billing Export Columns (`bytes_billed`, `cost_usd`, `project_id`)',
       category: 'Problem Schema & FinOps',
+      fromScratch:
+        'Think of `bytes_billed` like reading an electric meter in tiny raw watt-seconds (`540,000,000,000` bytes). Dividing by `1e9` (`1,000,000,000.0`) converts it cleanly into exact Gigabytes without cutting off decimals.',
       plainMeaning:
         '`bytes_billed` stores raw bytes scanned (e.g., 540,000,000,000 bytes). Dividing by integer `1000000000` can cut off decimals, while float `1e9` gives exact GB.',
       howToUse:
@@ -254,6 +274,8 @@ function buildQuestionSchemaCards(
     cards.push({
       term: 'Imagery Ops SLIs (`freshness_lag_min`, `valid_tiles`, `used_bi_engine`)',
       category: 'Problem Schema & SLIs',
+      fromScratch:
+        'Think of checking satellite photo batches: how many minutes late did images arrive (`freshness_lag_min`), what share of tiles passed inspection (`valid_tiles / expected_tiles`), and did dashboards read from fast RAM (`used_bi_engine`)?',
       plainMeaning:
         'Measures raster pipeline health: how many minutes late tiles landed (`freshness_lag_min`), % of expected tiles valid (`valid_tiles / expected_tiles`), and whether Looker queries hit BI Engine RAM cache (`used_bi_engine`).',
       howToUse:
@@ -721,268 +743,78 @@ const SPECIALIZED_TERM_SPECS: Array<{
   },
 ];
 
-function extractUncoveredTitleTerms(
+const SPECIALIZED_TERM_ANALOGIES: Record<string, string> = {
+  'Slowly Changing Dimension (SCD)':
+    'Think of a contacts book when a friend moves apartments: Type 1 scribbles over the old address, Type 2 starts a fresh dated card (`effective_from`–`effective_to`) keeping old holiday mail accurate, and Type 3 adds a `"previous_address"` column.',
+  'CUPED Variance Reduction':
+    'Imagine testing a running shoe by comparing each athlete’s race time against THEIR OWN average practice time last month instead of comparing everyone raw—noise shrinks and real improvement stands out twice as fast.',
+  'HL7 FHIR Healthcare Standard':
+    'Like switching a hospital from messy scribbled fax slips to tidy standardized JSON envelopes (`Patient`, `Observation`, `Encounter`) so apps and analytics pipelines read every medical event consistently.',
+  'Vector Clocks & CRDTs (Conflict-Free Replicated Data)':
+    'Picture two offline teammates editing a shared checklist: a Vector Clock tracks who edited what in causal order, while a CRDT uses smart merge math so both copies automatically agree once reconnected.',
+  'Read Replica Lag & Read-Your-Own-Writes Consistency':
+    'Like hitting Save on your profile bio and immediately refreshing only to read an outdated photocopy (`replica lag`)—Read-Your-Own-Writes briefly routes your reads back to the master copy so you always see your own edit.',
+  'Reverse ETL (Operational Activation)':
+    'Normal ETL pulls sales receipts INTO the warehouse for charts; Reverse ETL sends smart warehouse scores (like `"at risk of churn"`) BACK OUT into Salesforce, email tools, or live APIs.',
+  'BigQuery Continuous Queries':
+    'Instead of waiting every hour for a scheduled batch alarm, Continuous Queries act like an always-watching security monitor streaming alerts straight from BigQuery into Pub/Sub the moment suspicious rows land.',
+  'Snowflake Hybrid Tables (Unistore)':
+    'Think of tucking a snappy single-lookup index card drawer right inside a giant warehouse building—so micro-apps read/update 1 row in milliseconds alongside big analytics queries.',
+  'Snowflake Native App Framework':
+    'Instead of asking clients to mail private customer files out to your servers, Native Apps ship your locked recipe inside the client’s own Snowflake kitchen so data never leaves their vault.',
+  'Lakehouse Federation (Cross-Engine Querying)':
+    'Like reading live inventory numbers straight from another company’s ledger over a secure window without copying their whole warehouse into your building first.',
+  'PrivateLink & Serverless Egress Control':
+    'Think of replacing public highway shipping with a private underground security tunnel between your cloud warehouse and storage—plus outbound locks stopping notebooks from leaking data outside.',
+  'OHLC Time-Series Bars (Open, High, Low, Close)':
+    'Instead of plotting 50,000 tiny stock price jiggles per minute, OHLC summarizes each minute into 4 numbers like a weather report: morning start (**O**pen), daily peak (**H**igh), daily dip (**L**ow), and closing price (**C**lose).',
+  'DBSCAN Spatial Clustering':
+    'Imagine looking at fireflies on a dark map: DBSCAN naturally circles dense swarms along curved streets into clusters and ignores lone stray fireflies—without making you guess how many swarms exist.',
+  'Knowledge Graph & Triples (`Subject - Predicate -> Object`)':
+    'Think of a detective’s evidence board connecting pins with labeled yarn (`"Warehouse A" —[FEEDS]→ "Revenue Dashboard"`) so AI can trace multi-hop relationships across documents.',
+  'Multimodal Extraction & Indexing':
+    'Like turning scanned paper receipts, call audio, and training videos into searchable index cards alongside normal text so users can jump straight to the exact video second or receipt line.',
+  'Cross-Encoder Reranking':
+    'First a fast librarian grabs 50 likely books in 10ms (**Vector/BM25 Search**), then a careful subject expert reads those 50 candidates side-by-side (**Cross-Encoder**) to rank the exact Top 5.',
+  'Cold-Start Fallback Hierarchy':
+    'When a brand-new user signs up with zero history, fall back gracefully (`User history -> City/Segment average -> Global average`)—just like recommending bestsellers to a walk-in guest whose taste you don’t know yet.',
+  'Multi-Currency FX Normalization':
+    'Imagine logging café sales in Tokyo (`¥500`) and Paris (`€4`)—always keep exact local currency cents AND convert to base USD using the exchange rate on that exact day (`fx_rate_ts`), never using `FLOAT`!',
+  'Reverse Polish Notation (Postfix Expression)':
+    'Think of stacking numbers on a tray and pressing `+` only AFTER both ingredients sit on top (`"3 4 +"` = `7`), removing all need for parentheses or PEMDAS order rules.',
+  'BI Cache Invalidation':
+    'Like flipping a restaurant’s `"Daily Specials"` whiteboard ONLY AFTER the morning prep kitchen finishes cooking AND tasting every dish—so executives never mix yesterday’s cached tiles with today’s numbers.',
+  'Partition Checksum Validation':
+    'Think of sealing moving crates with both an item count AND a combined weight stamp (`COUNT`, `SUM`, `HASH`) before shipping to a new warehouse—if both stamps match 100%, zero rows drifted.',
+};
+
+function selectMatchingSpecializedTerms(
   question: Question,
   cleanPrompt: string,
-  alreadyTerms: StudyGuideTermDetail[]
+  alreadyTerms: StudyGuideTermDetail[],
+  ctx: QuestionContextSnapshot
 ): StudyGuideTermDetail[] {
   const results: StudyGuideTermDetail[] = [];
   const usedLower = new Set(alreadyTerms.map((t) => t.term.toLowerCase()));
-  const coveredWords = new Set<string>();
-  for (const t of alreadyTerms) {
-    for (const w of t.term.toLowerCase().split(/[^a-z0-9_]+/)) {
-      if (w.length >= 3) coveredWords.add(w);
-    }
-  }
-
   const titleAndClean = `${question.title}\n${cleanPrompt}`;
 
-  // 1) Check specialized domain term patterns against title + cleanPrompt
   for (const spec of SPECIALIZED_TERM_SPECS) {
-    if (alreadyTerms.length + results.length >= 9) break;
+    if (alreadyTerms.length + results.length >= 8) break;
     if (spec.pattern.test(titleAndClean)) {
       const key = spec.card.term.toLowerCase();
       if (!usedLower.has(key)) {
         usedLower.add(key);
-        results.push(spec.card);
-        for (const w of key.split(/[^a-z0-9_]+/)) {
-          if (w.length >= 3) coveredWords.add(w);
-        }
+        const enriched: StudyGuideTermDetail = {
+          ...spec.card,
+          fromScratch:
+            spec.card.fromScratch ||
+            SPECIALIZED_TERM_ANALOGIES[spec.card.term] ||
+            spec.card.plainMeaning,
+        };
+        results.push(contextualizeTermForQuestion(enriched, question, ctx));
       }
     }
   }
-
-  // 2) Extract uncovered domain phrases/acronyms/terms directly from the question's own title
-  // Strip problem numbers like "1757. " or leading verbs
-  const cleanTitle = question.title
-    .replace(/^\d+\.\s*/, '')
-    .replace(/\(NeetCode[^)]*\)/gi, '')
-    .trim();
-
-  const VERB_PREFIX =
-    /^(Tell me about a time you|Describe how you|How do you|Architect|Design|Build|Implement|Optimize|Tune|Mitigate|Debug|Resolve|Resolving|Handling|Handle|Configuring|Building|Detect|Compute|Calculate|Find|Select|Show|Return|Track|Write|Evaluate|Eliminate|Reconstruct|Audit|Group|Filter|Rank|Optimize)\s+/i;
-  const trimmedTitle = cleanTitle.replace(VERB_PREFIX, '').trim();
-
-  // Split into meaningful clauses by separators, parentheses, arrows, and whitespace-padded conjunctions (preserving hyphenated phrases like Array-of-Structs)
-  const rawChunks = trimmedTitle
-    .split(/\s*(?:[:&+,|()\/]|->)\s*|\s+(?:vs\.?|versus|using|with|when|for|across|over|from|without|between|whose|whenever|against|respecting|avoiding|within|under|matching|during|into|via|as|and|to|in|on|of)\s+/i)
-    .map((c) => c.replace(/^[-–—]+|[-–—]+$/g, '').trim())
-    .filter((c) => c.length >= 3);
-
-  const GENERIC_CHUNKS = new Set([
-    'data',
-    'pipeline',
-    'pipelines',
-    'platform',
-    'data platform',
-    'system',
-    'scalable',
-    'production',
-    'enterprise',
-    'global',
-    'real-time',
-    'realtime',
-    'large',
-    'table',
-    'tables',
-    'query',
-    'queries',
-    'solution',
-    'approach',
-    'products',
-    'customers',
-    'users',
-    'orders',
-    'employees',
-    'elements',
-    'array',
-    'string',
-    'strings',
-    'numbers',
-    'handling',
-    'applying',
-    'a data team',
-    'your data team',
-    'client',
-    'stakeholder',
-    'time',
-    'snowflake',
-    'bigquery',
-    'databricks',
-    'microsoft',
-    'azure',
-    'google',
-    'aws',
-    'gcp',
-  ]);
-
-  const domainLabel = (() => {
-    if (question.trackId === 'behavioral') return 'Engineering & Consulting Practice';
-    if (question.language === 'sql' || question.datasetId) return 'SQL & Analytics';
-    if (question.language === 'pyspark') return 'PySpark & Distributed Processing';
-    if (question.trackId === 'leetneet' || question.trackId === 'dsa') return 'Algorithms & Data Structures';
-    if (question.workspaceType === 'modeling') return 'Data Modeling';
-    if (question.workspaceType === 'architecture') return 'Data Architecture';
-    return 'Data Engineering';
-  })();
-
-  for (const chunk of rawChunks) {
-    if (alreadyTerms.length + results.length >= 7) break;
-    const cleaned = chunk.replace(/^(a|an|the|your|our|each|all|two|one)\s+/i, '').trim();
-    const low = cleaned.toLowerCase();
-    if (!cleaned || cleaned.length < 3 || GENERIC_CHUNKS.has(low)) continue;
-
-    // Skip if most words in this chunk are already covered by an existing glossary/schema card
-    const words = low.split(/[^a-z0-9_]+/).filter((w) => w.length >= 3);
-    if (words.length === 0) continue;
-    const uncoveredCount = words.filter((w) => !coveredWords.has(w)).length;
-    if (uncoveredCount === 0 && alreadyTerms.length + results.length >= 3) continue;
-
-    // Avoid overly long full-sentence chunks (> 6 words)
-    if (cleaned.split(/\s+/).length > 6) continue;
-
-    const termTitle = cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
-    if (usedLower.has(termTitle.toLowerCase())) continue;
-    usedLower.add(termTitle.toLowerCase());
-    for (const w of words) coveredWords.add(w);
-
-    const concreteTags = getMeaningfulTags(question).slice(0, 3);
-    const contextHint = concreteTags.length > 0 ? concreteTags.join(', ') : domainLabel;
-
-    if (question.trackId === 'behavioral') {
-      results.push({
-        term: termTitle,
-        category: 'Behavioral / Leadership Competency',
-        plainMeaning: `How you approach "${cleaned}" in real engineering or client situations—balancing technical trade-offs, communication, and measurable outcomes.`,
-        howToUse: `Anchor your explanation of "${cleaned}" in one real project story using "I" (your own decisions), concrete metrics, and one honest lesson learned.`,
-        whatItIs: `A real-world leadership and collaboration scenario centered on ${cleaned}.`,
-        whyUsed:
-          'Interviewers ask this to see how you stay calm, align people with data, and deliver reliable outcomes when things get messy.',
-        whatIsUsed: `First-person ("I") concrete examples, measurable results, and structured STAR+L storytelling (${contextHint}).`,
-        howUsed:
-          `Briefly frame the context, focus 60% of your answer on the exact steps you took to handle ${cleaned}, and finish with hard impact metrics.`,
-        whereUsed: 'Google Googleyness, Cloud Consulting discovery, and Senior/Staff DE leadership loops.',
-        tradeOff:
-          'Giving vague "we always try to communicate" textbook advice without a specific real project example scores poorly.',
-      });
-    } else if (question.language === 'sql' || question.datasetId) {
-      results.push({
-        term: termTitle,
-        category: 'Problem Concept (SQL)',
-        plainMeaning: `The core business rule or metric behind "${cleaned}" in this query—requiring careful grouping, filtering, and edge-case checks on the input rows.`,
-        howToUse: `Verify exact grain, NULL behavior, duplicate rows, and sort ties when computing ${cleaned} in SQL.`,
-        whatItIs: `The specific analytical rule ("${cleaned}") that your query computes over this problem's tables.`,
-        whyUsed:
-          `Turning "${cleaned}" into clear CTEs or window expressions avoids subtle wrong totals on ties, NULLs, or missing zero-activity rows.`,
-        whatIsUsed: `Clean SQL filtering, grouping, or window logic tailored to ${cleaned} (${contextHint}).`,
-        howUsed:
-          `Break the query into clean steps: filter valid rows first, compute the exact grouping or window metric for ${cleaned}, and sort deterministically.`,
-        whereUsed: `Analytical reporting, product metrics, and warehouse queries involving ${cleaned}.`,
-        tradeOff:
-          'Skipping boundary checks (empty matches, 0 denominators, duplicate retries) silently skews numbers.',
-      });
-    } else {
-      results.push({
-        term: termTitle,
-        category: `Problem Concept (${domainLabel})`,
-        plainMeaning: `A key building block in "${question.title}"—understanding what ${cleaned} does and what breaks if it is handled naively at scale.`,
-        howToUse: `Design your handling of ${cleaned} explicitly for empty inputs, duplicates, out-of-order timing, and bounded memory (${contextHint}).`,
-        whatItIs: `Core technical mechanism or constraint ("${cleaned}") targeted directly by this problem.`,
-        whyUsed:
-          `Addressing ${cleaned} deliberately prevents silent data bugs, slow bottlenecks, or OOM crashes under production traffic.`,
-        whatIsUsed: concreteTags.length > 0 ? concreteTags.join(', ') : `${domainLabel} best practices for ${cleaned}.`,
-        howUsed:
-          `Identify inputs and failure modes around ${cleaned}, pick an O(N)/bounded-memory/partition-safe pattern, and trace edge cases carefully.`,
-        whereUsed: `${domainLabel} interviews and production pipelines tackling ${cleaned}.`,
-        tradeOff:
-          'Over-engineering unnecessary complexity adds maintenance cost, while skipping edge-case guards causes silent failures at scale.',
-      });
-    }
-  }
-
-  // Ensure every question has at least 3 focused, non-boilerplate cards (e.g. short DSA or SQL titles)
-  if (alreadyTerms.length + results.length < 3 && question.dsaPattern && DSA_PATTERN_GUIDES[question.dsaPattern]) {
-    const pg = DSA_PATTERN_GUIDES[question.dsaPattern];
-    const compTerm = `Complexity Target (${pg.complexityTemplate.time} Time, ${pg.complexityTemplate.space} Space)`;
-    if (!usedLower.has(compTerm.toLowerCase())) {
-      usedLower.add(compTerm.toLowerCase());
-      results.push({
-        term: compTerm,
-        category: 'Algorithm Efficiency',
-        plainMeaning: `Solving "${cleanTitle}" cleanly inside ${pg.complexityTemplate.time} runtime and ${pg.complexityTemplate.space} memory instead of slow nested brute-force loops.`,
-        howToUse: `${pg.complexityTemplate.note} Apply ${pg.shortLabel}: ${pg.mentalModel}`,
-        whatItIs: `Target time (${pg.complexityTemplate.time}) and extra memory (${pg.complexityTemplate.space}) budget for optimal execution.`,
-        whyUsed: 'Inputs up to 100,000+ elements time out under O(N^2) brute force—optimal structures keep latency predictable.',
-        whatIsUsed: `${pg.shortLabel} pattern (${pg.complexityTemplate.time} / ${pg.complexityTemplate.space}).`,
-        howUsed: pg.mentalModel,
-        whereUsed: `Coding interviews and high-throughput Python/DE pipelines (${pg.dataEngTieIn}).`,
-        tradeOff: pg.pitfalls[0] || 'Double-check empty, 1-element, and duplicate edge cases.',
-      });
-    }
-  }
-
-  if (alreadyTerms.length + results.length < 3) {
-    for (const tag of getMeaningfulTags(question)) {
-      if (alreadyTerms.length + results.length >= 3) break;
-      const tagLow = tag.toLowerCase();
-      if (usedLower.has(tagLow) || coveredWords.has(tagLow)) continue;
-      usedLower.add(tagLow);
-      coveredWords.add(tagLow);
-      results.push({
-        term: tag,
-        category: `Key Focus (${domainLabel})`,
-        plainMeaning: `"${tag}" is a core building block needed to understand and solve "${cleanTitle}" cleanly.`,
-        howToUse: `Apply ${tag} carefully while checking boundary cases (empty inputs, NULLs, duplicates, and scale limits).`,
-        whatItIs: `Domain concept (${tag}) directly tested inside "${cleanTitle}".`,
-        whyUsed: `Mastering ${tag} lets you recognize the pattern quickly and avoid common implementation traps.`,
-        whatIsUsed: `${tag} inside ${domainLabel} solutions.`,
-        howUsed: `Trace how ${tag} shapes your data structures, filters, or steps for "${cleanTitle}".`,
-        whereUsed: `${domainLabel} interviews and real-world systems.`,
-        tradeOff: 'Verify edge cases explicitly before assuming a happy-path shortcut applies.',
-      });
-    }
-  }
-
-  if (alreadyTerms.length + results.length < 3) {
-    const edgeCardTerm = `Edge Cases & Invariants for "${cleanTitle.slice(0, 42)}"`;
-    if (!usedLower.has(edgeCardTerm.toLowerCase())) {
-      usedLower.add(edgeCardTerm.toLowerCase());
-      results.push({
-        term: edgeCardTerm,
-        category: `Boundary Safety (${domainLabel})`,
-        plainMeaning: `The exact boundary checks needed so "${cleanTitle}" works reliably on tricky inputs—not just the happy path.`,
-        howToUse: cleanPrompt.includes('NULL')
-          ? 'Test NULL fields, empty sets, zero values, and tied ordering explicitly.'
-          : 'Walk through empty inputs, 1-item inputs, duplicates, ties, and extreme values.',
-        whatItIs: `Input invariants and edge-case rules protecting "${cleanTitle}" from silent wrong answers.`,
-        whyUsed: 'Most interview failures happen on 1 missed boundary case (NULL, empty input, tie-breaker, or integer overflow), not the main logic.',
-        whatIsUsed: 'Explicit base-case guards, deterministic sorting/tie-breakers, and boundary checks.',
-        howUsed: 'Dry-run a 2-element sample and a degenerate empty/NULL case step by step before finalizing.',
-        whereUsed: `Every coding, SQL, and architecture check on "${cleanTitle}".`,
-        tradeOff: 'Skipping explicit edge guards saves 2 lines of code but fails hidden production/test cases.',
-      });
-    }
-  }
-
-  if (alreadyTerms.length + results.length < 3) {
-    const goalTerm = `Core Objective: ${cleanTitle.slice(0, 46)}`;
-    if (!usedLower.has(goalTerm.toLowerCase())) {
-      usedLower.add(goalTerm.toLowerCase());
-      results.push({
-        term: goalTerm,
-        category: `Problem Goal (${domainLabel})`,
-        plainMeaning: cleanPrompt || `What "${cleanTitle}" asks you to build, verify, or compute cleanly at scale.`,
-        howToUse: 'Identify exact inputs, transformations/guarantees needed, and output format or contract before writing code or SQL.',
-        whatItIs: `The primary outcome and contract defined by "${cleanTitle}".`,
-        whyUsed: 'Stating the exact input-to-output rule upfront prevents solving the wrong grain, missing constraints, or over-engineering.',
-        whatIsUsed: getMeaningfulTags(question).slice(0, 3).join(', ') || domainLabel,
-        howUsed: 'Break down the prompt sentence by sentence into inputs, core transformation logic, and required ordering/guarantees.',
-        whereUsed: `${domainLabel} interviews and real production data workflows.`,
-        tradeOff: 'Rushing straight into syntax without confirming grain, bounds, and failure modes causes avoidable rework.',
-      });
-    }
-  }
-
   return results;
 }
 
@@ -1460,10 +1292,16 @@ export function getProblemStudyGuide(question: Question): SelfContainedStudyGuid
   const meaningfulTags = getMeaningfulTags(question);
   const isBespokePrompt = cleanPrompt === question.prompt.trim();
 
+  const ctx = extractQuestionContext(question, cleanPrompt, hasAuthenticSol);
+  const examplesMatchBlob = (question.examples || [])
+    .map((ex) => `${ex.title || ''} ${ex.explanation || ''} ${ex.inputTable?.columns?.join(' ') || ''}`)
+    .join(' ');
+
   // Match text ONLY from authentic content belonging to THIS exact problem (never template constraints or tag boilerplate!)
   const primaryMatchText = [
     question.title,
     cleanPrompt,
+    examplesMatchBlob,
     isBespokePrompt ? meaningfulTags.join(' ') : '',
     question.customDataset
       ? question.customDataset.tablePreviewNames.join(' ') +
@@ -1483,11 +1321,7 @@ export function getProblemStudyGuide(question: Question): SelfContainedStudyGuid
     const norm = item.term.toLowerCase();
     if (!usedTermNames.has(norm)) {
       usedTermNames.add(norm);
-      const dims = resolveFiveDimensions(item);
-      glossaryTerms.push({
-        ...item,
-        ...dims,
-      });
+      glossaryTerms.push(contextualizeTermForQuestion(item, question, ctx));
     }
   };
   const addGlossaryById = (id: string) => {
@@ -1500,7 +1334,7 @@ export function getProblemStudyGuide(question: Question): SelfContainedStudyGuid
     addTerm(sc);
   }
 
-  // 2. For DSA / LeetNeet problems, extract specific matched DSA glossary cards
+  // 2. For DSA / LeetNeet / DE problems, extract matched glossary cards
   const primaryMatched = matchGlossaryTermsForText(primaryMatchText, 6, {
     title: question.title,
     language: question.language,
@@ -1508,7 +1342,7 @@ export function getProblemStudyGuide(question: Question): SelfContainedStudyGuid
   });
 
   // 3. Direct syntax & exact-term checks (1 card per individual term—no bulk unrelated dumps!)
-  const titlePromptLower = `${question.title}\n${cleanPrompt}${isBespokePrompt ? `\n${meaningfulTags.join(' ')}` : ''}`.toLowerCase();
+  const titlePromptLower = `${question.title}\n${cleanPrompt}\n${examplesMatchBlob}${isBespokePrompt ? `\n${meaningfulTags.join(' ')}` : ''}`.toLowerCase();
   const codeAndPromptLower = secondarySqlPythonText.toLowerCase();
 
   // Streaming Time Axes — ONLY add whichever specific time axis the question mentions (never bundle Ingestion Time blindly!)
@@ -1580,7 +1414,7 @@ export function getProblemStudyGuide(question: Question): SelfContainedStudyGuid
   // Authentic SQL syntax extraction (inspect actual SQL query syntax in bespoke SQL questions)
   if ((question.language === 'sql' || question.datasetId) && hasAuthenticSol && question.solutionCode) {
     const sqlUpper = question.solutionCode.toUpperCase();
-    if (/\bLEFT\s+JOIN\b/.test(sqlUpper) || /\bleft join\b/.test(titlePromptLower)) addGlossaryById('left-join-on-vs-where');
+    if (/\bLEFT\s+JOIN\b/.test(sqlUpper) || /\bleft join\b/.test(titlePromptLower) || /\bon clause\b/.test(titlePromptLower)) addGlossaryById('left-join-on-vs-where');
     if (/\bCROSS\s+JOIN\b/.test(sqlUpper)) addGlossaryById('sql-cross-join');
     if (/\bWITH\s+RECURSIVE\b/.test(sqlUpper)) addGlossaryById('cte-with-recursive');
     else if (/\bWITH\s+[A-Z0-9_]+\s+AS\s*\(/.test(sqlUpper)) addGlossaryById('sql-cte');
@@ -1614,6 +1448,10 @@ export function getProblemStudyGuide(question: Question): SelfContainedStudyGuid
     if (/\bWHERE\b/.test(sqlUpper) && glossaryTerms.length < 4) addGlossaryById('sql-where-filtering');
     if (/\bORDER\s+BY\b/.test(sqlUpper) && glossaryTerms.length < 5) addGlossaryById('sql-order-by');
     if (/\bSELECT\b/.test(sqlUpper) && glossaryTerms.length < 3) addGlossaryById('sql-select-projection');
+  } else if (question.language === 'sql' || question.datasetId) {
+    // Pick up explicit SQL rules mentioned inside example explanations (e.g., ON clause vs WHERE)
+    if (/\bon clause\b|\bleft join\b/.test(titlePromptLower)) addGlossaryById('left-join-on-vs-where');
+    if (/\b(?:ratio|utilization|rate|percentage)\b/.test(titlePromptLower)) addGlossaryById('rate-ratio-utilization');
   }
 
   // Authentic Python / DSA construct extraction
@@ -1625,34 +1463,51 @@ export function getProblemStudyGuide(question: Question): SelfContainedStudyGuid
 
   // 4. Add remaining high-relevance matched glossary cards from this question's title + cleanPrompt
   for (const pm of primaryMatched) {
-    if (glossaryTerms.length >= 7) break;
+    if (glossaryTerms.length >= 6) break;
     addTerm(pm);
   }
 
-  // 5. Dynamically extract ANY uncovered specific technical terms/phrases straight from this question's title & cleanPrompt
-  const uncovered = extractUncoveredTitleTerms(question, cleanPrompt, glossaryTerms);
+  // 5. Add matching specialized domain cards (SCD, CUPED, FHIR, CRDT, Reverse ETL, etc.)
+  for (const st of selectMatchingSpecializedTerms(question, cleanPrompt, glossaryTerms, ctx)) {
+    if (glossaryTerms.length >= 7) break;
+    addTerm(st);
+  }
+
+  // 6. Dynamically build zero-boilerplate plain-English cards for any uncovered terms/concepts in this question
+  const uncovered = buildTailoredUncoveredTerms(question, cleanPrompt, glossaryTerms, ctx);
   for (const ut of uncovered) {
-    if (glossaryTerms.length >= 9) break;
+    if (glossaryTerms.length >= 8) break;
     addTerm(ut);
   }
 
-  // Last-resort safeguard only if somehow < 2 cards exist (never dumps unrelated track boilerplate)
+  // Last-resort safeguard only if somehow 0 cards exist
   if (glossaryTerms.length === 0) {
-    addTerm({
-      term: question.title.replace(/^\d+\.\s*/, ''),
-      category: 'Core Problem Focus',
-      plainMeaning: cleanPrompt || question.title,
-      howToUse: 'Break the problem into clear inputs, transformation rules, edge cases, and expected output.',
-      whatItIs: cleanPrompt || question.title,
-      whyUsed: 'Ensures accurate, predictable behavior across normal inputs and boundary edge cases.',
-      whatIsUsed: meaningfulTags.join(', ') || question.language || 'Core logic',
-      howUsed: 'Trace a small concrete example step by step before writing your final solution.',
-      whereUsed: 'Technical interviews and production data engineering workflows.',
-      tradeOff: 'Always double-check empty inputs, NULL values, ties, and memory limits.',
-    });
+    const fallbackSynthesized = buildTailoredUncoveredTerms(
+      { ...question, tags: [ctx.cleanTitle, ...question.tags] },
+      cleanPrompt,
+      [],
+      ctx
+    );
+    if (fallbackSynthesized.length > 0) {
+      for (const fs of fallbackSynthesized.slice(0, 3)) addTerm(fs);
+    } else {
+      addTerm({
+        term: ctx.cleanTitle,
+        category: ctx.domainLabel,
+        fromScratch: `Think of "${ctx.cleanTitle}" like organizing a multi-step kitchen prep: understand your exact raw inputs first, handle edge cases (empty or duplicate records), and output clean predictable results.`,
+        plainMeaning: cleanPrompt || ctx.cleanTitle,
+        howToUse: `Trace one small concrete input-to-output example for "${ctx.cleanTitle}" before finalizing your query or design.`,
+        whatItIs: cleanPrompt || ctx.cleanTitle,
+        whyUsed: `Prevents silent miscalculations or brittle assumptions inside "${ctx.cleanTitle}".`,
+        whatIsUsed: meaningfulTags.join(', ') || question.language || ctx.domainLabel,
+        howUsed: `Verify input structure, key invariants, and edge cases step-by-step for "${ctx.cleanTitle}".`,
+        whereUsed: `${ctx.domainLabel} interviews and day-to-day data platform engineering.`,
+        tradeOff: `Always test boundary cases—empty sets, \`NULL\` fields, ties, and peak volume bursts—before calling a solution complete.`,
+      });
+    }
   }
 
-  const trimmedGlossary = glossaryTerms.slice(0, 9);
+  const trimmedGlossary = glossaryTerms.slice(0, 8);
 
   const summary = patternGuide
     ? `Applies ${patternGuide.name}: ${patternGuide.mentalModel}`

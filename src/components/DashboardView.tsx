@@ -32,8 +32,6 @@ import {
   UserProgressState,
 } from '../types/platform';
 import {
-  ArrowRight,
-  BookOpen,
   CalendarClock,
   Check,
   ChevronDown,
@@ -43,7 +41,6 @@ import {
   Layers,
   Play,
   RotateCcw,
-  Sparkles,
   Sprout,
   Target,
   Trophy,
@@ -73,41 +70,43 @@ interface DashboardViewProps {
 }
 
 const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const BAR_GRADIENT_PAIRS: Array<[string, string]> = [
-  ['#F48C74', '#E06D53'],
-  ['#53B29E', '#2D7D6F'],
-  ['#F6BC66', '#D98C2B'],
-  ['#8EA8E8', '#5A78C9'],
-  ['#EB89AD', '#C95484'],
-  ['#73C29B', '#3E936D'],
-  ['#A794E8', '#7862C9'],
+// 7 Pastel Bar Colors matching image_35cea2.jpg: coral, gold, sage, terracotta, sky-blue, mint, lilac
+const PASTEL_BAR_COLORS = [
+  '#F29C85',
+  '#F5C96B',
+  '#95BD9D',
+  '#E3896B',
+  '#89B9D9',
+  '#88C9B3',
+  '#B3A2DE',
 ];
-const DONUT_COLORS = ['#E06D53', '#2D7D6F', '#D98C2B', '#6A82D1', '#C85C8E'];
+const DONUT_COLORS = ['#F29C85', '#5E8A7E', '#F5C96B', '#89B9D9', '#B3A2DE'];
 
-const ClayStarBadge3D: React.FC = () => (
-  <div
-    className="w-14 h-14 clay-squircle flex items-center justify-center shrink-0"
-    style={{
-      background: 'linear-gradient(145deg, #FDE29C, #F4B956)',
-    }}
-    aria-hidden="true"
-  >
-    <svg viewBox="0 0 64 64" className="w-9 h-9 drop-shadow-sm">
+const ClayStar3DSvg: React.FC = () => (
+  <div className="w-10 h-10 flex items-center justify-center shrink-0" aria-hidden="true">
+    <svg viewBox="0 0 64 64" className="w-9 h-9 drop-shadow-xs">
       <defs>
-        <linearGradient id="clayStarFace" x1="0.15" y1="0.1" x2="0.85" y2="0.95">
-          <stop offset="0%" stopColor="#FFF7D6" />
-          <stop offset="45%" stopColor="#FBBF24" />
-          <stop offset="100%" stopColor="#D97706" />
+        <linearGradient id="clayStarWarm" x1="0.15" y1="0.1" x2="0.85" y2="0.95">
+          <stop offset="0%" stopColor="#FFF5C4" />
+          <stop offset="50%" stopColor="#F8C548" />
+          <stop offset="100%" stopColor="#E09422" />
         </linearGradient>
       </defs>
       <path
         d="M32 7.5 L39.2 22.1 L55.3 24.4 L43.6 35.8 L46.4 51.8 L32 44.2 L17.6 51.8 L20.4 35.8 L8.7 24.4 L24.8 22.1 Z"
-        fill="url(#clayStarFace)"
-        stroke="#B45309"
+        fill="url(#clayStarWarm)"
+        stroke="#C47C16"
         strokeWidth="2"
         strokeLinejoin="round"
       />
-      <ellipse cx="26" cy="22" rx="4.5" ry="2.2" transform="rotate(-24 26 22)" fill="rgba(255,255,255,0.68)" />
+      <ellipse
+        cx="26"
+        cy="22"
+        rx="4"
+        ry="2"
+        transform="rotate(-24 26 22)"
+        fill="rgba(255,255,255,0.72)"
+      />
     </svg>
   </div>
 );
@@ -126,8 +125,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onStartSm2Review,
 }) => {
   const [chartRange, setChartRange] = useState<'this-week' | 'last-week' | '30-day'>('this-week');
+  const [bannerRoleId, setBannerRoleId] = useState<CompanyRoleId>('data-engineer');
   const [heroImgFailed, setHeroImgFailed] = useState(false);
   const [plantImgFailed, setPlantImgFailed] = useState(false);
+  const [sceneImgFailed, setSceneImgFailed] = useState(false);
 
   const solvedSet = useMemo(() => new Set(progress.solvedQuestionIds), [progress.solvedQuestionIds]);
 
@@ -195,6 +196,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     const today = new Date();
     const offsetWeeks = chartRange === 'last-week' ? 7 : 0;
     const totalActivitySum = Object.values(progress.activityDates || {}).reduce((a, b) => a + b, 0);
+    const baselineHours = [2.6, 4.2, 3.1, 5.1, 4.4, 3.5, 2.1];
 
     return WEEKDAY_LABELS.map((day, idx) => {
       const d = new Date(today);
@@ -204,40 +206,63 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       const recorded = progress.activityDates?.[iso] || 0;
 
       if (chartRange === '30-day') {
-        const avgVal = Math.max(
+        const drills = Math.max(
           recorded,
           Math.round((totalActivitySum / 7) * 0.8) || [4, 6, 5, 7, 5, 8, 6][idx]
         );
-        return { day, solved: avgVal, mins: avgVal * 15 };
+        const hours = Math.min(6, Math.max(0.8, Number((drills * 0.68).toFixed(1))));
+        return { day, hours, drills };
       }
 
-      const value =
-        recorded > 0 ? recorded : totalActivitySum === 0 ? [3, 5, 4, 6, 5, 4, 2][idx] : 0;
-      return {
-        day,
-        solved: value,
-        mins: value * 14,
-      };
+      const drills =
+        recorded > 0 ? recorded : totalActivitySum === 0 ? [4, 6, 5, 7, 6, 5, 3][idx] : 0;
+      const hours =
+        recorded > 0
+          ? Math.min(6, Math.max(0.6, Number((recorded * 0.65).toFixed(1))))
+          : totalActivitySum === 0
+          ? baselineHours[idx]
+          : 0.25;
+      return { day, hours, drills };
     });
   }, [chartRange, progress.activityDates]);
 
   const coverageDonutData = useMemo(() => {
-    const groups: Array<{ name: string; tracks: TrackId[] }> = [
-      { name: 'SQL & Tuning', tracks: ['sql', 'leetcode-sql', 'neetcode-sql'] },
-      { name: 'Python & DSA', tracks: ['python', 'dsa', 'leetneet'] },
-      { name: 'Spark & DataOps', tracks: ['pyspark', 'dataops', 'databricks'] },
-      { name: 'Modeling & Cloud', tracks: ['modeling', 'sysdesign', 'geospatial', 'cloud'] },
-      { name: 'GenAI & Concepts', tracks: ['genai', 'mlfeatures', 'concepts', 'behavioral'] },
+    const groups: Array<{ name: string; tracks: TrackId[]; fallbackWeight: number }> = [
+      { name: 'SQL & Tuning', tracks: ['sql', 'leetcode-sql', 'neetcode-sql'], fallbackWeight: 28 },
+      { name: 'Python & DSA', tracks: ['python', 'dsa', 'leetneet'], fallbackWeight: 24 },
+      { name: 'Spark & DataOps', tracks: ['pyspark', 'dataops', 'databricks'], fallbackWeight: 18 },
+      {
+        name: 'Modeling & Cloud',
+        tracks: ['modeling', 'sysdesign', 'geospatial', 'cloud'],
+        fallbackWeight: 17,
+      },
+      {
+        name: 'GenAI & Concepts',
+        tracks: ['genai', 'mlfeatures', 'concepts', 'behavioral'],
+        fallbackWeight: 13,
+      },
     ];
-    return groups.map((g, i) => {
+    const raw = groups.map((g, i) => {
       const pool = g.tracks.flatMap((tid) => QUESTIONS_BY_TRACK[tid] || []);
       const solved = pool.filter((q) => solvedSet.has(q.id)).length;
       return {
         name: g.name,
         total: pool.length,
         solved,
-        value: Math.max(solved, 0) || Math.max(8, Math.round(pool.length * 0.08)),
+        fallbackWeight: g.fallbackWeight,
         color: DONUT_COLORS[i],
+      };
+    });
+    const totalSolvedAll = raw.reduce((sum, r) => sum + r.solved, 0);
+    return raw.map((r) => {
+      const sharePct =
+        totalSolvedAll > 0
+          ? Math.max(1, Math.round((r.solved / totalSolvedAll) * 100))
+          : r.fallbackWeight;
+      return {
+        ...r,
+        value: totalSolvedAll > 0 ? Math.max(1, r.solved) : r.fallbackWeight,
+        sharePct,
       };
     });
   }, [solvedSet]);
@@ -251,7 +276,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const continueItems = useMemo(() => {
     const items: Array<{
       id: string;
-      badge: string;
       title: string;
       subtitle: string;
       squircleBg: string;
@@ -264,9 +288,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       const firstDue = sm2Items[0];
       items.push({
         id: `sm2-${firstDue.itemId}`,
-        badge: 'SM-2 Due',
         title: firstDue.title,
-        subtitle: `${firstDue.reason} · Review by ${firstDue.nextReviewDate}`,
+        subtitle: `SM-2 Review · ${firstDue.reason}`,
         squircleBg: 'var(--bg-kpi-2)',
         squircleText: 'var(--status-danger)',
         icon: <RotateCcw className="w-4 h-4" />,
@@ -280,9 +303,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     if (flaggedQ) {
       items.push({
         id: `rev-${flaggedQ.id}`,
-        badge: 'Needs Revision',
         title: flaggedQ.title,
-        subtitle: `${flaggedQ.concept} · ${flaggedQ.difficulty}`,
+        subtitle: `Needs Revision · ${flaggedQ.concept}`,
         squircleBg: 'var(--bg-kpi-3)',
         squircleText: 'var(--status-warn)',
         icon: <Target className="w-4 h-4" />,
@@ -300,23 +322,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     if (savedQ && !items.some((i) => i.title === savedQ.title)) {
       items.push({
         id: `saved-${savedQ.id}`,
-        badge: 'Resume',
         title: savedQ.title,
-        subtitle: `${savedQ.company} · ${savedQ.concept}`,
+        subtitle: `Resume · ${savedQ.concept}`,
         squircleBg: 'var(--bg-kpi-1)',
         squircleText: 'var(--status-success)',
         icon: <Database className="w-4 h-4" />,
-        action: () =>
-          onOpenQuestion(savedQ, progress.lastActiveContext?.tab || 'bank'),
+        action: () => onOpenQuestion(savedQ, progress.lastActiveContext?.tab || 'bank'),
       });
     }
 
-    if (sqlNext && items.length < 4) {
+    if (sqlNext && items.length < 3) {
       items.push({
         id: `sql-${sqlNext.id}`,
-        badge: 'SQL Drill',
         title: sqlNext.title,
-        subtitle: `${sqlNext.concept} · ${sqlNext.difficulty}`,
+        subtitle: `SQL · ${sqlNext.concept}`,
         squircleBg: 'var(--bg-kpi-4)',
         squircleText: 'var(--accent-secondary)',
         icon: <Database className="w-4 h-4" />,
@@ -324,12 +343,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       });
     }
 
-    if (pyNext && items.length < 4) {
+    if (pyNext && items.length < 3) {
       items.push({
         id: `py-${pyNext.id}`,
-        badge: 'Python ETL',
         title: pyNext.title,
-        subtitle: `${pyNext.concept} · ${pyNext.difficulty}`,
+        subtitle: `Python ETL · ${pyNext.concept}`,
         squircleBg: 'var(--bg-kpi-1)',
         squircleText: 'var(--status-success)',
         icon: <Code2 className="w-4 h-4" />,
@@ -337,20 +355,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       });
     }
 
-    if (sdNext && items.length < 4) {
+    if (sdNext && items.length < 3) {
       items.push({
         id: `sd-${sdNext.id}`,
-        badge: 'System Design',
         title: sdNext.title,
-        subtitle: `${sdNext.concept} · Architecture`,
+        subtitle: `System Design · ${sdNext.concept}`,
         squircleBg: 'var(--bg-kpi-3)',
-        squircleText: 'var(--accent-primary)',
+        squircleText: 'var(--accent-ink)',
         icon: <Layers className="w-4 h-4" />,
         action: () => onOpenQuestion(sdNext, 'bank'),
       });
     }
 
-    return items.slice(0, 4);
+    return items.slice(0, 3);
   }, [sm2Items, progress, questionLookup, solvedSet, onStartSm2Review, onOpenQuestion]);
 
   const weakTrackIds = useMemo(() => {
@@ -382,6 +399,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     });
   }, [solvedSet, progress.mcqAnswers]);
 
+  const selectedBannerRole = useMemo(
+    () => googleRoles.find((r) => r.roleId === bannerRoleId) || googleRoles[0],
+    [googleRoles, bannerRoleId]
+  );
+
   const handleContinueStudying = () => {
     const savedId = progress.lastActiveContext?.questionId;
     const savedQ = savedId ? questionLookup.get(savedId) : undefined;
@@ -399,261 +421,171 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
-      {/* 1. Reference-Locked Hero Banner: Left 3D Illustration + Headline/CTA + Right Desk Plant */}
+    <div className="space-y-4">
+      {/* 1. Soft Peach Hero Banner (#F7D5BE, ~24px radius, 3D Avatar Left + Right Stack + Bottom-Right Potted Plant) */}
       <motion.section
         initial={{ opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-        className="clay-hero p-5 sm:p-6 relative overflow-hidden"
+        className="clay-hero px-5 py-5 sm:px-6 relative overflow-hidden"
       >
-        <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-5">
-          {/* Left 3D Study Illustration */}
-          <div className="lg:col-span-3 flex justify-center lg:justify-start">
-            <div className="w-full max-w-[230px] aspect-[4/3] rounded-[20px] overflow-hidden clay-squircle bg-elevated relative">
-              {!heroImgFailed ? (
-                <img
-                  src="/src/assets/images/hero_study_desk_3d_1796571379261.jpg"
-                  alt="3D claymorphic data engineering study desk with charts and database blocks"
-                  referrerPolicy="no-referrer"
-                  onError={() => setHeroImgFailed(true)}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <div className="w-full h-full flex flex-col items-center justify-center gap-2 p-4 text-center bg-secondary">
-                  <Database className="w-8 h-8 text-accent" />
-                  <span className="text-xs font-bold text-primary">DataForge DE Desk</span>
-                </div>
-              )}
-            </div>
+        <div className="flex flex-col md:flex-row items-center gap-5">
+          {/* Left-Center 3D Character Avatar */}
+          <div className="w-[126px] h-[126px] rounded-[24px] overflow-hidden bg-elevated/85 p-1.5 clay-squircle shrink-0">
+            {!heroImgFailed ? (
+              <img
+                src="/src/assets/images/avatar_divya_3d_1796571379183.jpg"
+                alt="3D character avatar ready for Google interview prep"
+                referrerPolicy="no-referrer"
+                onError={() => setHeroImgFailed(true)}
+                className="w-full h-full object-cover rounded-[18px]"
+              />
+            ) : (
+              <div className="w-full h-full flex flex-col items-center justify-center gap-1 bg-secondary rounded-[18px]">
+                <Database className="w-7 h-7 text-accent" />
+                <span className="text-[11px] font-bold text-primary">DataForge DE</span>
+              </div>
+            )}
           </div>
 
-          {/* Center Headline + Subcopy + Chunky Pill CTAs */}
-          <div className="lg:col-span-7 space-y-3 text-center lg:text-left">
-            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2 text-xs font-semibold text-muted tabular-nums">
-              <span>{daysLeft} Days to Target</span>
-              <span aria-hidden="true">·</span>
-              <span>{activeHorizon}-Day Plan</span>
-              <span aria-hidden="true">·</span>
-              <span>Goal {progress.dailyTarget || 5} drills/day</span>
-            </div>
-
-            <h2 className="font-display text-2xl sm:text-3xl font-extrabold text-primary tracking-tight [text-wrap:balance]">
-              Welcome back, Divya — your interview workspace is ready.
+          {/* Right-Aligned / Right-Side Stack */}
+          <div className="flex-1 text-center md:text-left space-y-2 md:pr-20">
+            <h2 className="font-display text-xl sm:text-[23px] font-extrabold text-primary tracking-tight [text-wrap:balance]">
+              Ready for Google, Divya! ☀️
             </h2>
 
-            <p className="text-xs sm:text-sm text-muted leading-relaxed max-w-2xl mx-auto lg:mx-0">
-              Practice SQL query tuning, Python &amp; LeetNeet patterns, Kimball star schemas, Vertex AI RAG design, and timed Google DE &amp; Cloud Engineer loops.
+            <p className="text-xs text-muted leading-relaxed max-w-lg mx-auto md:mx-0">
+              Master SQL window tuning, Python &amp; LeetNeet patterns, Kimball data modeling, and timed Google DE &amp; Cloud Engineer loops.
             </p>
 
-            <div className="flex flex-wrap items-center justify-center lg:justify-start gap-2.5 pt-1">
+            <div className="flex flex-wrap items-center justify-center md:justify-start gap-2 pt-1">
               <button
                 type="button"
                 onClick={handleContinueStudying}
-                className="clay-btn-coral px-5 py-2.5 text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer"
+                className="clay-btn-coral px-4 py-2 text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
               >
-                <Play className="w-4 h-4 fill-current" />
+                <Play className="w-3.5 h-3.5 fill-current" />
                 <span>Continue Studying</span>
               </button>
 
               <button
                 type="button"
                 onClick={onOpenStudyPlan}
-                className="clay-pill px-4 py-2.5 text-xs font-bold text-primary inline-flex items-center gap-1.5 cursor-pointer"
+                className="clay-pill px-3.5 py-2 text-xs font-bold text-primary inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <CalendarClock className="w-3.5 h-3.5 text-accent" />
-                <span>Study Plan</span>
+                <span>{activeHorizon}-Day Plan</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => onLaunchWeakSpotMock(weakTrackIds)}
-                className="clay-pill px-4 py-2.5 text-xs font-bold text-primary inline-flex items-center gap-1.5 cursor-pointer"
+                className="clay-pill px-3.5 py-2 text-xs font-bold text-primary inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
               >
                 <Zap className="w-3.5 h-3.5 text-accent" />
                 <span>Weak-Spot Mock</span>
               </button>
             </div>
           </div>
+        </div>
 
-          {/* Right 3D Desk Plant */}
-          <div className="hidden lg:flex lg:col-span-2 justify-end">
-            <div className="w-28 xl:w-32 aspect-square rounded-[22px] overflow-hidden clay-squircle bg-elevated shrink-0">
-              {!plantImgFailed ? (
-                <img
-                  src="/src/assets/images/hero_desk_plant_3d_1796571379167.jpg"
-                  alt="3D claymorphic succulent desk plant"
-                  referrerPolicy="no-referrer"
-                  onError={() => setPlantImgFailed(true)}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center bg-secondary">
-                  <Sprout className="w-8 h-8 text-accent" />
-                </div>
-              )}
+        {/* Bottom-Right Small 3D Potted Plant */}
+        <div className="hidden md:block absolute right-4 bottom-3 w-[74px] h-[74px] rounded-[18px] overflow-hidden clay-squircle bg-elevated/90">
+          {!plantImgFailed ? (
+            <img
+              src="/src/assets/images/hero_desk_plant_3d_1796571379167.jpg"
+              alt="3D desk succulent plant"
+              referrerPolicy="no-referrer"
+              onError={() => setPlantImgFailed(true)}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center bg-secondary">
+              <Sprout className="w-6 h-6 text-accent" />
             </div>
-          </div>
+          )}
         </div>
       </motion.section>
 
-      {/* 2. 4-Card Top KPI Strip (Sage / Peach / Butter / Powder-Blue Clay Tiles) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        {/* KPI 1: Overall Progress */}
+      {/* 2. 4 Centered KPI Cards (Equal 4-Column Row: Pale Sage, Blush Peach, Warm Butter, Soft Ice-Blue) */}
+      <div className="ref-stats-grid">
         <button
           type="button"
           onClick={onOpenStudyPlan}
-          className="clay-kpi-1 p-5 text-left transition-transform hover:-translate-y-0.5 cursor-pointer group"
+          className="clay-kpi-1 py-4 px-3 flex flex-col items-center justify-center text-center transition-transform hover:-translate-y-0.5 cursor-pointer"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold tracking-wide text-muted">
-              Overall Progress
-            </span>
-            <div className="w-10 h-10 clay-squircle bg-elevated flex items-center justify-center text-accent shrink-0">
-              <Target className="w-4 h-4" />
-            </div>
+          <div className="w-10 h-10 clay-squircle bg-elevated flex items-center justify-center text-accent mb-2">
+            <Target className="w-4 h-4" />
           </div>
-          <div className="mt-3 flex items-baseline gap-2 tabular-nums">
-            <span className="font-display text-3xl font-extrabold text-primary">
-              {overallProgressPct}%
-            </span>
-            <span className="text-xs font-semibold text-muted">
-              +{solvedCount} solved
-            </span>
-          </div>
-          <div className="mt-3 h-2.5 w-full rounded-full clay-inset overflow-hidden p-0.5">
-            <div
-              className="h-full rounded-full transition-all duration-300"
-              style={{
-                width: `${Math.max(8, overallProgressPct)}%`,
-                background: 'linear-gradient(90deg, var(--accent-secondary), var(--accent-primary))',
-              }}
-            />
-          </div>
-          <p className="mt-2.5 text-[11px] font-medium text-muted group-hover:text-primary transition-colors">
-            {activeHorizon}-day plan · {completedPlanCount}/{horizonTasks.length} checkpoints
-          </p>
+          <span className="text-[11.5px] font-semibold text-muted">Overall Progress</span>
+          <span className="font-display text-[22px] font-extrabold text-primary tabular-nums leading-tight mt-0.5">
+            {overallProgressPct}%
+          </span>
+          <span className="text-[10.5px] font-medium text-muted tabular-nums mt-0.5">
+            {completedPlanCount}/{horizonTasks.length} plan tasks
+          </span>
         </button>
 
-        {/* KPI 2: Problems Solved */}
         <button
           type="button"
           onClick={() => onSelectTrack('sql')}
-          className="clay-kpi-2 p-5 text-left transition-transform hover:-translate-y-0.5 cursor-pointer group"
+          className="clay-kpi-2 py-4 px-3 flex flex-col items-center justify-center text-center transition-transform hover:-translate-y-0.5 cursor-pointer"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold tracking-wide text-muted">
-              Problems Solved
-            </span>
-            <div className="w-10 h-10 clay-squircle bg-elevated flex items-center justify-center text-accent shrink-0">
-              <Check className="w-4 h-4 stroke-[3]" />
-            </div>
+          <div className="w-10 h-10 clay-squircle bg-elevated flex items-center justify-center text-accent mb-2">
+            <Check className="w-4 h-4 stroke-[2.6]" />
           </div>
-          <div className="mt-3 flex items-baseline gap-2 tabular-nums">
-            <span className="font-display text-3xl font-extrabold text-primary">
-              {solvedCount}
-            </span>
-            <span className="text-xs font-semibold text-muted">
-              / {totalBankCount.toLocaleString()} · {googleMcqAnswered} MCQs
-            </span>
-          </div>
-          <div className="mt-3 h-2.5 w-full rounded-full clay-inset overflow-hidden p-0.5">
-            <div
-              className="h-full rounded-full transition-all duration-300"
-              style={{
-                width: `${Math.max(6, Math.round((solvedCount / Math.max(1, totalBankCount)) * 100))}%`,
-                background: 'var(--accent-primary)',
-              }}
-            />
-          </div>
-          <p className="mt-2.5 text-[11px] font-medium text-muted group-hover:text-primary transition-colors">
-            SQL, Python, LeetNeet, Spark &amp; Cloud
-          </p>
+          <span className="text-[11.5px] font-semibold text-muted">Problems Solved</span>
+          <span className="font-display text-[22px] font-extrabold text-primary tabular-nums leading-tight mt-0.5">
+            {solvedCount}
+          </span>
+          <span className="text-[10.5px] font-medium text-muted tabular-nums mt-0.5">
+            of {totalBankCount.toLocaleString()} drills
+          </span>
         </button>
 
-        {/* KPI 3: Study Streak */}
         <button
           type="button"
           onClick={onOpenStudyPlan}
-          className="clay-kpi-3 p-5 text-left transition-transform hover:-translate-y-0.5 cursor-pointer group"
+          className="clay-kpi-3 py-4 px-3 flex flex-col items-center justify-center text-center transition-transform hover:-translate-y-0.5 cursor-pointer"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold tracking-wide text-muted">
-              Study Streak
-            </span>
-            <div className="w-10 h-10 clay-squircle bg-elevated flex items-center justify-center text-accent shrink-0">
-              <Flame className="w-4 h-4 animate-flame-glow" />
-            </div>
+          <div className="w-10 h-10 clay-squircle bg-elevated flex items-center justify-center text-accent mb-2">
+            <Flame className="w-4 h-4 animate-flame-glow" />
           </div>
-          <div className="mt-3 flex items-baseline gap-2 tabular-nums">
-            <span className="font-display text-3xl font-extrabold text-primary">
-              {progress.streakDays}d
-            </span>
-            <span className="text-xs font-semibold text-muted">
-              Best {progress.longestStreakDays}d
-            </span>
-          </div>
-          <div className="mt-3 h-2.5 w-full rounded-full clay-inset overflow-hidden p-0.5">
-            <div
-              className="h-full rounded-full transition-all duration-300"
-              style={{
-                width: `${Math.min(100, Math.max(12, progress.streakDays * 10))}%`,
-                background: 'linear-gradient(90deg, #F59E0B, var(--accent-primary))',
-              }}
-            />
-          </div>
-          <p className="mt-2.5 text-[11px] font-medium text-muted group-hover:text-primary transition-colors">
-            Target {progress.dailyTarget || 5} drills/day · {daysLeft}d left
-          </p>
+          <span className="text-[11.5px] font-semibold text-muted">Study Streak</span>
+          <span className="font-display text-[22px] font-extrabold text-primary tabular-nums leading-tight mt-0.5">
+            {progress.streakDays} Days
+          </span>
+          <span className="text-[10.5px] font-medium text-muted tabular-nums mt-0.5">
+            Best {progress.longestStreakDays}d · {daysLeft}d left
+          </span>
         </button>
 
-        {/* KPI 4: Mock Interviews */}
         <button
           type="button"
           onClick={onOpenAssessments}
-          className="clay-kpi-4 p-5 text-left transition-transform hover:-translate-y-0.5 cursor-pointer group"
+          className="clay-kpi-4 py-4 px-3 flex flex-col items-center justify-center text-center transition-transform hover:-translate-y-0.5 cursor-pointer"
         >
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold tracking-wide text-muted">
-              Mock Interviews
-            </span>
-            <div className="w-10 h-10 clay-squircle bg-elevated flex items-center justify-center text-accent shrink-0">
-              <Trophy className="w-4 h-4" />
-            </div>
+          <div className="w-10 h-10 clay-squircle bg-elevated flex items-center justify-center text-accent mb-2">
+            <Trophy className="w-4 h-4" />
           </div>
-          <div className="mt-3 flex items-baseline gap-2 tabular-nums">
-            <span className="font-display text-3xl font-extrabold text-primary">
-              {mockCount}
-            </span>
-            <span className="text-xs font-semibold text-muted">/ 50 loops</span>
-          </div>
-          <div className="mt-3 h-2.5 w-full rounded-full clay-inset overflow-hidden p-0.5">
-            <div
-              className="h-full rounded-full transition-all duration-300"
-              style={{
-                width: `${Math.max(8, Math.round((mockCount / 50) * 100))}%`,
-                background: 'var(--accent-secondary)',
-              }}
-            />
-          </div>
-          <p className="mt-2.5 text-[11px] font-medium text-muted group-hover:text-primary transition-colors">
-            Next scheduled: <strong className="text-primary">{nextRecommendedMockDate}</strong>
-          </p>
+          <span className="text-[11.5px] font-semibold text-muted">Mock Interviews</span>
+          <span className="font-display text-[22px] font-extrabold text-primary tabular-nums leading-tight mt-0.5">
+            {mockCount}
+          </span>
+          <span className="text-[10.5px] font-medium text-muted tabular-nums mt-0.5">
+            Next due {nextRecommendedMockDate}
+          </span>
         </button>
       </div>
 
-      {/* 3. 2-Column Chart Row (Rounded 3D Bar Chart + Donut Chart with Legend) */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        <div className="xl:col-span-7 clay-card p-6 flex flex-col justify-between">
-          <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-            <div>
-              <h3 className="font-display text-lg font-bold text-primary">
-                Weekly Practice Overview
-              </h3>
-              <p className="text-xs text-muted">
-                Daily questions &amp; MCQ drills across SQL, Python &amp; System Design
-              </p>
-            </div>
+      {/* 3. 2-Column Chart Row (1.12fr : 0.88fr): Weekly Study Hours + Subject Coverage Donut */}
+      <div className="ref-charts-row">
+        {/* Left Card (#FFFDF9): Thin Rounded Pastel Bars with 6h/4h/2h Guides */}
+        <div className="clay-chart p-5 flex flex-col justify-between">
+          <div className="flex items-center justify-between gap-2 mb-3">
+            <h3 className="font-display text-[15px] font-extrabold text-primary">
+              Weekly Study Hours
+            </h3>
             <div className="relative">
               <select
                 aria-label="Select weekly chart timeframe"
@@ -661,62 +593,57 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 onChange={(e) =>
                   setChartRange(e.target.value as 'this-week' | 'last-week' | '30-day')
                 }
-                className="clay-pill appearance-none pl-3.5 pr-8 py-1.5 text-xs font-bold text-primary cursor-pointer focus:outline-none"
+                className="clay-pill appearance-none pl-3 pr-7 py-1 text-[11px] font-semibold text-primary cursor-pointer focus:outline-none"
               >
                 <option value="this-week">This Week</option>
                 <option value="last-week">Last Week</option>
                 <option value="30-day">30-Day Pace</option>
               </select>
-              <ChevronDown className="w-3.5 h-3.5 text-muted pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
+              <ChevronDown className="w-3 h-3 text-muted pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2" />
             </div>
           </div>
 
-          <div className="h-60 w-full clay-inset p-3.5">
+          <div className="h-[178px] w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={weeklyBarData} margin={{ top: 10, right: 8, left: -20, bottom: 0 }}>
-                <defs>
-                  {BAR_GRADIENT_PAIRS.map(([lightStop, darkStop], i) => (
-                    <linearGradient
-                      key={`clay-bar-grad-${i}`}
-                      id={`clayBarGrad${i}`}
-                      x1="0"
-                      y1="0"
-                      x2="0.2"
-                      y2="1"
-                    >
-                      <stop offset="0%" stopColor={lightStop} />
-                      <stop offset="100%" stopColor={darkStop} />
-                    </linearGradient>
-                  ))}
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border-subtle)" />
+              <BarChart data={weeklyBarData} margin={{ top: 8, right: 8, left: -24, bottom: 0 }}>
+                <CartesianGrid
+                  strokeDasharray="3 4"
+                  vertical={false}
+                  stroke="var(--border-subtle)"
+                />
                 <XAxis
                   dataKey="day"
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fill: 'var(--text-secondary)', fontSize: 12, fontWeight: 600 }}
+                  tick={{ fill: 'var(--text-secondary)', fontSize: 11, fontWeight: 600 }}
                 />
                 <YAxis
+                  domain={[0, 6]}
+                  ticks={[2, 4, 6]}
+                  tickFormatter={(v) => `${v}h`}
                   axisLine={false}
                   tickLine={false}
-                  tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
-                  allowDecimals={false}
+                  tick={{ fill: 'var(--text-secondary)', fontSize: 10.5 }}
                 />
                 <Tooltip
-                  cursor={{ fill: 'rgba(128, 128, 128, 0.08)' }}
+                  cursor={{ fill: 'rgba(133, 118, 103, 0.06)' }}
+                  formatter={(value, _name, item) => {
+                    const drills = (item as { payload?: { drills?: number } })?.payload?.drills ?? 0;
+                    return [`${value}h (${drills} drills)`, 'Study'];
+                  }}
                   contentStyle={{
                     backgroundColor: 'var(--bg-elevated)',
-                    borderRadius: '16px',
+                    borderRadius: '14px',
                     border: '1px solid var(--border-subtle)',
-                    fontSize: '12px',
+                    fontSize: '11px',
                     color: 'var(--text-primary)',
                   }}
                 />
-                <Bar dataKey="solved" name="Drills" radius={[12, 12, 6, 6]} maxBarSize={36}>
+                <Bar dataKey="hours" radius={[8, 8, 8, 8]} barSize={16}>
                   {weeklyBarData.map((_, index) => (
                     <Cell
                       key={`bar-${index}`}
-                      fill={`url(#clayBarGrad${index % BAR_GRADIENT_PAIRS.length})`}
+                      fill={PASTEL_BAR_COLORS[index % PASTEL_BAR_COLORS.length]}
                     />
                   ))}
                 </Bar>
@@ -725,75 +652,79 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        <div className="xl:col-span-5 clay-card p-6 flex flex-col justify-between">
+        {/* Right Card (#FFFDF9): Clean Pastel Donut Left + 5-Row % Legend Right */}
+        <div className="clay-chart p-5 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2 mb-3">
-            <div>
-              <h3 className="font-display text-lg font-bold text-primary">
-                Subject Coverage Breakdown
-              </h3>
-              <p className="text-xs text-muted tabular-nums">
-                {solvedCount.toLocaleString()} of {totalBankCount.toLocaleString()} core questions · 15+ Modules
-              </p>
-            </div>
+            <h3 className="font-display text-[15px] font-extrabold text-primary truncate">
+              Subject Coverage
+            </h3>
             <button
               type="button"
               onClick={() => onSelectTrack('sql')}
-              className="clay-pill px-3 py-1 text-[11px] font-bold text-accent cursor-pointer whitespace-nowrap"
+              className="text-[11px] font-semibold text-muted hover:text-primary cursor-pointer whitespace-nowrap shrink-0"
             >
-              See All
+              {solvedCount}/{totalBankCount}
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 items-center gap-3 clay-inset p-3.5">
-            <div className="h-52 w-full">
+          <div className="grid grid-cols-1 sm:grid-cols-[136px_1fr] items-center gap-3 flex-1">
+            <div className="h-[136px] w-[136px] mx-auto relative">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
                     data={coverageDonutData}
                     dataKey="value"
                     nameKey="name"
-                    innerRadius={48}
-                    outerRadius={78}
-                    paddingAngle={4}
+                    innerRadius={39}
+                    outerRadius={58}
+                    paddingAngle={3}
                     cornerRadius={6}
-                    stroke="var(--bg-card)"
-                    strokeWidth={3}
+                    stroke="var(--bg-chart)"
+                    strokeWidth={2}
                   >
                     {coverageDonutData.map((entry, idx) => (
                       <Cell key={`slice-${idx}`} fill={entry.color} />
                     ))}
                   </Pie>
                   <Tooltip
-                    formatter={(val, _name, item) => {
-                      const payload = (item as { payload?: { solved?: number; total?: number } })?.payload;
-                      return payload?.total !== undefined
-                        ? [`${payload.solved ?? 0}/${payload.total} solved`, 'Coverage']
-                        : [String(val ?? ''), 'Coverage'];
+                    formatter={(_val, _name, item) => {
+                      const payload = (item as {
+                        payload?: { solved?: number; total?: number; sharePct?: number };
+                      })?.payload;
+                      return payload
+                        ? [`${payload.sharePct ?? 0}% (${payload.solved ?? 0}/${payload.total ?? 0})`, 'Share']
+                        : ['', 'Share'];
                     }}
                     contentStyle={{
                       backgroundColor: 'var(--bg-elevated)',
-                      borderRadius: '16px',
+                      borderRadius: '14px',
                       border: '1px solid var(--border-subtle)',
                       color: 'var(--text-primary)',
-                      fontSize: '12px',
+                      fontSize: '11px',
                     }}
                   />
                 </PieChart>
               </ResponsiveContainer>
+              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                <span className="font-display text-sm font-extrabold text-primary tabular-nums">
+                  {overallProgressPct}%
+                </span>
+                <span className="text-[9.5px] font-medium text-muted">Ready</span>
+              </div>
             </div>
 
-            <div className="space-y-2.5 pr-1">
+            <div className="space-y-2">
               {coverageDonutData.map((slice) => (
-                <div key={slice.name} className="flex items-center justify-between gap-2 text-xs">
+                <div key={slice.name} className="flex items-center justify-between gap-2 text-[11.5px]">
                   <div className="flex items-center gap-2 min-w-0">
                     <span
-                      className="w-3 h-3 rounded-full shrink-0"
+                      className="w-2.5 h-2.5 rounded-full shrink-0"
                       style={{ backgroundColor: slice.color }}
                     />
-                    <span className="truncate font-semibold text-primary">{slice.name}</span>
+                    <span className="truncate font-medium text-primary">{slice.name}</span>
                   </div>
-                  <span className="font-mono text-[11px] font-bold text-muted tabular-nums shrink-0">
-                    {slice.solved}/{slice.total}
+                  <span className="font-mono text-[11px] font-bold text-primary tabular-nums shrink-0">
+                    {slice.sharePct}%
                   </span>
                 </div>
               ))}
@@ -802,22 +733,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* 4. 2-Column List / Feature Row with "See All" Pills and Circular ▶ Action Buttons */}
-      <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
-        <div className="xl:col-span-6 clay-card p-6 space-y-4">
+      {/* 4. 2-Column Lower Row: 3 Stacked Rows with Mint Play Circles + Cozy Google Scene Card */}
+      <div className="ref-lower-row">
+        <div className="clay-card p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <div>
-              <h3 className="font-display text-lg font-bold text-primary">
-                Continue Practicing &amp; Revisions
-              </h3>
-              <p className="text-xs text-muted tabular-nums">
-                {sm2Items.length} SM-2 due · Jump straight into Solve mode
-              </p>
-            </div>
+            <h3 className="font-display text-[15px] font-extrabold text-primary">
+              Continue Practicing
+            </h3>
             <button
               type="button"
               onClick={onOpenAssessments}
-              className="clay-pill px-3.5 py-1.5 text-xs font-bold text-accent cursor-pointer whitespace-nowrap"
+              className="clay-pill px-3 py-1 text-[11px] font-semibold text-muted hover:text-primary cursor-pointer whitespace-nowrap"
             >
               See All
             </button>
@@ -827,7 +753,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             {continueItems.map((item) => (
               <div
                 key={item.id}
-                className="clay-inset px-3.5 py-3 flex items-center justify-between gap-3 transition-colors hover:border-accent/50"
+                className="flex items-center justify-between gap-3 py-1.5 px-2 rounded-2xl hover:bg-secondary/70 transition-colors"
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div
@@ -840,13 +766,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     {item.icon}
                   </div>
                   <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-bold text-primary truncate">
+                    <div className="text-[12.5px] font-bold text-primary truncate">
                       {item.title}
                     </div>
-                    <div className="text-[11px] text-muted truncate mt-0.5 flex items-center gap-1.5">
-                      <span className="font-semibold text-accent">{item.badge}</span>
-                      <span aria-hidden="true">·</span>
-                      <span className="truncate">{item.subtitle}</span>
+                    <div className="text-[11px] text-muted truncate mt-0.5">
+                      {item.subtitle}
                     </div>
                   </div>
                 </div>
@@ -855,7 +779,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   type="button"
                   onClick={item.action}
                   aria-label={`Play ${item.title}`}
-                  className="clay-btn-coral w-9 h-9 rounded-full flex items-center justify-center shrink-0 cursor-pointer"
+                  className="clay-play-mint cursor-pointer"
                 >
                   <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
                 </button>
@@ -864,121 +788,118 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </div>
 
-        <div className="xl:col-span-6 clay-card p-6 space-y-4">
+        <div className="clay-card p-5 space-y-3 flex flex-col justify-between">
           <div className="flex items-center justify-between gap-2">
-            <div>
-              <h3 className="font-display text-lg font-bold text-primary">
-                Google Target Roles
-              </h3>
-              <p className="text-xs text-muted">
-                Role-specific rounds, 100 Role MCQs &amp; RRK pillars
-              </p>
-            </div>
+            <h3 className="font-display text-[15px] font-extrabold text-primary">
+              Google Target Roles
+            </h3>
             <button
               type="button"
               onClick={() => onOpenCareerTracks('tier1')}
-              className="clay-pill px-3.5 py-1.5 text-xs font-bold text-accent cursor-pointer whitespace-nowrap"
+              className="clay-pill px-3 py-1 text-[11px] font-semibold text-muted hover:text-primary cursor-pointer whitespace-nowrap"
             >
               See All
             </button>
           </div>
 
-          <div className="space-y-3">
-            {googleRoles.map((role, idx) => (
-              <div
-                key={role.roleId}
-                className="clay-inset p-4 flex items-center justify-between gap-3"
+          {/* Wide Soft-Tinted Scene Banner (#D7E6D8 / #DCE7EE) with Cozy Illustration + White Caption + Bottom-Right Play */}
+          <div
+            className="relative rounded-[20px] overflow-hidden min-h-[176px] p-4 flex flex-col justify-between border border-[var(--rim-highlight)]"
+            style={{
+              backgroundColor: '#D7E6D8',
+            }}
+          >
+            {!sceneImgFailed && (
+              <img
+                src="/src/assets/images/hero_study_desk_3d_1796571379261.jpg"
+                alt="Cozy 3D Google data engineering study scene"
+                referrerPolicy="no-referrer"
+                onError={() => setSceneImgFailed(true)}
+                className="absolute inset-0 w-full h-full object-cover opacity-85"
+              />
+            )}
+            <div
+              className="absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(180deg, rgba(215, 230, 216, 0.25) 0%, rgba(40, 52, 46, 0.72) 100%)',
+              }}
+            />
+
+            {/* Top Role Switcher Pills */}
+            <div className="relative z-10 flex flex-wrap items-center gap-1.5">
+              {googleRoles.map((r) => {
+                const active = r.roleId === selectedBannerRole.roleId;
+                return (
+                  <button
+                    key={r.roleId}
+                    type="button"
+                    onClick={() => setBannerRoleId(r.roleId)}
+                    className={`px-2.5 py-1 rounded-full text-[10.5px] font-bold transition-all cursor-pointer whitespace-nowrap ${
+                      active
+                        ? 'bg-[#FFFDF9] text-[#3E3125] shadow-xs'
+                        : 'bg-black/30 text-white/95 hover:bg-black/45'
+                    }`}
+                  >
+                    {r.roleId === 'data-engineer' ? 'Data Engineer' : 'Cloud & AI'}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => onOpenRoleMcqs(selectedBannerRole.roleId)}
+                className="px-2.5 py-1 rounded-full text-[10.5px] font-bold bg-black/30 text-white hover:bg-black/45 cursor-pointer whitespace-nowrap"
               >
-                <div className="space-y-2.5 min-w-0 flex-1">
-                  <div className="flex items-center gap-3">
-                    <div
-                      className="w-10 h-10 clay-squircle flex items-center justify-center shrink-0"
-                      style={{
-                        backgroundColor: idx === 0 ? 'var(--bg-kpi-1)' : 'var(--bg-kpi-4)',
-                        color: 'var(--accent-ink)',
-                      }}
-                    >
-                      {idx === 0 ? (
-                        <Database className="w-4 h-4" />
-                      ) : (
-                        <Sparkles className="w-4 h-4" />
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-sm font-extrabold text-primary truncate">
-                        Google · {role.spec.title}
-                      </div>
-                      <p className="text-[11px] text-muted truncate tabular-nums">
-                        {role.spec.targetLevels} · {role.spec.rounds.length} rounds · {role.solvedQ}/{role.totalQ} solved · {role.mcqDone}/{role.mcqTotal} MCQs
-                      </p>
-                    </div>
-                  </div>
+                100 MCQs
+              </button>
+            </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onOpenRoleMcqs(role.roleId)}
-                      className="clay-pill px-3 py-1 text-[11px] font-bold text-primary inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <BookOpen className="w-3 h-3 text-accent" />
-                      <span>100 MCQs</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onOpenCompanyWiseRole(role.roleId, 'role-related')}
-                      className="clay-pill px-3 py-1 text-[11px] font-bold text-primary inline-flex items-center gap-1.5 cursor-pointer"
-                    >
-                      <Layers className="w-3 h-3 text-accent" />
-                      <span>Role Related</span>
-                    </button>
-                  </div>
+            {/* Bottom-Left White Title + Count Caption + Bottom-Right Play Circle */}
+            <div className="relative z-10 flex items-end justify-between gap-3 pt-8">
+              <div className="min-w-0 text-white">
+                <div className="font-display text-sm sm:text-[15px] font-extrabold truncate drop-shadow-xs">
+                  Google · {selectedBannerRole.spec.title}
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => onOpenCompanyWiseRole(role.roleId, 'all')}
-                  aria-label={`Open ${role.spec.title} question bank`}
-                  className="clay-btn-teal w-10 h-10 rounded-full flex items-center justify-center shrink-0 cursor-pointer"
-                >
-                  <Play className="w-4 h-4 fill-current ml-0.5" />
-                </button>
+                <div className="text-[11px] text-white/90 tabular-nums mt-0.5">
+                  {selectedBannerRole.solvedQ}/{selectedBannerRole.totalQ} Questions ·{' '}
+                  {selectedBannerRole.mcqDone}/{selectedBannerRole.mcqTotal} Role MCQs
+                </div>
               </div>
-            ))}
+
+              <button
+                type="button"
+                onClick={() => onOpenCompanyWiseRole(selectedBannerRole.roleId, 'all')}
+                aria-label={`Open ${selectedBannerRole.spec.title} interview bank`}
+                className="w-9 h-9 rounded-full bg-[#FFFDF9] text-[#3E3125] flex items-center justify-center shrink-0 shadow-sm hover:scale-105 transition-transform cursor-pointer"
+              >
+                <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* 5. Bottom Banner Strip with 3D Star Badge and Pill CTA */}
-      <div className="clay-hero px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-4 min-w-0">
-          <ClayStarBadge3D />
+      {/* 5. Bottom Soft Sage-Mint Strip (#CFE0D5): 3D Yellow Star + 2-Line Copy + Muted Slate-Teal Pill Button (#5E8A7E) */}
+      <div className="clay-strip px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-center gap-3.5 min-w-0">
+          <ClayStar3DSvg />
           <div className="space-y-0.5 min-w-0">
-            <div className="font-display text-sm sm:text-base font-extrabold text-primary">
-              16-Stage Google DE Map, dbt, Apache Airflow &amp; 50 Timed Mocks
+            <div className="font-display text-[13.5px] font-extrabold text-primary">
+              16-Stage Google DE Map &amp; 50 Timed Mock Loops
             </div>
-            <p className="text-xs text-muted">
-              Every problem launches in live Solve mode with real table schemas, sandboxed runners &amp; plain-English Learn cards.
+            <p className="text-[11px] text-muted">
+              Every problem launches in live Solve mode with real schemas, sandboxed runners &amp; beginner-friendly Learn guides.
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto shrink-0">
-          <button
-            type="button"
-            onClick={() => onOpenCareerTracks('google-de')}
-            className="clay-pill px-4 py-2 text-xs font-bold text-primary cursor-pointer whitespace-nowrap"
-          >
-            16-Stage Map ({stagesCompleted}/16)
-          </button>
-          <button
-            type="button"
-            onClick={() => onSelectTrack('sql')}
-            className="clay-btn-coral px-5 py-2.5 text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
-          >
-            <span>Open Question Bank</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => onSelectTrack('sql')}
+          className="clay-btn-teal px-4 py-2 text-[11.5px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
+        >
+          <span>Explore Question Bank</span>
+        </button>
       </div>
     </div>
   );

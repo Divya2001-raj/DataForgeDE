@@ -149,7 +149,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                 <span>{horizon}-Day Plan</span>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
-                    active ? 'bg-white/25 text-white' : 'bg-card text-muted'
+                    active ? 'bg-black/15 text-accent-contrast' : 'bg-card text-muted'
                   }`}
                 >
                   {HORIZON_META[horizon].badge}

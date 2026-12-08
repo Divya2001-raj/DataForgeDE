@@ -10,7 +10,10 @@ import {
   ListChecks,
   Terminal,
 } from 'lucide-react';
-import { SelfContainedStudyGuide } from '../data/studyGuideGlossary';
+import {
+  resolveFiveDimensions,
+  SelfContainedStudyGuide,
+} from '../data/studyGuideGlossary';
 
 interface StudyGuidePanelProps {
   guide: SelfContainedStudyGuide;
@@ -173,27 +176,56 @@ export const StudyGuidePanel: React.FC<StudyGuidePanelProps> = ({
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-stretch">
-              {guide.glossaryTerms.map((item, idx) => (
-                <div
-                  key={`${item.term}-${idx}`}
-                  className="rounded-xl border border-subtle bg-canvas p-3.5 space-y-1.5"
-                >
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="font-mono text-xs font-bold text-accent">
-                      {item.term}
-                    </span>
-                    <span className="text-[10px] font-medium text-muted">
-                      {item.category}
-                    </span>
+              {guide.glossaryTerms.map((item, idx) => {
+                const d = resolveFiveDimensions(item);
+                return (
+                  <div
+                    key={`${item.term}-${idx}`}
+                    className="rounded-xl border border-subtle bg-canvas p-3.5 space-y-2 flex flex-col"
+                  >
+                    <div className="flex flex-wrap items-baseline justify-between gap-2 pb-1.5 border-b border-subtle/70">
+                      <span className="font-mono text-xs font-bold text-accent">
+                        {item.term}
+                      </span>
+                      <span className="text-[10px] font-medium text-muted">
+                        {item.category}
+                      </span>
+                    </div>
+                    <dl className="space-y-1.5 text-[11px] sm:text-xs leading-relaxed flex-1">
+                      <div className="pb-1 border-b border-subtle/50">
+                        <dt className="inline font-bold text-accent">
+                          From Scratch (Plain English + Analogy):{' '}
+                        </dt>
+                        <dd className="inline text-primary">{d.fromScratch}</dd>
+                      </div>
+                      <div>
+                        <dt className="inline font-bold text-primary">What Is It? </dt>
+                        <dd className="inline text-primary/90">{d.whatItIs}</dd>
+                      </div>
+                      <div>
+                        <dt className="inline font-bold text-accent">Why Is It Used? </dt>
+                        <dd className="inline text-primary/90">{d.whyUsed}</dd>
+                      </div>
+                      <div>
+                        <dt className="inline font-bold text-primary">What Is Used? </dt>
+                        <dd className="inline text-muted">{d.whatIsUsed}</dd>
+                      </div>
+                      <div>
+                        <dt className="inline font-bold text-primary">How Is It Used? </dt>
+                        <dd className="inline text-primary/90">{d.howUsed}</dd>
+                      </div>
+                      <div>
+                        <dt className="inline font-bold text-primary">Where Is It Used? </dt>
+                        <dd className="inline text-muted">{d.whereUsed}</dd>
+                      </div>
+                    </dl>
+                    <div className="pt-1.5 border-t border-subtle/60 text-[11px] text-muted leading-relaxed">
+                      <strong className="text-danger">Watch-Out / Common Mistake:</strong>{' '}
+                      {d.tradeOff}
+                    </div>
                   </div>
-                  <p className="text-xs text-primary/90 leading-relaxed">
-                    {item.plainMeaning}
-                  </p>
-                  <p className="text-[11px] text-muted leading-relaxed pt-1 border-t border-subtle/60">
-                    <strong className="text-primary">How to use it:</strong> {item.howToUse}
-                  </p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
 

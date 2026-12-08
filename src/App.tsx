@@ -58,6 +58,7 @@ import {
   deleteMistakeLog,
   deleteStudyNote,
   exportProgressJson,
+  FEATURED_CLAY_THEME_IDS,
   FONT_PRESETS,
   getDefaultTargetInterviewDate,
   getResolvedQuestionStatus,
@@ -109,7 +110,6 @@ import { ConceptDrawer } from './components/ConceptDrawer';
 import { PatternMasterclassDrawer } from './components/PatternMasterclassDrawer';
 import { StudyCopilotDrawer, CopilotContextSnapshot } from './components/StudyCopilotDrawer';
 import { ThemeStudioModal } from './components/ThemeStudioModal';
-import { ThemeSwitcherPopover } from './components/ThemeSwitcherPopover';
 import { IdeWorkspace } from './components/workspaces/IdeWorkspace';
 import { ArchitectureWorkspace } from './components/workspaces/ArchitectureWorkspace';
 import { ModelingWorkspace } from './components/workspaces/ModelingWorkspace';
@@ -136,19 +136,21 @@ import {
   Cpu,
   Database,
   Download,
-  Flame,
   HardDrive,
   Layers,
   LayoutDashboard,
   Lightbulb,
   Menu,
+  Moon,
   Palette,
   Search,
   Snowflake,
   Sparkles,
+  Sun,
   Terminal,
   Trophy,
   Type,
+  User,
   Workflow,
   X,
 } from 'lucide-react';
@@ -188,8 +190,8 @@ const QUESTION_STATUS_OPTIONS: QuestionStatus[] = [
 ];
 
 const ROUTE_TITLES: Record<AppTab, string> = {
-  dashboard: 'Preparation Dashboard',
-  'study-plan': 'Dedicated Study Plan (30 / 60 / 90 Days)',
+  dashboard: 'Dashboard',
+  'study-plan': 'Study Plan (30 / 60 / 90 Days)',
   'career-tracks': 'Career Tracks & Role Maps',
   bank: 'Technical Modules',
   leetneet: 'LeetNeet (53) Coding Set',
@@ -324,7 +326,7 @@ function getAccentContrast(hex: string): string {
   const g = parseInt(clean.slice(2, 4), 16);
   const b = parseInt(clean.slice(4, 6), 16);
   const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return lum > 0.62 ? '#111827' : '#FFFFFF';
+  return lum > 0.72 ? '#1E1A16' : '#FFFFFF';
 }
 
 function shiftHexBrightness(hex: string, delta: number): string {
@@ -337,31 +339,31 @@ function shiftHexBrightness(hex: string, delta: number): string {
   return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`;
 }
 
-const MascotBuddySvg: React.FC = () => (
+const GoldCrown3DSvg: React.FC = () => (
   <svg
-    viewBox="0 0 64 64"
-    className="w-11 h-11 shrink-0"
+    viewBox="0 0 64 48"
+    className="w-10 h-8 mx-auto drop-shadow-xs"
     aria-hidden="true"
   >
     <defs>
-      <linearGradient id="buddyGrad" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stopColor="var(--accent-primary)" />
-        <stop offset="100%" stopColor="var(--accent-secondary)" />
+      <linearGradient id="clayCrownGold" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stopColor="#FFF2B2" />
+        <stop offset="48%" stopColor="#F5BD41" />
+        <stop offset="100%" stopColor="#D6871A" />
       </linearGradient>
     </defs>
-    <rect x="10" y="14" width="44" height="38" rx="16" fill="url(#buddyGrad)" />
-    <circle cx="24" cy="31" r="3.5" fill="#FFFFFF" />
-    <circle cx="40" cy="31" r="3.5" fill="#FFFFFF" />
-    <circle cx="25" cy="31" r="1.4" fill="#1A1523" />
-    <circle cx="41" cy="31" r="1.4" fill="#1A1523" />
     <path
-      d="M26 39 C29 43, 35 43, 38 39"
-      stroke="#FFFFFF"
-      strokeWidth="2.6"
-      strokeLinecap="round"
-      fill="none"
+      d="M10 38 L7 16 L21 25 L32 9 L43 25 L57 16 L54 38 Z"
+      fill="url(#clayCrownGold)"
+      stroke="#C27816"
+      strokeWidth="2"
+      strokeLinejoin="round"
     />
-    <path d="M32 6 L34 12 L40 12 L35 16 L37 22 L32 18 L27 22 L29 16 L24 12 L30 12 Z" fill="#F59E0B" />
+    <rect x="10" y="37" width="44" height="5.5" rx="2.75" fill="#E39A24" stroke="#C27816" strokeWidth="1.5" />
+    <circle cx="7" cy="14" r="3" fill="#FDE073" />
+    <circle cx="32" cy="7.5" r="3.5" fill="#FFF1A8" />
+    <circle cx="57" cy="14" r="3" fill="#FDE073" />
+    <circle cx="32" cy="27" r="3" fill="#F28E6B" />
   </svg>
 );
 
@@ -378,7 +380,6 @@ export default function App() {
   });
   const [previewTheme, setPreviewTheme] = useState<ThemeId | null>(null);
   const [showThemeMenu, setShowThemeMenu] = useState(false);
-  const [showThemePopover, setShowThemePopover] = useState(false);
   const [studioInitialTab, setStudioInitialTab] = useState<'themes' | 'fonts' | 'backup'>('themes');
   const [showProgressPopover, setShowProgressPopover] = useState(false);
   const [showNotificationsPopover, setShowNotificationsPopover] = useState(false);
@@ -473,38 +474,81 @@ export default function App() {
     root.setAttribute('data-theme', effectiveTheme);
 
     const accentRgb = hexToRgbString(meta.accent);
-    const defaultHero = meta.isDark
-      ? shiftHexBrightness(meta.elevated, 6)
-      : shiftHexBrightness(meta.secondary, 4);
-    const defaultKpi1 = meta.isDark ? meta.card : meta.sidebar;
-    const defaultKpi2 = meta.isDark ? shiftHexBrightness(meta.card, 4) : meta.secondary;
-    const defaultKpi3 = meta.isDark ? shiftHexBrightness(meta.elevated, -2) : meta.elevated;
-    const defaultKpi4 = meta.isDark ? meta.sidebar : shiftHexBrightness(meta.sidebar, 8);
+    const rimHighlight = meta.isDark
+      ? 'rgba(255, 255, 255, 0.08)'
+      : 'rgba(255, 255, 255, 0.78)';
+    const rimOuter = meta.isDark
+      ? 'rgba(0, 0, 0, 0.38)'
+      : 'rgba(155, 132, 106, 0.12)';
+    const outerFrame =
+      meta.outerFrame || shiftHexBrightness(meta.surface, meta.isDark ? -6 : -8);
+    const stripBg = meta.stripBg || meta.sidebar;
 
+    // Exact Reference CSS Custom Properties
+    root.style.setProperty('--bg-outer-frame', outerFrame);
+    root.style.setProperty('--bg-strip', stripBg);
+    root.style.setProperty('--bg-shell', meta.frame);
+    root.style.setProperty('--bg-shell-grad', meta.shellGrad);
+    root.style.setProperty('--bg-aside-grad', meta.asideGrad);
+    root.style.setProperty('--bg-active-pill', meta.activePill);
+    root.style.setProperty('--bg-hero-grad', meta.heroGrad);
+    root.style.setProperty('--bg-banner-grad', meta.bannerGrad);
+    root.style.setProperty('--bg-card', meta.card);
+    root.style.setProperty('--bg-card-1', meta.kpi1);
+    root.style.setProperty('--bg-card-2', meta.kpi2);
+    root.style.setProperty('--bg-card-3', meta.kpi3);
+    root.style.setProperty('--bg-card-4', meta.kpi4);
+    root.style.setProperty('--bg-chart', meta.chartBg);
+    root.style.setProperty('--bg-pill', meta.pillBg);
+    root.style.setProperty('--bg-btn', meta.accent);
+    root.style.setProperty('--bg-btn-explore', meta.secondaryAccent);
+    root.style.setProperty('--explore-contrast', getAccentContrast(meta.secondaryAccent));
+    root.style.setProperty('--ink', meta.text);
+    root.style.setProperty('--muted', meta.textSecondary);
+    root.style.setProperty('--shadow', meta.shadow);
+    root.style.setProperty('--rim-highlight', rimHighlight);
+    root.style.setProperty('--rim-outer', rimOuter);
+
+    // Semantic Mirror Tokens for Shared Sub-Components
     root.style.setProperty('--bg-frame', meta.frame);
     root.style.setProperty('--bg-canvas', meta.canvas);
     root.style.setProperty('--bg-surface', meta.surface);
     root.style.setProperty('--bg-elevated', meta.elevated);
-    root.style.setProperty('--bg-card', meta.card);
     root.style.setProperty('--bg-sidebar', meta.sidebar);
     root.style.setProperty('--bg-secondary', meta.secondary);
-    root.style.setProperty('--bg-editor', meta.isDark ? shiftHexBrightness(meta.frame, -4) : shiftHexBrightness(meta.surface, 3));
-    root.style.setProperty('--bg-hero', meta.heroBg || defaultHero);
-    root.style.setProperty('--bg-kpi-1', meta.kpi1 || defaultKpi1);
-    root.style.setProperty('--bg-kpi-2', meta.kpi2 || defaultKpi2);
-    root.style.setProperty('--bg-kpi-3', meta.kpi3 || defaultKpi3);
-    root.style.setProperty('--bg-kpi-4', meta.kpi4 || defaultKpi4);
+    root.style.setProperty(
+      '--bg-editor',
+      meta.isDark
+        ? shiftHexBrightness(meta.frame, -4)
+        : shiftHexBrightness(meta.chartBg, 2)
+    );
+    root.style.setProperty('--bg-hero', meta.heroBg);
+    root.style.setProperty('--bg-kpi-1', meta.kpi1);
+    root.style.setProperty('--bg-kpi-2', meta.kpi2);
+    root.style.setProperty('--bg-kpi-3', meta.kpi3);
+    root.style.setProperty('--bg-kpi-4', meta.kpi4);
     root.style.setProperty('--border-subtle', meta.border);
     root.style.setProperty('--text-primary', meta.text);
     root.style.setProperty('--text-secondary', meta.textSecondary);
     root.style.setProperty('--text-muted', meta.textSecondary);
     root.style.setProperty('--accent-primary', meta.accent);
-    root.style.setProperty('--accent-hover', shiftHexBrightness(meta.accent, meta.isDark ? 12 : -14));
-    root.style.setProperty('--accent-ink', meta.isDark ? shiftHexBrightness(meta.accent, 18) : shiftHexBrightness(meta.accent, -16));
+    root.style.setProperty(
+      '--accent-hover',
+      shiftHexBrightness(meta.accent, meta.isDark ? 12 : -14)
+    );
+    root.style.setProperty(
+      '--accent-ink',
+      meta.isDark
+        ? shiftHexBrightness(meta.accent, 18)
+        : shiftHexBrightness(meta.accent, -55)
+    );
     root.style.setProperty('--accent-secondary', meta.secondaryAccent);
     root.style.setProperty('--accent-contrast', getAccentContrast(meta.accent));
     root.style.setProperty('--accent-rgb', accentRgb);
-    root.style.setProperty('--accent-glow', `rgba(${accentRgb}, ${meta.isDark ? 0.34 : 0.24})`);
+    root.style.setProperty(
+      '--accent-glow',
+      `rgba(${accentRgb}, ${meta.isDark ? 0.34 : 0.26})`
+    );
   }, [effectiveTheme]);
 
   useEffect(() => {
@@ -514,6 +558,9 @@ export default function App() {
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute('data-font-preset', fontPreset);
+    root.style.setProperty('--font-heading', activeFontMeta.headingFont);
+    root.style.setProperty('--font-body', activeFontMeta.bodyFont);
+    root.style.setProperty('--font-mono', activeFontMeta.monoFont);
     root.style.setProperty('--app-font-heading', activeFontMeta.headingFont);
     root.style.setProperty('--app-font-body', activeFontMeta.bodyFont);
     root.style.setProperty('--app-font-mono', activeFontMeta.monoFont);
@@ -548,7 +595,6 @@ export default function App() {
       setMobileSidebarOpen(false);
       setShowProgressPopover(false);
       setShowNotificationsPopover(false);
-      setShowThemePopover(false);
     },
     [cancelStudyVoice]
   );
@@ -556,7 +602,6 @@ export default function App() {
   const openAppearanceStudio = (tab: 'themes' | 'fonts' | 'backup') => {
     setStudioInitialTab(tab);
     setShowProgressPopover(false);
-    setShowThemePopover(false);
     setShowThemeMenu(true);
   };
 
@@ -1290,43 +1335,44 @@ export default function App() {
     URL.revokeObjectURL(url);
   };
 
+  const activeThemeMeta = useMemo(
+    () => THEME_OPTIONS.find((t) => t.id === effectiveTheme) || THEME_OPTIONS[0],
+    [effectiveTheme]
+  );
+
   const renderSidebarBody = () => (
     <div className="flex flex-col h-full justify-between gap-4">
       <div className="space-y-4">
-        {/* Top Avatar + Greeting (Reference-Locked) */}
-        <div className="px-1 pt-1 flex items-center justify-between gap-2.5">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-11 h-11 clay-squircle overflow-hidden bg-elevated shrink-0">
-              {!avatarImgFailed ? (
-                <img
-                  src="/src/assets/images/avatar_divya_3d_1796571379183.jpg"
-                  alt="Divya 3D clay avatar"
-                  referrerPolicy="no-referrer"
-                  onError={() => setAvatarImgFailed(true)}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <div className="w-full h-full flex items-center justify-center bg-accent text-accent-contrast font-display font-extrabold text-sm">
-                  D
-                </div>
-              )}
-            </div>
-            <div className="min-w-0">
-              <div className="font-display text-sm font-extrabold text-primary truncate">
-                Hi, Divya!
+        {/* Top Centered Circular Avatar + Greeting (image_35cea2.jpg Reference) */}
+        <div className="pt-2 pb-1 flex flex-col items-center text-center">
+          <div
+            className="w-[68px] h-[68px] rounded-full p-1 overflow-hidden shrink-0 border border-[var(--rim-highlight)]"
+            style={{
+              backgroundColor: 'var(--bg-hero)',
+              boxShadow: 'var(--clay-shadow-pill)',
+            }}
+          >
+            {!avatarImgFailed ? (
+              <img
+                src="/src/assets/images/avatar_divya_3d_1796571379183.jpg"
+                alt="Divya 3D clay avatar"
+                referrerPolicy="no-referrer"
+                onError={() => setAvatarImgFailed(true)}
+                className="w-full h-full object-cover rounded-full"
+              />
+            ) : (
+              <div className="w-full h-full rounded-full flex items-center justify-center bg-accent text-accent-contrast font-display font-extrabold text-lg">
+                D
               </div>
-              <div className="text-[11px] font-medium text-muted truncate">
-                DataForge DE · L4/L5
-              </div>
-            </div>
+            )}
           </div>
-          <span className="px-2 py-0.5 rounded-full bg-elevated border border-subtle text-[10px] font-bold text-accent shrink-0">
-            Local
-          </span>
+          <div className="mt-2.5 font-display text-[13.5px] font-extrabold text-primary">
+            Hi, Divya! 👋
+          </div>
         </div>
 
-        {/* Workspace Navigation with Raised Clay Active Pill */}
-        <nav aria-label="Workspace Views" className="space-y-1.5">
+        {/* Clean Vertical Stack of Navigation Items (12px–13px, Raised #FFFDF9 Pill) */}
+        <nav aria-label="Workspace Views" className="space-y-1">
           {[
             {
               id: 'dashboard' as AppTab,
@@ -1337,21 +1383,18 @@ export default function App() {
             {
               id: 'study-plan' as AppTab,
               label: 'Study Plan',
-              badge: `${studyHorizon}d`,
               icon: CalendarClock,
               active: activeTab === 'study-plan',
             },
             {
               id: 'career-tracks' as AppTab,
               label: 'Career Tracks',
-              badge: '16',
               icon: Compass,
               active: activeTab === 'career-tracks',
             },
             {
               id: 'companywise' as AppTab,
               label: 'CompanyWise',
-              badge: 'Google',
               icon: Building2,
               active:
                 activeTab === 'companywise' ||
@@ -1365,13 +1408,13 @@ export default function App() {
             },
             {
               id: 'assessments' as AppTab,
-              label: 'Mocks & Revision',
+              label: 'Mocks & SM-2',
               icon: Trophy,
               active: activeTab === 'assessments',
             },
             {
               id: 'tracker-notes' as AppTab,
-              label: 'Job Tracker & Notes',
+              label: 'Jobs & Notes',
               icon: Briefcase,
               active: activeTab === 'tracker-notes',
             },
@@ -1382,37 +1425,30 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => navigateTab(item.id)}
-                className={`w-full px-3.5 py-2.5 text-left text-xs flex items-center justify-between gap-2 transition-all cursor-pointer ${
+                className={`w-full px-3 py-2 text-left text-[12.5px] flex items-center gap-2.5 transition-all cursor-pointer ${
                   item.active
                     ? 'clay-nav-active font-bold text-primary'
-                    : 'rounded-full border border-transparent text-muted hover:bg-elevated/55 hover:text-primary font-semibold'
+                    : 'rounded-full border border-transparent text-muted hover:bg-elevated/45 hover:text-primary font-semibold'
                 }`}
               >
-                <span className="flex items-center gap-2.5 min-w-0">
-                  <Icon
-                    className={`w-4 h-4 shrink-0 ${
-                      item.active ? 'text-accent' : 'text-muted'
-                    }`}
-                  />
-                  <span className="truncate">{item.label}</span>
-                </span>
-                {item.badge && (
-                  <span className="px-2 py-0.5 rounded-full bg-secondary border border-subtle text-[10px] font-mono font-bold text-muted shrink-0">
-                    {item.badge}
-                  </span>
-                )}
+                <Icon
+                  className={`w-4 h-4 shrink-0 ${
+                    item.active ? 'text-accent' : 'text-muted'
+                  }`}
+                />
+                <span className="truncate">{item.label}</span>
               </button>
             );
           })}
         </nav>
 
-        {/* Practice Modules — 10 Squircle Clay Icon Entries */}
-        <div className="pt-2.5 border-t border-subtle space-y-1.5">
-          <div className="px-2 text-[10px] font-bold uppercase tracking-wider text-muted">
-            Practice Modules
+        {/* Practice Modules — Compact Core Modules */}
+        <div className="pt-2.5 border-t border-black/5 dark:border-white/10 space-y-1">
+          <div className="px-2.5 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-muted">
+            Modules
           </div>
 
-          <div className="space-y-1">
+          <div className="space-y-0.5">
             {SIDEBAR_CORE_MODULES.map((mod) => {
               const Icon = mod.icon;
               const isMoreActive =
@@ -1440,40 +1476,35 @@ export default function App() {
                         handleSelectTrack(mod.trackId);
                       }
                     }}
-                    className={`w-full px-2.5 py-2 text-left flex items-center gap-2.5 transition-all cursor-pointer ${
+                    className={`w-full px-2.5 py-1.5 text-left flex items-center justify-between gap-2 transition-all cursor-pointer ${
                       isSelected
-                        ? 'clay-nav-active'
-                        : 'rounded-2xl border border-transparent hover:bg-elevated/55'
+                        ? 'clay-nav-active font-bold text-primary'
+                        : 'rounded-full border border-transparent text-muted hover:bg-elevated/45 hover:text-primary font-semibold'
                     }`}
                   >
-                    <div
-                      className="w-8 h-8 clay-squircle flex items-center justify-center shrink-0"
-                      style={{
-                        backgroundColor: `${mod.color}24`,
-                        color: mod.color,
-                      }}
-                    >
-                      <Icon className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0 flex-1 leading-tight">
-                      <div className="text-[12px] font-bold text-primary truncate">
-                        {mod.title}
-                      </div>
-                      <div className="text-[10px] text-muted truncate mt-0.5">
-                        {mod.subtitle}
-                      </div>
-                    </div>
+                    <span className="flex items-center gap-2.5 min-w-0">
+                      <span
+                        className="w-5 h-5 rounded-md flex items-center justify-center shrink-0"
+                        style={{
+                          backgroundColor: `${mod.color}24`,
+                          color: mod.color,
+                        }}
+                      >
+                        <Icon className="w-3 h-3" />
+                      </span>
+                      <span className="text-[12px] truncate">{mod.title}</span>
+                    </span>
                     {mod.isMoreTopics ? (
                       showMoreTopics ? (
-                        <ChevronUp className="w-3.5 h-3.5 text-muted shrink-0" />
+                        <ChevronUp className="w-3 h-3 text-muted shrink-0" />
                       ) : (
-                        <ChevronDown className="w-3.5 h-3.5 text-muted shrink-0" />
+                        <ChevronDown className="w-3 h-3 text-muted shrink-0" />
                       )
                     ) : null}
                   </button>
 
                   {mod.isMoreTopics && showMoreTopics && (
-                    <div className="mt-1 ml-3 pl-2.5 border-l border-subtle space-y-1">
+                    <div className="mt-1 ml-2.5 pl-2 border-l border-subtle space-y-0.5">
                       {MORE_TOPIC_ITEMS.map((sub) => {
                         const subActive = activeTab === 'bank' && selectedTrackId === sub.trackId;
                         return (
@@ -1481,14 +1512,14 @@ export default function App() {
                             key={sub.trackId}
                             type="button"
                             onClick={() => handleSelectTrack(sub.trackId)}
-                            className={`w-full px-2.5 py-1.5 rounded-full text-left text-[11px] flex items-center justify-between gap-2 cursor-pointer ${
+                            className={`w-full px-2 py-1 rounded-full text-left text-[11px] flex items-center justify-between gap-1.5 cursor-pointer ${
                               subActive
-                                ? 'bg-accent/15 text-accent font-bold'
-                                : 'text-muted hover:text-primary hover:bg-elevated/50'
+                                ? 'bg-elevated text-accent font-bold'
+                                : 'text-muted hover:text-primary hover:bg-elevated/40'
                             }`}
                           >
                             <span className="truncate">{sub.label}</span>
-                            <span className="text-[9px] font-mono px-1.5 py-0.5 rounded-full bg-card border border-subtle shrink-0">
+                            <span className="text-[9px] font-mono text-muted shrink-0">
                               {sub.badge}
                             </span>
                           </button>
@@ -1503,40 +1534,34 @@ export default function App() {
         </div>
       </div>
 
-      {/* Bottom Highlight Promo / Sprint Card */}
-      <div className="clay-hero p-4 space-y-3">
-        <div className="flex items-center gap-2.5">
-          <MascotBuddySvg />
-          <div className="min-w-0">
-            <div className="font-display text-sm font-extrabold text-primary">
-              You&apos;ve got this!
-            </div>
-            <div className="text-[11px] font-medium text-muted leading-snug tabular-nums">
-              {sprintDaysLeft}d to target · {progress.solvedQuestionIds.length} solved
-            </div>
-          </div>
+      {/* Bottom Pastel Peach Card (#F9D5BD) with 3D Gold Crown at Top Center */}
+      <div className="clay-banner px-3.5 py-4 text-center space-y-2">
+        <GoldCrown3DSvg />
+        <div className="font-display text-[13px] font-extrabold text-primary pt-0.5">
+          Google Ready Sprint
         </div>
+        <p className="text-[10.5px] font-medium text-muted leading-snug tabular-nums">
+          {sprintDaysLeft}d to target · {progress.solvedQuestionIds.length} solved
+        </p>
         <button
           type="button"
           onClick={() => navigateTab('study-plan')}
-          className="clay-btn-coral w-full py-2 px-3 text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+          className="clay-btn-coral w-full py-2 px-3 text-[11.5px] font-bold flex items-center justify-center gap-1.5 cursor-pointer mt-1"
         >
-          <CalendarClock className="w-3.5 h-3.5" />
-          <span>View {studyHorizon}-Day Plan</span>
+          <span>{studyHorizon}-Day Plan</span>
         </button>
       </div>
     </div>
   );
 
   return (
-    <div className="min-h-screen bg-frame text-primary p-2 sm:p-4 lg:p-5 transition-colors duration-200">
-      {(showProgressPopover || showNotificationsPopover || showThemePopover) && (
+    <div className="app-viewport text-primary transition-colors duration-200">
+      {(showProgressPopover || showNotificationsPopover) && (
         <div
           aria-hidden="true"
           onClick={() => {
             setShowProgressPopover(false);
             setShowNotificationsPopover(false);
-            setShowThemePopover(false);
           }}
           className="fixed inset-0 z-20"
         />
@@ -1545,7 +1570,7 @@ export default function App() {
       {/* Mobile Slide-Out Sidebar Drawer */}
       <AnimatePresence>
         {mobileSidebarOpen && (
-          <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div className="fixed inset-0 z-50 min-[761px]:hidden flex">
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -1558,7 +1583,7 @@ export default function App() {
               animate={{ x: 0 }}
               exit={{ x: -300 }}
               transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-              className="relative z-10 w-72 max-w-[85vw] h-full p-4 clay-sidebar rounded-none rounded-r-[24px] overflow-y-auto"
+              className="relative z-10 w-[236px] max-w-[85vw] h-full p-3.5 clay-sidebar rounded-none rounded-r-[36px] overflow-y-auto"
             >
               <div className="flex items-center justify-between mb-3">
                 <span className="font-display font-extrabold text-sm text-primary">
@@ -1579,438 +1604,452 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      <div className="max-w-[1560px] mx-auto flex gap-4 lg:gap-5 items-start">
-        {/* Desktop Persistent Left Sidebar */}
-        <aside className="hidden lg:flex lg:w-72 shrink-0 sticky top-4 max-h-[calc(100vh-2rem)] overflow-y-auto clay-sidebar p-3.5 flex-col">
+      <div className="app-shell">
+        {/* Desktop Persistent Left Sidebar (204px, 28px radius, #DCE7E0) */}
+        <aside className="app-aside-desktop clay-sidebar p-3.5 flex flex-col">
           {renderSidebarBody()}
         </aside>
 
         {/* Right Main Column */}
-        <div className="flex-1 min-w-0 flex flex-col gap-4">
-          {/* Top Header Bar */}
-          <header className="sticky top-2 sm:top-4 z-30 clay-card px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="app-main">
+          {/* Top Header Row (Exact image_35cea2.jpg: Left Title + Search Pill + 2 Mint-Sage Circle Buttons) */}
+          <header className="px-0.5 py-0.5 flex flex-wrap items-center justify-between gap-3 z-30">
             <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={() => setMobileSidebarOpen(true)}
                 aria-label="Open navigation menu"
-                className="lg:hidden clay-squircle bg-secondary p-2 text-primary shrink-0"
+                className="min-[761px]:hidden clay-icon-btn shrink-0 cursor-pointer"
               >
                 <Menu className="w-4 h-4" />
               </button>
-              <div className="min-w-0">
-                <h1 className="font-display text-base sm:text-lg font-extrabold text-primary truncate">
-                  {activeTab === 'workspace' ? activeQuestion.title : ROUTE_TITLES[activeTab]}
-                </h1>
-              </div>
+              <h1 className="font-display text-xl sm:text-[22px] font-extrabold text-primary tracking-tight truncate">
+                {activeTab === 'workspace' ? activeQuestion.title : ROUTE_TITLES[activeTab]}
+              </h1>
             </div>
 
-            {/* Centered Global Pill Search */}
-            <div className="relative flex-1 max-w-md min-w-[210px]">
-              <div className="clay-inset flex items-center gap-2 px-3.5 py-2 rounded-full">
-                <Search className="w-4 h-4 text-muted shrink-0" />
-                <input
-                  type="text"
-                  value={globalSearchQuery}
-                  onFocus={() => setSearchFocused(true)}
-                  onBlur={() => window.setTimeout(() => setSearchFocused(false), 180)}
-                  onChange={(e) => setGlobalSearchQuery(e.target.value)}
-                  placeholder="Search SQL, Python, BigQuery, Vertex AI, companies, or #..."
-                  className="w-full bg-transparent text-xs text-primary placeholder:text-muted focus:outline-none"
-                />
-                {globalSearchQuery && (
-                  <button
-                    type="button"
-                    onClick={() => setGlobalSearchQuery('')}
-                    aria-label="Clear search"
-                    className="text-muted hover:text-primary"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
+            <div className="flex items-center gap-2.5 flex-1 justify-end min-w-[220px]">
+              {/* Search Pill (#FFFDF9) */}
+              <div className="relative flex-1 max-w-[270px] min-w-[150px]">
+                <div className="clay-search-pill flex items-center gap-2 px-3.5 py-2">
+                  <Search className="w-3.5 h-3.5 text-muted shrink-0" />
+                  <input
+                    type="text"
+                    value={globalSearchQuery}
+                    onFocus={() => setSearchFocused(true)}
+                    onBlur={() => window.setTimeout(() => setSearchFocused(false), 180)}
+                    onChange={(e) => setGlobalSearchQuery(e.target.value)}
+                    placeholder="Search SQL, Python, #..."
+                    className="w-full bg-transparent text-xs text-primary placeholder:text-muted focus:outline-none"
+                  />
+                  {globalSearchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setGlobalSearchQuery('')}
+                      aria-label="Clear search"
+                      className="text-muted hover:text-primary"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+
+                {searchFocused && globalSearchResults && (
+                  <div className="absolute left-0 right-0 mt-2 clay-card p-3 z-50 max-h-[70vh] overflow-y-auto space-y-3 text-xs">
+                    {globalSearchResults.questions.length === 0 &&
+                    globalSearchResults.companies.length === 0 &&
+                    globalSearchResults.modules.length === 0 &&
+                    globalSearchResults.stages.length === 0 ? (
+                      <div className="py-3 text-center text-muted">
+                        No matching questions, companies, or modules found.
+                      </div>
+                    ) : (
+                      <>
+                        {globalSearchResults.questions.length > 0 && (
+                          <div className="space-y-1">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-muted px-1">
+                              Practice Questions
+                            </div>
+                            {globalSearchResults.questions.map((q) => (
+                              <button
+                                key={q.id}
+                                type="button"
+                                onMouseDown={() => {
+                                  setGlobalSearchQuery('');
+                                  openQuestionInWorkspace(q);
+                                }}
+                                className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 cursor-pointer"
+                              >
+                                <span className="font-semibold text-primary truncate">
+                                  {q.leetcodeNumber ? `#${q.leetcodeNumber} · ` : ''}
+                                  {q.title}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-full bg-secondary border border-subtle text-[10px] font-bold text-accent shrink-0">
+                                  {q.trackId.toUpperCase()}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {globalSearchResults.companies.length > 0 && (
+                          <div className="space-y-1">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-muted px-1">
+                              Companies
+                            </div>
+                            {globalSearchResults.companies.map((c) => (
+                              <button
+                                key={c.id}
+                                type="button"
+                                onMouseDown={() => {
+                                  setGlobalSearchQuery('');
+                                  if (c.id === 'google') {
+                                    navigateTab('companywise');
+                                  } else {
+                                    setCareerSubTab('tier1');
+                                    navigateTab('career-tracks');
+                                  }
+                                }}
+                                className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 cursor-pointer"
+                              >
+                                <span className="font-semibold text-primary">{c.name}</span>
+                                <span className="text-[10px] font-bold text-accent">
+                                  {c.tierLabel}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {globalSearchResults.modules.length > 0 && (
+                          <div className="space-y-1">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-muted px-1">
+                              Technical Modules
+                            </div>
+                            {globalSearchResults.modules.map((m) => (
+                              <button
+                                key={m.id}
+                                type="button"
+                                onMouseDown={() => {
+                                  setGlobalSearchQuery('');
+                                  handleSelectTrack(m.trackId);
+                                  handleUpdateBankFilters((prev) => ({
+                                    ...prev,
+                                    searchQuery: m.searchHint || '',
+                                  }));
+                                }}
+                                className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 cursor-pointer"
+                              >
+                                <span className="font-semibold text-primary">{m.label}</span>
+                                <span className="text-[10px] text-muted truncate max-w-[180px]">
+                                  {m.shortLabel}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+
+                        {globalSearchResults.stages.length > 0 && (
+                          <div className="space-y-1">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-muted px-1">
+                              Google DE 16-Stage Roadmap
+                            </div>
+                            {globalSearchResults.stages.map((s) => (
+                              <button
+                                key={s.id}
+                                type="button"
+                                onMouseDown={() => {
+                                  setGlobalSearchQuery('');
+                                  setCareerSubTab('google-de');
+                                  navigateTab('career-tracks');
+                                }}
+                                className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 cursor-pointer"
+                              >
+                                <span className="font-semibold text-primary">
+                                  Stage {s.stageNumber}: {s.title}
+                                </span>
+                                <span className="text-[10px] text-accent font-bold shrink-0">
+                                  {s.phase}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
                 )}
               </div>
 
-              {searchFocused && globalSearchResults && (
-                <div className="absolute left-0 right-0 mt-2 clay-card p-3 z-50 max-h-[70vh] overflow-y-auto space-y-3 text-xs">
-                  {globalSearchResults.questions.length === 0 &&
-                  globalSearchResults.companies.length === 0 &&
-                  globalSearchResults.modules.length === 0 &&
-                  globalSearchResults.stages.length === 0 ? (
-                    <div className="py-3 text-center text-muted">
-                      No matching questions, companies, or modules found.
-                    </div>
-                  ) : (
-                    <>
-                      {globalSearchResults.questions.length > 0 && (
-                        <div className="space-y-1">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-muted px-1">
-                            Practice Questions
-                          </div>
-                          {globalSearchResults.questions.map((q) => (
+              {/* Far-Right Pair of Mint-Sage Circular Icon Buttons (Bell + Profile/Theme Menu) */}
+              <div className="flex items-center gap-2 shrink-0">
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowNotificationsPopover((v) => !v);
+                      setShowProgressPopover(false);
+                    }}
+                    aria-label="Study Reminders and Revisions"
+                    className="clay-icon-btn relative cursor-pointer"
+                  >
+                    <Bell className="w-4 h-4 text-primary" />
+                    {totalNotificationsCount > 0 && (
+                      <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-accent text-white text-[9.5px] font-mono font-bold flex items-center justify-center tabular-nums shadow-xs">
+                        {totalNotificationsCount}
+                      </span>
+                    )}
+                  </button>
+
+                  {showNotificationsPopover && (
+                    <div className="absolute right-0 mt-2.5 w-80 max-h-[75vh] overflow-y-auto clay-card z-40 p-4 space-y-3 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="font-display font-extrabold text-sm text-primary">
+                          Due Revisions &amp; Reminders
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => navigateTab('assessments')}
+                          className="text-[11px] font-bold text-accent hover:underline cursor-pointer"
+                        >
+                          Open Queue
+                        </button>
+                      </div>
+
+                      {dueSm2Items.length === 0 && statusSummary.revisitQuestions.length === 0 ? (
+                        <div className="clay-inset p-3 text-center text-muted">
+                          All caught up! Zero overdue spaced-repetition reviews right now.
+                        </div>
+                      ) : (
+                        <div className="space-y-2">
+                          {dueSm2Items.slice(0, 4).map((item) => (
+                            <button
+                              key={item.itemId}
+                              type="button"
+                              onClick={() => {
+                                setShowNotificationsPopover(false);
+                                handleStartSm2Review(item);
+                              }}
+                              className="w-full text-left clay-inset p-2.5 hover:border-accent/60 transition-colors cursor-pointer"
+                            >
+                              <div className="font-bold text-primary truncate">{item.title}</div>
+                              <div className="text-[10px] font-semibold text-accent mt-0.5">
+                                Due {item.nextReviewDate} · {item.reason}
+                              </div>
+                            </button>
+                          ))}
+                          {statusSummary.revisitQuestions.slice(0, 3).map((q) => (
                             <button
                               key={q.id}
                               type="button"
-                              onMouseDown={() => {
-                                setGlobalSearchQuery('');
+                              onClick={() => {
+                                setShowNotificationsPopover(false);
                                 openQuestionInWorkspace(q);
                               }}
-                              className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 cursor-pointer"
+                              className="w-full text-left clay-inset p-2.5 hover:border-accent/60 transition-colors cursor-pointer"
                             >
-                              <span className="font-semibold text-primary truncate">
-                                {q.leetcodeNumber ? `#${q.leetcodeNumber} · ` : ''}
-                                {q.title}
-                              </span>
-                              <span className="px-2 py-0.5 rounded-full bg-secondary border border-subtle text-[10px] font-bold text-accent shrink-0">
-                                {q.trackId.toUpperCase()}
-                              </span>
+                              <div className="font-bold text-primary truncate">{q.title}</div>
+                              <div className="text-[10px] font-semibold text-accent mt-0.5">
+                                Status: Needs Revision · Jump to Solve
+                              </div>
                             </button>
                           ))}
                         </div>
                       )}
-
-                      {globalSearchResults.companies.length > 0 && (
-                        <div className="space-y-1">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-muted px-1">
-                            Companies
-                          </div>
-                          {globalSearchResults.companies.map((c) => (
-                            <button
-                              key={c.id}
-                              type="button"
-                              onMouseDown={() => {
-                                setGlobalSearchQuery('');
-                                if (c.id === 'google') {
-                                  navigateTab('companywise');
-                                } else {
-                                  setCareerSubTab('tier1');
-                                  navigateTab('career-tracks');
-                                }
-                              }}
-                              className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 cursor-pointer"
-                            >
-                              <span className="font-semibold text-primary">{c.name}</span>
-                              <span className="text-[10px] font-bold text-accent">
-                                {c.tierLabel}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-
-                      {globalSearchResults.modules.length > 0 && (
-                        <div className="space-y-1">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-muted px-1">
-                            Technical Modules
-                          </div>
-                          {globalSearchResults.modules.map((m) => (
-                            <button
-                              key={m.id}
-                              type="button"
-                              onMouseDown={() => {
-                                setGlobalSearchQuery('');
-                                handleSelectTrack(m.trackId);
-                                handleUpdateBankFilters((prev) => ({
-                                  ...prev,
-                                  searchQuery: m.searchHint || '',
-                                }));
-                              }}
-                              className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 cursor-pointer"
-                            >
-                              <span className="font-semibold text-primary">{m.label}</span>
-                              <span className="text-[10px] text-muted truncate max-w-[180px]">
-                                {m.shortLabel}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-
-                      {globalSearchResults.stages.length > 0 && (
-                        <div className="space-y-1">
-                          <div className="text-[10px] font-bold uppercase tracking-wider text-muted px-1">
-                            Google DE 16-Stage Roadmap
-                          </div>
-                          {globalSearchResults.stages.map((s) => (
-                            <button
-                              key={s.id}
-                              type="button"
-                              onMouseDown={() => {
-                                setGlobalSearchQuery('');
-                                setCareerSubTab('google-de');
-                                navigateTab('career-tracks');
-                              }}
-                              className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 cursor-pointer"
-                            >
-                              <span className="font-semibold text-primary">
-                                Stage {s.stageNumber}: {s.title}
-                              </span>
-                              <span className="text-[10px] text-accent font-bold shrink-0">
-                                {s.phase}
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      )}
-                    </>
+                    </div>
                   )}
                 </div>
-              )}
-            </div>
 
-            {/* Right Controls: Theme Switcher, Circular Notifications & Profile/Progress Pill */}
-            <div className="flex items-center gap-2 shrink-0">
-              <div className="hidden sm:flex clay-pill px-3 py-1.5 text-xs font-bold text-primary items-center gap-1.5 tabular-nums">
-                <Flame className="w-3.5 h-3.5 text-amber-500 animate-flame-glow" />
-                <span>{progress.streakDays}d</span>
-              </div>
+                {/* User Profile Circle Button (Opens Progress, 20 Themes, 20 Fonts, & Local Backup) */}
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowProgressPopover((v) => !v);
+                      setShowNotificationsPopover(false);
+                    }}
+                    aria-label="Profile, Themes & Progress Menu"
+                    aria-expanded={showProgressPopover}
+                    className="clay-icon-btn relative cursor-pointer"
+                  >
+                    <User className="w-4 h-4 text-primary" />
+                  </button>
 
-              <ThemeSwitcherPopover
-                isOpen={showThemePopover}
-                onToggle={() => {
-                  setShowThemePopover((v) => !v);
-                  setShowNotificationsPopover(false);
-                  setShowProgressPopover(false);
-                }}
-                onClose={() => setShowThemePopover(false)}
-                activeTheme={theme}
-                previewTheme={previewTheme}
-                onSelectTheme={(id) => {
-                  setPreviewTheme(null);
-                  setTheme(id);
-                }}
-                onOpenStudio={(tab) => openAppearanceStudio(tab)}
-              />
-
-              {/* Circular Notifications Pill */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowNotificationsPopover((v) => !v);
-                    setShowProgressPopover(false);
-                    setShowThemePopover(false);
-                  }}
-                  aria-label="Study Reminders and Revisions"
-                  className="clay-pill w-9 h-9 flex items-center justify-center text-primary relative cursor-pointer"
-                >
-                  <Bell className="w-4 h-4 text-accent" />
-                  {totalNotificationsCount > 0 && (
-                    <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-accent text-accent-contrast text-[9px] font-mono font-bold flex items-center justify-center tabular-nums">
-                      {totalNotificationsCount}
-                    </span>
-                  )}
-                </button>
-
-                {showNotificationsPopover && (
-                  <div className="absolute right-0 mt-2.5 w-80 max-h-[75vh] overflow-y-auto clay-card z-40 p-4 space-y-3 text-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="font-display font-extrabold text-sm text-primary">
-                        Due Revisions &amp; Reminders
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => navigateTab('assessments')}
-                        className="text-[11px] font-bold text-accent hover:underline cursor-pointer"
-                      >
-                        Open Queue
-                      </button>
-                    </div>
-
-                    {dueSm2Items.length === 0 && statusSummary.revisitQuestions.length === 0 ? (
-                      <div className="clay-inset p-3 text-center text-muted">
-                        All caught up! Zero overdue spaced-repetition reviews right now.
-                      </div>
-                    ) : (
-                      <div className="space-y-2">
-                        {dueSm2Items.slice(0, 4).map((item) => (
-                          <button
-                            key={item.itemId}
-                            type="button"
-                            onClick={() => {
-                              setShowNotificationsPopover(false);
-                              handleStartSm2Review(item);
-                            }}
-                            className="w-full text-left clay-inset p-2.5 hover:border-accent/60 transition-colors cursor-pointer"
-                          >
-                            <div className="font-bold text-primary truncate">{item.title}</div>
-                            <div className="text-[10px] font-semibold text-accent mt-0.5">
-                              Due {item.nextReviewDate} · {item.reason}
-                            </div>
-                          </button>
-                        ))}
-                        {statusSummary.revisitQuestions.slice(0, 3).map((q) => (
-                          <button
-                            key={q.id}
-                            type="button"
-                            onClick={() => {
-                              setShowNotificationsPopover(false);
-                              openQuestionInWorkspace(q);
-                            }}
-                            className="w-full text-left clay-inset p-2.5 hover:border-accent/60 transition-colors cursor-pointer"
-                          >
-                            <div className="font-bold text-primary truncate">{q.title}</div>
-                            <div className="text-[10px] font-semibold text-accent mt-0.5">
-                              Status: Needs Revision · Jump to Solve
-                            </div>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              {/* Profile & Progress Pill */}
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowProgressPopover((v) => !v);
-                    setShowNotificationsPopover(false);
-                    setShowThemePopover(false);
-                  }}
-                  aria-expanded={showProgressPopover}
-                  className="clay-pill pl-1.5 pr-3 py-1 text-xs font-bold text-primary flex items-center gap-2 whitespace-nowrap tabular-nums cursor-pointer"
-                >
-                  <span className="w-7 h-7 rounded-full overflow-hidden border border-subtle bg-secondary flex items-center justify-center shrink-0">
-                    {!avatarImgFailed ? (
-                      <img
-                        src="/src/assets/images/avatar_divya_3d_1796571379183.jpg"
-                        alt="Profile"
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <span className="text-[10px] font-extrabold text-accent">D</span>
-                    )}
-                  </span>
-                  <span>
-                    Solved <strong className="text-accent">{progress.solvedQuestionIds.length}</strong>
-                  </span>
-                  <span className="hidden md:inline text-muted" aria-hidden="true">
-                    ·
-                  </span>
-                  <span className="hidden md:inline text-muted">
-                    Revisit <strong className="text-primary">{statusSummary.needsRevision}</strong>
-                  </span>
-                  <ChevronDown className="w-3.5 h-3.5 text-muted" />
-                </button>
-
-                {showProgressPopover && (
-                  <div className="absolute right-0 mt-2 w-80 max-h-[82vh] overflow-y-auto clay-card z-40 p-4 space-y-3 text-xs">
-                    <div className="grid grid-cols-3 gap-2 pb-3 border-b border-subtle text-center tabular-nums">
-                      <div className="clay-inset p-2">
-                        <div className="font-mono font-extrabold text-sm text-emerald-700 dark:text-emerald-400">
-                          {progress.solvedQuestionIds.length}
+                  {showProgressPopover && (
+                    <div className="absolute right-0 mt-2.5 w-80 max-h-[82vh] overflow-y-auto clay-card z-40 p-4 space-y-3 text-xs">
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-subtle">
+                        <div>
+                          <div className="font-display font-extrabold text-sm text-primary">
+                            Divya · Progress &amp; Studio
+                          </div>
+                          <div className="text-[10.5px] text-muted tabular-nums">
+                            {progress.streakDays}d streak · {activeThemeMeta.name.replace(' (Default)', '')}
+                          </div>
                         </div>
-                        <div className="text-[10px] font-semibold text-muted mt-0.5">Solved</div>
-                      </div>
-                      <div className="clay-inset p-2">
-                        <div className="font-mono font-extrabold text-sm text-accent">
-                          {statusSummary.needsRevision}
-                        </div>
-                        <div className="text-[10px] font-semibold text-muted mt-0.5">
-                          Needs Revision
-                        </div>
-                      </div>
-                      <div className="clay-inset p-2">
-                        <div className="font-mono font-extrabold text-sm text-sky-700 dark:text-sky-400">
-                          {statusSummary.mastered}
-                        </div>
-                        <div className="text-[10px] font-semibold text-muted mt-0.5">
-                          Mastered
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Study Tools */}
-                    <div className="space-y-1.5">
-                      <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-muted">
-                        Study Tools
-                      </div>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => navigateTab('quests')}
-                          className="clay-inset text-left px-2.5 py-2 hover:border-accent/60 text-primary font-semibold cursor-pointer"
-                        >
-                          Quest Roadmap
-                        </button>
                         <button
                           type="button"
                           onClick={() => {
-                            setShowProgressPopover(false);
-                            setCopilotOpen(true);
+                            setPreviewTheme(null);
+                            setTheme(activeThemeMeta.isDark ? 'warm-oat-sage' : 'obsidian-plum-dark');
                           }}
-                          className="clay-inset text-left px-2.5 py-2 hover:border-accent/60 text-primary font-semibold flex items-center gap-1 cursor-pointer"
+                          title={activeThemeMeta.isDark ? 'Switch to Light Clay' : 'Switch to Dark Clay'}
+                          className="clay-pill px-2.5 py-1 text-[10.5px] font-bold text-primary inline-flex items-center gap-1 cursor-pointer"
                         >
-                          <Sparkles className="w-3 h-3 text-accent" />
-                          <span>Study Copilot</span>
+                          {activeThemeMeta.isDark ? (
+                            <>
+                              <Sun className="w-3 h-3 text-amber-500" />
+                              <span>Light</span>
+                            </>
+                          ) : (
+                            <>
+                              <Moon className="w-3 h-3 text-accent" />
+                              <span>Dark</span>
+                            </>
+                          )}
                         </button>
                       </div>
-                    </div>
 
-                    {/* Appearance & Fonts (30 Themes & 30 Fonts) */}
-                    <div className="pt-2 border-t border-subtle space-y-1.5">
-                      <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-muted">
-                        Appearance &amp; Typography
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => openAppearanceStudio('themes')}
-                        className="w-full clay-inset text-left px-2.5 py-2 hover:border-accent/60 flex items-center justify-between gap-2 text-primary font-semibold cursor-pointer"
-                      >
-                        <span className="flex items-center gap-2">
-                          <Palette className="w-3.5 h-3.5 text-accent" />
-                          <span>Theme Studio</span>
-                        </span>
-                        <span className="text-[10px] text-muted">30 Skins</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => openAppearanceStudio('fonts')}
-                        className="w-full clay-inset text-left px-2.5 py-2 hover:border-accent/60 flex items-center justify-between gap-2 text-primary font-semibold cursor-pointer"
-                      >
-                        <span className="flex items-center gap-2">
-                          <Type className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-                          <span>Font ({activeFontMeta.label})</span>
-                        </span>
-                        <span className="text-[10px] text-muted">30 Fonts</span>
-                      </button>
-                    </div>
-
-                    {/* 100% Local Persistence & JSON Backup */}
-                    <div className="pt-2 border-t border-subtle space-y-2">
-                      <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-muted">
-                        Client-Side Local Backup
-                      </div>
-                      <div className="clay-inset p-2.5 text-[11px] text-muted space-y-2">
-                        <div className="flex items-center gap-1.5 text-primary font-semibold">
-                          <HardDrive className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-                          <span>100% browser localStorage</span>
+                      <div className="grid grid-cols-3 gap-2 pb-3 border-b border-subtle text-center tabular-nums">
+                        <div className="clay-inset p-2">
+                          <div className="font-mono font-extrabold text-sm text-emerald-700 dark:text-emerald-400">
+                            {progress.solvedQuestionIds.length}
+                          </div>
+                          <div className="text-[10px] font-semibold text-muted mt-0.5">Solved</div>
                         </div>
-                        <div className="flex items-center gap-1.5">
+                        <div className="clay-inset p-2">
+                          <div className="font-mono font-extrabold text-sm text-accent">
+                            {statusSummary.needsRevision}
+                          </div>
+                          <div className="text-[10px] font-semibold text-muted mt-0.5">
+                            Revisit
+                          </div>
+                        </div>
+                        <div className="clay-inset p-2">
+                          <div className="font-mono font-extrabold text-sm text-sky-700 dark:text-sky-400">
+                            {statusSummary.mastered}
+                          </div>
+                          <div className="text-[10px] font-semibold text-muted mt-0.5">
+                            Mastered
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Study Tools */}
+                      <div className="space-y-1.5">
+                        <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-muted">
+                          Study Tools
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5">
                           <button
                             type="button"
-                            onClick={handleQuickExportJson}
-                            className="clay-btn-coral px-2.5 py-1 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                            onClick={() => navigateTab('quests')}
+                            className="clay-inset text-left px-2.5 py-2 hover:border-accent/60 text-primary font-semibold cursor-pointer"
                           >
-                            <Download className="w-3 h-3" />
-                            <span>Export JSON</span>
+                            Quest Roadmap
                           </button>
                           <button
                             type="button"
-                            onClick={() => openAppearanceStudio('backup')}
-                            className="clay-pill px-2.5 py-1 text-[10px] font-bold text-primary cursor-pointer"
+                            onClick={() => {
+                              setShowProgressPopover(false);
+                              setCopilotOpen(true);
+                            }}
+                            className="clay-inset text-left px-2.5 py-2 hover:border-accent/60 text-primary font-semibold flex items-center gap-1 cursor-pointer"
                           >
-                            Import / Reset
+                            <Sparkles className="w-3 h-3 text-accent" />
+                            <span>Study Copilot</span>
                           </button>
                         </div>
                       </div>
+
+                      {/* Appearance & Typography (20 Themes & 20 Fonts) */}
+                      <div className="pt-2 border-t border-subtle space-y-2">
+                        <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-muted">
+                          Quick Themes &amp; Fonts
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 px-0.5">
+                          {FEATURED_CLAY_THEME_IDS.map((tid) => {
+                            const meta = THEME_OPTIONS.find((t) => t.id === tid);
+                            if (!meta) return null;
+                            const isSelected = effectiveTheme === tid;
+                            return (
+                              <button
+                                key={tid}
+                                type="button"
+                                title={meta.name}
+                                aria-label={`Select theme ${meta.name}`}
+                                onClick={() => {
+                                  setPreviewTheme(null);
+                                  setTheme(tid);
+                                }}
+                                className={`w-5 h-5 rounded-full border transition-transform cursor-pointer ${
+                                  isSelected
+                                    ? 'scale-115 ring-2 ring-accent border-white'
+                                    : 'border-black/15 hover:scale-110'
+                                }`}
+                                style={{
+                                  background: `linear-gradient(135deg, ${meta.sidebar} 0%, ${meta.heroBg} 55%, ${meta.accent} 100%)`,
+                                }}
+                              />
+                            );
+                          })}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openAppearanceStudio('themes')}
+                          className="w-full clay-inset text-left px-2.5 py-2 hover:border-accent/60 flex items-center justify-between gap-2 text-primary font-semibold cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2">
+                            <Palette className="w-3.5 h-3.5 text-accent" />
+                            <span>Theme Studio</span>
+                          </span>
+                          <span className="text-[10px] text-muted">{THEME_OPTIONS.length} Themes</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => openAppearanceStudio('fonts')}
+                          className="w-full clay-inset text-left px-2.5 py-2 hover:border-accent/60 flex items-center justify-between gap-2 text-primary font-semibold cursor-pointer"
+                        >
+                          <span className="flex items-center gap-2">
+                            <Type className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                            <span>Font ({activeFontMeta.label})</span>
+                          </span>
+                          <span className="text-[10px] text-muted">{FONT_PRESETS.length} Fonts</span>
+                        </button>
+                      </div>
+
+                      {/* 100% Local Persistence & JSON Backup */}
+                      <div className="pt-2 border-t border-subtle space-y-2">
+                        <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-muted">
+                          Client-Side Local Backup
+                        </div>
+                        <div className="clay-inset p-2.5 text-[11px] text-muted space-y-2">
+                          <div className="flex items-center gap-1.5 text-primary font-semibold">
+                            <HardDrive className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                            <span>100% browser localStorage</span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={handleQuickExportJson}
+                              className="clay-btn-coral px-2.5 py-1 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <Download className="w-3 h-3" />
+                              <span>Export JSON</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openAppearanceStudio('backup')}
+                              className="clay-pill px-2.5 py-1 text-[10px] font-bold text-primary cursor-pointer"
+                            >
+                              Import / Reset
+                            </button>
+                          </div>
+                        </div>
+                      </div>
                     </div>
-                  </div>
-                )}
+                  )}
+                </div>
               </div>
             </div>
           </header>
@@ -2963,7 +3002,7 @@ export default function App() {
         </div>
       </div>
 
-      {/* Appearance & Local Backup Studio Modal (30 Themes, 30 Fonts, Export/Import JSON) */}
+      {/* Appearance & Local Backup Studio Modal (20 Themes, 20 Fonts, Export/Import JSON) */}
       <ThemeStudioModal
         isOpen={showThemeMenu}
         onClose={() => setShowThemeMenu(false)}
