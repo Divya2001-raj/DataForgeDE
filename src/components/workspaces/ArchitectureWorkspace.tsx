@@ -1,9 +1,11 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArchEdge, ArchNode, ArchTradeOffRow, Question } from '../../types/platform';
 import { sanitizeAiErrorMessage } from '../../utils/storage';
 import { reviewArchitecture } from '../../services/geminiAiService';
 import { CelebrationBurst } from '../visuals/CelebrationAndBadges';
 import { FollowUpsSection } from './FollowUpsSection';
+import { SolveIOComparisonCard } from './SolveIOComparisonCard';
+import { buildQuestionIOPreview } from '../../utils/expectedOutputBuilder';
 import { ArrowRight, Calculator, ChevronDown, ChevronUp, Eye, Link2, Plus, RefreshCw, Rocket, Scale, Trash2 } from 'lucide-react';
 
 interface ArchitectureWorkspaceProps {
@@ -179,8 +181,11 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
     }
   };
 
+  const ioPreview = useMemo(() => buildQuestionIOPreview(question), [question]);
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
       <CelebrationBurst
         visible={showCelebration}
         label="✅ Architecture Passed"
@@ -188,7 +193,7 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
       />
 
       {/* Left Pane: Scenario, Task, Scale, Estimator, Hints & Follow-Ups */}
-      <div className="lg:col-span-4 rounded-xl border border-subtle bg-card p-4 space-y-4 max-h-[800px] overflow-y-auto text-xs">
+      <div className="lg:col-span-5 clay-card p-4 space-y-4 max-h-[700px] overflow-y-auto text-xs">
         <div>
           <div className="flex items-center justify-between text-muted">
             <div className="flex items-center gap-1.5">
@@ -332,7 +337,7 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
       </div>
 
       {/* Right Pane: Palette + Canvas + AI Review */}
-      <div className="lg:col-span-8 rounded-xl border border-subtle bg-card flex flex-col max-h-[800px]">
+      <div className="lg:col-span-7 clay-card overflow-hidden flex flex-col max-h-[700px]">
         <div className="p-3 border-b border-subtle space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold text-primary">
@@ -615,5 +620,19 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
         )}
       </div>
     </div>
+
+    <SolveIOComparisonCard
+      ioPreview={ioPreview}
+      evaluationSummary={
+        reviewResult
+          ? {
+              passed: Number(reviewResult.score) >= 65,
+              label: `${reviewResult.verdict} · ${reviewResult.score}/100`,
+              detail: reviewResult.scaleAnalysis,
+            }
+          : null
+      }
+    />
+  </div>
   );
 };

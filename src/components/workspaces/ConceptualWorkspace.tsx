@@ -1,10 +1,12 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Question } from '../../types/platform';
 import { sanitizeAiErrorMessage } from '../../utils/storage';
 import { sendCopilotChat, transcribeAudioBlob } from '../../services/geminiAiService';
 import { AudioRecordingHandle, startMicRecording } from '../../utils/liveAudio';
 import { CelebrationBurst } from '../visuals/CelebrationAndBadges';
 import { FollowUpsSection } from './FollowUpsSection';
+import { SolveIOComparisonCard } from './SolveIOComparisonCard';
+import { buildQuestionIOPreview } from '../../utils/expectedOutputBuilder';
 import { AlertTriangle, CheckCircle2, Eye, Mic, RefreshCw, Square, Trash2 } from 'lucide-react';
 
 interface ConceptualWorkspaceProps {
@@ -120,15 +122,18 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
     }
   };
 
+  const ioPreview = useMemo(() => buildQuestionIOPreview(question), [question]);
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
       <CelebrationBurst
         visible={showCelebration}
         label="✅ Staff-Level Answer Logged"
         sublabel="Rubric signals & STAR+L structure verified!"
       />
       {/* Left Pane: Prompt, Rubric, Probes */}
-      <div className="lg:col-span-5 rounded-xl border border-subtle bg-card p-5 space-y-4 text-xs">
+      <div className="lg:col-span-5 clay-card p-5 space-y-4 text-xs">
         <div className="flex items-center justify-between text-muted">
           <span className="font-mono font-semibold text-accent">
             #{String(question.number).padStart(3, '0')} · {question.company}
@@ -210,7 +215,7 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
       </div>
 
       {/* Right Pane: Structured Response Pad + AI Grading */}
-      <div className="lg:col-span-7 rounded-xl border border-subtle bg-card flex flex-col">
+      <div className="lg:col-span-7 clay-card overflow-hidden flex flex-col">
         <div className="px-4 py-2.5 border-b border-subtle flex flex-wrap items-center justify-between gap-2">
           <span className="text-xs font-semibold text-primary">
             Structured Technical / STAR+L Response Pad
@@ -297,5 +302,19 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
         )}
       </div>
     </div>
+
+    <SolveIOComparisonCard
+      ioPreview={ioPreview}
+      evaluationSummary={
+        aiFeedback
+          ? {
+              passed: answerDraft.trim().length >= 80,
+              label: answerDraft.trim().length >= 80 ? 'Rubric Submitted' : 'Needs More Detail',
+              detail: aiFeedback.slice(0, 220),
+            }
+          : null
+      }
+    />
+  </div>
   );
 };

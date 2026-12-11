@@ -9,9 +9,24 @@ import {
   Difficulty,
   McqQuestion,
   McqSet,
+  StudyNote,
   TrackId,
   UserProgressState,
 } from '../types/platform';
+import {
+  QuestionMentorPanel,
+  QuestionMentorQuickBar,
+  QuestionMentorTrigger,
+} from './QuestionMentorPanel';
+import { QuestionMentorContext } from '../services/aiAgentsService';
+import {
+  addDaysToIso,
+  addStudyNote,
+  getTodayIso,
+  loadProgress,
+  saveProgress,
+  upsertCustomCalendarEvent,
+} from '../utils/storage';
 import {
   AlertTriangle,
   ArrowRight,
@@ -49,6 +64,13 @@ interface McqBankViewProps {
     question: McqQuestion | null,
     setMeta: McqSet | null
   ) => void;
+  onSavePersonalNote?: (note: StudyNote) => void;
+  onScheduleRevisionReminder?: (payload: {
+    questionId: string;
+    title: string;
+    trackId: TrackId;
+    summary: string;
+  }) => void;
 }
 
 type StatusFilter = 'all' | 'unanswered' | 'incorrect' | 'correct';
@@ -90,6 +112,8 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
   onMarkMcqBriefingRead,
   onAskCopilot,
   onActiveQuestionChange,
+  onSavePersonalNote,
+  onScheduleRevisionReminder,
 }) => {
   const mcqAnswers = progress.mcqAnswers || {};
   const readBriefingSetIds = useMemo(
@@ -115,6 +139,10 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
     null
   );
   const [confirmResetSetId, setConfirmResetSetId] = useState<string | null>(
+    null
+  );
+  const [mentorOpen, setMentorOpen] = useState(false);
+  const [pendingMentorTrigger, setPendingMentorTrigger] = useState<QuestionMentorTrigger | null>(
     null
   );
 
@@ -363,6 +391,67 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
     ? filteredQuestions.findIndex((q) => q.id === activeQuestion.id)
     : -1;
   const activeAnswer = activeQuestion ? mcqAnswers[activeQuestion.id] : undefined;
+
+  const activeMentorContext: QuestionMentorContext | null = activeQuestion
+    ? {
+        questionId: activeQuestion.id,
+        kind: 'mcq',
+        title: `Set #${String(activeSet.setNumber).padStart(2, '0')} Q${String(
+          activeQuestion.numberInSet
+        ).padStart(2, '0')} · ${activeQuestion.conceptTag}`,
+        trackId: activeSet.trackId,
+        trackLabel: `${activeTrackMeta.shortName} · ${activeSet.title}`,
+        difficulty: activeQuestion.difficulty,
+        concept: activeQuestion.conceptTag,
+        prompt: activeQuestion.scenarioPrompt,
+        activeWorkspaceTab: 'mcq',
+        userCodeOrQuery: activeQuestion.codeSnippet,
+        selectedMcqOption: activeAnswer
+          ? `${OPTION_LETTERS[activeAnswer.selectedIndex]}: ${
+              activeQuestion.options[activeAnswer.selectedIndex]
+            }`
+          : undefined,
+        mcqDebriefSummary: activeAnswer
+          ? `${activeQuestion.debrief.whyCorrectWorks} | ${
+              activeQuestion.debrief.whyOptionsFail[activeAnswer.selectedIndex] || ''
+            }`
+          : undefined,
+        followUpQuestion: activeQuestion.debrief.interviewerFollowUp,
+      }
+    : null;
+
+  const handleSaveNoteSafe = (note: StudyNote) => {
+    if (onSavePersonalNote) {
+      onSavePersonalNote(note);
+      return;
+    }
+    const next = addStudyNote(loadProgress(), note);
+    saveProgress(next);
+  };
+
+  const handleScheduleRevisionSafe = (payload: {
+    questionId: string;
+    title: string;
+    trackId: TrackId;
+    summary: string;
+  }) => {
+    if (onScheduleRevisionReminder) {
+      onScheduleRevisionReminder(payload);
+      return;
+    }
+    const tomorrow = addDaysToIso(getTodayIso(), 1);
+    const next = upsertCustomCalendarEvent(loadProgress(), {
+      id: `rev-${payload.questionId}-${tomorrow}`,
+      title: `Revise: ${payload.title}`,
+      date: tomorrow,
+      category: 'reminder',
+      completed: false,
+      notes: payload.summary,
+      linkedTrackId: payload.trackId,
+      createdAt: new Date().toISOString(),
+    });
+    saveProgress(next);
+  };
 
   return (
     <div className="space-y-5">
@@ -1233,7 +1322,19 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setMentorOpen((v) => !v)}
+                    aria-expanded={mentorOpen}
+                    className={`px-3 py-1 text-[11px] font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                      mentorOpen ? 'clay-btn-teal' : 'clay-btn-coral'
+                    }`}
+                  >
+                    <Sparkles className="w-3.5 h-3.5" />
+                    <span>{mentorOpen ? 'Hide AI Mentor' : 'Ask AI Mentor'}</span>
+                  </button>
+
                   <button
                     type="button"
                     disabled={currentFilteredPos <= 0}
@@ -1479,6 +1580,29 @@ export const McqBankView: React.FC<McqBankViewProps> = ({
                   </div>
                 </section>
               )}
+
+              {/* Quick AI Mentor Bar & Inline Collapsible Panel */}
+              <div className="pt-3 border-t border-subtle/70 space-y-3">
+                <QuestionMentorQuickBar
+                  compact
+                  onSelectChip={(mode, prompt) => {
+                    setMentorOpen(true);
+                    setPendingMentorTrigger({ mode, prompt, seq: Date.now() });
+                  }}
+                />
+
+                {activeMentorContext && (
+                  <QuestionMentorPanel
+                    isOpen={mentorOpen}
+                    onClose={() => setMentorOpen(false)}
+                    context={activeMentorContext}
+                    pendingTrigger={pendingMentorTrigger}
+                    onConsumeTrigger={() => setPendingMentorTrigger(null)}
+                    onSavePersonalNote={handleSaveNoteSafe}
+                    onScheduleRevisionReminder={handleScheduleRevisionSafe}
+                  />
+                )}
+              </div>
             </article>
           )}
         </div>

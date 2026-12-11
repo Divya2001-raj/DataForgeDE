@@ -7,6 +7,7 @@ import {
   McqQuestion,
   McqSet,
   StudyConfidenceTag,
+  StudyNote,
   TrackId,
   UserProgressState,
 } from '../types/platform';
@@ -23,6 +24,13 @@ interface RoleMcqsHubViewProps {
   onSetQuestionConfidence: (questionId: string, tag: StudyConfidenceTag | null) => void;
   onAskCopilot: (prompt: string) => void;
   onActiveQuestionChange?: (q: McqQuestion | null, setMeta: McqSet | null) => void;
+  onSavePersonalNote?: (note: StudyNote) => void;
+  onScheduleRevisionReminder?: (payload: {
+    questionId: string;
+    title: string;
+    trackId: TrackId;
+    summary: string;
+  }) => void;
 }
 
 export const RoleMcqsHubView: React.FC<RoleMcqsHubViewProps> = ({
@@ -36,6 +44,8 @@ export const RoleMcqsHubView: React.FC<RoleMcqsHubViewProps> = ({
   onSetQuestionConfidence,
   onAskCopilot,
   onActiveQuestionChange,
+  onSavePersonalNote,
+  onScheduleRevisionReminder,
 }) => {
   const [mode, setMode] = useState<'de-100' | 'ce-100' | 'track-mcqs'>(initialMode);
 
@@ -101,6 +111,8 @@ export const RoleMcqsHubView: React.FC<RoleMcqsHubViewProps> = ({
           onRecordMcqAnswer={onRecordMcqAnswer}
           onResetMcqSet={onResetMcqSet}
           onSetQuestionConfidence={onSetQuestionConfidence}
+          onSavePersonalNote={onSavePersonalNote}
+          onScheduleRevisionReminder={onScheduleRevisionReminder}
         />
       )}
 
@@ -111,6 +123,8 @@ export const RoleMcqsHubView: React.FC<RoleMcqsHubViewProps> = ({
           onRecordMcqAnswer={onRecordMcqAnswer}
           onResetMcqSet={onResetMcqSet}
           onSetQuestionConfidence={onSetQuestionConfidence}
+          onSavePersonalNote={onSavePersonalNote}
+          onScheduleRevisionReminder={onScheduleRevisionReminder}
         />
       )}
 
@@ -124,6 +138,8 @@ export const RoleMcqsHubView: React.FC<RoleMcqsHubViewProps> = ({
           onMarkMcqBriefingRead={onMarkMcqBriefingRead}
           onAskCopilot={onAskCopilot}
           onActiveQuestionChange={onActiveQuestionChange}
+          onSavePersonalNote={onSavePersonalNote}
+          onScheduleRevisionReminder={onScheduleRevisionReminder}
         />
       )}
     </div>

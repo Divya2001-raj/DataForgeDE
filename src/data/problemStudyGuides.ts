@@ -291,6 +291,40 @@ function buildQuestionSchemaCards(
       tradeOff:
         'Averaging pre-computed row percentages introduces unweighted Simpson’s paradox errors.',
     });
+  } else if (question.examples?.[0]?.inputTable) {
+    const inp = question.examples[0].inputTable;
+    const tName = inp.tableName.replace(/\s*\([^)]*\)\s*/g, '').trim();
+    const cols = inp.columns.slice(0, 6);
+    cards.push({
+      term: `Table Schema: ${tName}`,
+      category: 'Problem Schema & Columns',
+      fromScratch: `Think of \`${tName}\` as the input spreadsheet for this problem holding columns ${cols.map((c) => `\`${c}\``).join(', ')}. Checking what each row represents keeps your joins and filters accurate.`,
+      plainMeaning: `Input table \`${tName}\` containing columns ${cols.join(', ')}.`,
+      howToUse: `Inspect the key and metric columns in Sample Input before writing filters or aggregations.`,
+      whatItIs: `Primary input schema \`${tName}\` for "${question.title}".`,
+      whyUsed: `Prevents column-name typos and wrong grouping grain.`,
+      whatIsUsed: `${tName}(${cols.join(', ')})`,
+      howUsed: `Read sample values in \`${tName}\` across ${cols.slice(0, 3).map((c) => `\`${c}\``).join(', ')} to verify edge cases.`,
+      whereUsed: `Inside the solution query for "${question.title}".`,
+      tradeOff: `Always verify whether columns can contain \`NULL\` or duplicate rows.`,
+    });
+  } else if (question.modelingSpec?.starterTables?.length) {
+    const tbls = question.modelingSpec.starterTables.slice(0, 2);
+    const summaryNames = tbls.map((t) => `${t.name} (${t.tableType})`).join(', ');
+    const cols = tbls.flatMap((t) => t.columns.slice(0, 3).map((c) => c.name));
+    cards.push({
+      term: `Starter Schema: ${tbls.map((t) => t.name).join(' & ')}`,
+      category: 'Problem Schema & Modeling',
+      fromScratch: `Picture these tables as your warehouse blueprints (${summaryNames}) storing columns like ${cols.map((c) => `\`${c}\``).join(', ')}. Declare the exact row grain before connecting facts and dimensions.`,
+      plainMeaning: `Core modeling entities ${summaryNames}.`,
+      howToUse: `Connect fact keys to dimension surrogate keys at one consistent grain.`,
+      whatItIs: `Modeling schema containing ${summaryNames}.`,
+      whyUsed: `Clear grain and surrogate keys prevent fan-out double counting in BI dashboards.`,
+      whatIsUsed: `${tbls.map((t) => `${t.name}(${t.columns.slice(0, 3).map((c) => c.name).join(', ')})`).join(' · ')}`,
+      howUsed: `Verify keys (${cols.slice(0, 4).map((c) => `\`${c}\``).join(', ')}) and SCD history handling across ${summaryNames}.`,
+      whereUsed: `Warehouse schema design for "${question.title}".`,
+      tradeOff: `Mixing two grains inside one fact table breaks SUM aggregations.`,
+    });
   }
 
   return cards;
@@ -1300,6 +1334,7 @@ export function getProblemStudyGuide(question: Question): SelfContainedStudyGuid
   // Match text ONLY from authentic content belonging to THIS exact problem (never template constraints or tag boilerplate!)
   const primaryMatchText = [
     question.title,
+    question.concept,
     cleanPrompt,
     examplesMatchBlob,
     isBespokePrompt ? meaningfulTags.join(' ') : '',
@@ -1342,7 +1377,7 @@ export function getProblemStudyGuide(question: Question): SelfContainedStudyGuid
   });
 
   // 3. Direct syntax & exact-term checks (1 card per individual term—no bulk unrelated dumps!)
-  const titlePromptLower = `${question.title}\n${cleanPrompt}\n${examplesMatchBlob}${isBespokePrompt ? `\n${meaningfulTags.join(' ')}` : ''}`.toLowerCase();
+  const titlePromptLower = `${question.title}\n${question.concept || ''}\n${cleanPrompt}\n${examplesMatchBlob}${isBespokePrompt ? `\n${meaningfulTags.join(' ')}` : ''}`.toLowerCase();
   const codeAndPromptLower = secondarySqlPythonText.toLowerCase();
 
   // Streaming Time Axes — ONLY add whichever specific time axis the question mentions (never bundle Ingestion Time blindly!)

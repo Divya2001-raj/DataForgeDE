@@ -26,6 +26,8 @@ import {
   DsaPattern,
   Question,
   StudyConfidenceTag,
+  StudyNote,
+  TrackId,
   UserProgressState,
 } from '../types/platform';
 import {
@@ -67,6 +69,13 @@ interface CompanyWiseViewProps {
     questionId: string,
     tag: StudyConfidenceTag | null
   ) => void;
+  onSavePersonalNote?: (note: StudyNote) => void;
+  onScheduleRevisionReminder?: (payload: {
+    questionId: string;
+    title: string;
+    trackId: TrackId;
+    summary: string;
+  }) => void;
   progress: UserProgressState;
   savedScrollY?: number;
   shouldRestoreScroll?: boolean;
@@ -105,6 +114,8 @@ export const CompanyWiseView: React.FC<CompanyWiseViewProps> = ({
   onRecordMcqAnswer,
   onResetMcqSet,
   onSetQuestionConfidence,
+  onSavePersonalNote,
+  onScheduleRevisionReminder,
   progress,
   savedScrollY = 0,
   shouldRestoreScroll = false,
@@ -1004,6 +1015,8 @@ export const CompanyWiseView: React.FC<CompanyWiseViewProps> = ({
           onRecordMcqAnswer={onRecordMcqAnswer}
           onResetMcqSet={onResetMcqSet}
           onSetQuestionConfidence={onSetQuestionConfidence}
+          onSavePersonalNote={onSavePersonalNote}
+          onScheduleRevisionReminder={onScheduleRevisionReminder}
         />
       ) : (
         <div

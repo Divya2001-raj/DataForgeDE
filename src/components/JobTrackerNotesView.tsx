@@ -52,6 +52,7 @@ interface JobTrackerNotesViewProps {
   onDeleteMistakeLog: (entryId: string) => void;
   onOpenTrack: (trackId: TrackId) => void;
   onOpenQuestion: (q: Question) => void;
+  initialSubTab?: 'tracker' | 'jd-analyzer' | 'knowledge';
 }
 
 const CHEAT_SHEETS = [
@@ -109,8 +110,17 @@ export const JobTrackerNotesView: React.FC<JobTrackerNotesViewProps> = ({
   onDeleteMistakeLog,
   onOpenTrack,
   onOpenQuestion,
+  initialSubTab,
 }) => {
-  const [subTab, setSubTab] = useState<'tracker' | 'jd-analyzer' | 'knowledge'>('tracker');
+  const [subTab, setSubTab] = useState<'tracker' | 'jd-analyzer' | 'knowledge'>(
+    initialSubTab || 'tracker'
+  );
+
+  React.useEffect(() => {
+    if (initialSubTab) {
+      setSubTab(initialSubTab);
+    }
+  }, [initialSubTab]);
 
   const [companyInput, setCompanyInput] = useState('');
   const [roleInput, setRoleInput] = useState('');

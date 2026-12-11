@@ -26,7 +26,6 @@ import {
   QUESTION_BANK_PAGE_SIZE,
 } from './utils/questionBankFilter';
 import {
-  AiProviderSettings,
   ArchEdge,
   ArchNode,
   DsaPattern,
@@ -49,6 +48,7 @@ import {
   UserProgressState,
 } from './types/platform';
 import {
+  addDaysToIso,
   addDiscussionComment,
   addGeneratedDsaQuestion,
   addMistakeLog,
@@ -56,6 +56,7 @@ import {
   DEFAULT_DARK_THEME_ID,
   DEFAULT_THEME_ID,
   deleteCarlStory,
+  deleteCustomCalendarEvent,
   deleteJobApplication,
   deleteMistakeLog,
   deleteStudyNote,
@@ -65,24 +66,25 @@ import {
   getDefaultTargetInterviewDate,
   getResolvedQuestionStatus,
   getScheduledThemeForHour,
+  getTodayIso,
   loadFontPreset,
   loadProgress,
-  loadProviderSettings,
   loadTheme,
   loadThemeScheduler,
   markMcqBriefingRead,
   markProblemGuideRead,
   markQuestBriefingRead,
+  rebalanceOverdueStudyTasks,
   recordMcqAnswer,
   recordMockAttempt,
   recordQuestionSubmission,
+  rescheduleSm2Item,
   resetAllProgress,
   resetMcqSetProgress,
   saveCarlStory,
   saveCloudStagesConfig,
   saveFontPreset,
   saveLastActiveContext,
-  saveProviderSettings,
   saveTheme,
   saveThemeScheduler,
   setQuestionConfidence,
@@ -90,13 +92,17 @@ import {
   setStudyPlanHorizon,
   THEME_OPTIONS,
   toggleCareerStage,
+  toggleCustomCalendarEvent,
   toggleKnowledgeBookmark,
   toggleStudyPlanTask,
   updateDailyTarget,
+  upsertCustomCalendarEvent,
   upsertJobApplication,
 } from './utils/storage';
+import { extractDatasetPreviewFromSql } from './utils/datasetPreviewExtractor';
 import { QuestLevelContext } from './data/questBriefings';
 import { getProblemStudySession } from './data/problemStudySessions';
+import { CalendarView } from './components/CalendarView';
 import { DashboardView } from './components/DashboardView';
 import { StudyPlanView } from './components/StudyPlanView';
 import { CareerTracksView } from './components/CareerTracksView';
@@ -110,7 +116,18 @@ import { JobTrackerNotesView } from './components/JobTrackerNotesView';
 import { CompanyWiseView } from './components/CompanyWiseView';
 import { ConceptDrawer } from './components/ConceptDrawer';
 import { PatternMasterclassDrawer } from './components/PatternMasterclassDrawer';
-import { StudyCopilotDrawer, CopilotContextSnapshot } from './components/StudyCopilotDrawer';
+import { DeCheatSheetDrawer } from './components/DeCheatSheetDrawer';
+import { WorkspaceAgentView } from './components/WorkspaceAgentView';
+import {
+  QuestionMentorPanel,
+  QuestionMentorQuickBar,
+  QuestionMentorTrigger,
+} from './components/QuestionMentorPanel';
+import {
+  AgentActionButton,
+  QuestionMentorContext,
+  QuestionMentorMode,
+} from './services/aiAgentsService';
 import { ThemeStudioModal } from './components/ThemeStudioModal';
 import { ThemeSwitcherPopover } from './components/ThemeSwitcherPopover';
 import { IdeWorkspace } from './components/workspaces/IdeWorkspace';
@@ -120,13 +137,14 @@ import { ConceptualWorkspace } from './components/workspaces/ConceptualWorkspace
 import { AnimatedConceptDiagram } from './components/visuals/AnimatedConceptDiagram';
 import {
   ArrowLeft,
-  Bell,
   Bookmark,
   BookOpen,
+  Bot,
   Boxes,
   Briefcase,
   Building2,
   CalendarClock,
+  CalendarDays,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -139,6 +157,8 @@ import {
   Cpu,
   Database,
   Download,
+  FileText,
+  Focus,
   HardDrive,
   Layers,
   LayoutDashboard,
@@ -146,20 +166,24 @@ import {
   Menu,
   Moon,
   Palette,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
+  ShieldAlert,
   Snowflake,
   Sparkles,
   Sun,
   Terminal,
   Trophy,
   Type,
-  User,
+  Volume2,
   Workflow,
   X,
 } from 'lucide-react';
 
 type AppTab =
   | 'dashboard'
+  | 'calendar'
   | 'study-plan'
   | 'career-tracks'
   | 'bank'
@@ -170,10 +194,12 @@ type AppTab =
   | 'tracker-notes'
   | 'quests'
   | 'mcq'
+  | 'ai-agent'
   | 'workspace';
 
 type WorkspaceReturnTab =
   | 'dashboard'
+  | 'calendar'
   | 'study-plan'
   | 'career-tracks'
   | 'bank'
@@ -194,16 +220,18 @@ const QUESTION_STATUS_OPTIONS: QuestionStatus[] = [
 
 const ROUTE_TITLES: Record<AppTab, string> = {
   dashboard: 'Dashboard',
+  calendar: 'Master Calendar & Activity Tracker',
   'study-plan': 'Study Plan (30 / 60 / 90 Days)',
   'career-tracks': 'Career Tracks & Role Maps',
   bank: 'Technical Modules',
   leetneet: 'LeetNeet (53) Coding Set',
-  companywise: 'CompanyWise Interview Banks',
+  companywise: 'CompanyWise & 100 Role MCQs',
   'role-mcqs': '100 Role MCQs & Drills',
-  assessments: 'Mock Interviews & Revision',
-  'tracker-notes': 'Job Tracker, JD Analyzer & Notes',
+  assessments: 'Mock Simulator & Revision',
+  'tracker-notes': 'Job Tracker, JD Analyzer & Knowledge Base',
   quests: 'Google Cloud DE Quest Roadmap',
   mcq: 'Topic MCQ Bank',
+  'ai-agent': 'Workspace AI Agent',
   workspace: 'Practice Workspace',
 };
 
@@ -397,9 +425,31 @@ export default function App() {
   const [showThemePopover, setShowThemePopover] = useState(false);
   const [studioInitialTab, setStudioInitialTab] = useState<'themes' | 'fonts' | 'backup'>('themes');
   const [showProgressPopover, setShowProgressPopover] = useState(false);
-  const [showNotificationsPopover, setShowNotificationsPopover] = useState(false);
+  const [cheatSheetOpen, setCheatSheetOpen] = useState(false);
   const [showMoreTopics, setShowMoreTopics] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('dataforge_sidebar_collapsed_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [studyFocusMode, setStudyFocusMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('dataforge_focus_mode_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [navGroups, setNavGroups] = useState<{ rounds: boolean; labs: boolean; tools: boolean }>({
+    rounds: true,
+    labs: true,
+    tools: true,
+  });
+  const [trackerInitialSubTab, setTrackerInitialSubTab] = useState<
+    'tracker' | 'jd-analyzer' | 'knowledge'
+  >('tracker');
   const [avatarImgFailed, setAvatarImgFailed] = useState(false);
   const [fontPreset, setFontPreset] = useState<FontPreset>(() => loadFontPreset());
 
@@ -412,6 +462,7 @@ export default function App() {
 
   const [globalSearchQuery, setGlobalSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
+  const globalSearchInputRef = useRef<HTMLInputElement | null>(null);
 
   const [bankFilters, setBankFilters] = useState<QuestionBankFilterState>(() =>
     createDefaultBankFilters()
@@ -452,9 +503,6 @@ export default function App() {
   const [behavioralStoryBankTrigger, setBehavioralStoryBankTrigger] = useState(0);
 
   const [progress, setProgress] = useState<UserProgressState>(() => loadProgress());
-  const [providerSettings, setProviderSettings] = useState<AiProviderSettings>(() =>
-    loadProviderSettings()
-  );
 
   const [codeBuffer, setCodeBuffer] = useState<string>(QUESTIONS_BY_TRACK.sql[0].starterCode || '');
   const [conceptualBuffer, setConceptualBuffer] = useState<string>('');
@@ -467,8 +515,16 @@ export default function App() {
   const [activePatternDrawer, setActivePatternDrawer] = useState<DsaPattern | null>(null);
   const [activeMcqQuestion, setActiveMcqQuestion] = useState<McqQuestion | null>(null);
   const [activeMcqSet, setActiveMcqSet] = useState<McqSet | null>(null);
-  const [copilotOpen, setCopilotOpen] = useState(false);
-  const [queuedCopilotPrompt, setQueuedCopilotPrompt] = useState<string | null>(null);
+
+  const [globalAgentOpen, setGlobalAgentOpen] = useState(false);
+  const [queuedGlobalAgentPrompt, setQueuedGlobalAgentPrompt] = useState<string | null>(null);
+  const [questionMentorOpen, setQuestionMentorOpen] = useState(false);
+  const [questionMentorTrigger, setQuestionMentorTrigger] = useState<QuestionMentorTrigger | null>(
+    null
+  );
+  const [lastIdeExecutionSummary, setLastIdeExecutionSummary] = useState('');
+  const [voiceActive, setVoiceActive] = useState(false);
+  const questionMentorSectionRef = useRef<HTMLDivElement | null>(null);
 
   const effectiveTheme = previewTheme || theme;
   const previewThemeMeta = useMemo(
@@ -602,7 +658,38 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, [schedulerConfig]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem('dataforge_sidebar_collapsed_v1', String(sidebarCollapsed));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [sidebarCollapsed]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('dataforge_focus_mode_v1', String(studyFocusMode));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [studyFocusMode]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        globalSearchInputRef.current?.focus();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        setGlobalAgentOpen((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   const cancelStudyVoice = useCallback(() => {
+    setVoiceActive(false);
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -618,7 +705,6 @@ export default function App() {
       setActiveTab(tab);
       setMobileSidebarOpen(false);
       setShowProgressPopover(false);
-      setShowNotificationsPopover(false);
       setShowThemePopover(false);
     },
     [cancelStudyVoice]
@@ -694,6 +780,8 @@ export default function App() {
         ? 'companywise'
         : activeTab === 'leetneet'
         ? 'leetneet'
+        : activeTab === 'calendar'
+        ? 'calendar'
         : activeTab === 'study-plan'
         ? 'study-plan'
         : activeTab === 'career-tracks'
@@ -782,6 +870,8 @@ export default function App() {
     setSolutionApproachIdx(0);
     setShowSubmissionsAndNotes(false);
     setDiscussionInput('');
+    setLastIdeExecutionSummary('');
+    setQuestionMentorTrigger(null);
     setActiveQuestion(q);
     setCodeBuffer(q.starterCode || '');
     setConceptualBuffer('');
@@ -1055,8 +1145,117 @@ export default function App() {
     if (conceptOverride) {
       setActiveConceptDrawer(null);
     }
-    setQueuedCopilotPrompt(prompt);
-    setCopilotOpen(true);
+    setQueuedGlobalAgentPrompt(prompt);
+    setGlobalAgentOpen(true);
+  };
+
+  const handleScheduleRevisionReminder = (payload: {
+    questionId: string;
+    title: string;
+    trackId: TrackId;
+    summary: string;
+  }) => {
+    const tomorrow = addDaysToIso(getTodayIso(), 1);
+    setProgress((prev) => {
+      const withSm2: UserProgressState = {
+        ...prev,
+        sm2Queue: {
+          ...(prev.sm2Queue || {}),
+          [payload.questionId]: {
+            itemId: payload.questionId,
+            itemType: 'question',
+            title: payload.title,
+            trackId: payload.trackId,
+            intervalDays: 1,
+            nextReviewDate: tomorrow,
+            reason: 'AI Mentor revision reminder',
+            lastResult: payload.summary.slice(0, 120) || 'Scheduled from AI Mentor',
+          },
+        },
+      };
+      return upsertCustomCalendarEvent(withSm2, {
+        id: `rev-${payload.questionId}-${tomorrow}`,
+        title: `Revise: ${payload.title}`,
+        date: tomorrow,
+        category: 'reminder',
+        completed: false,
+        notes: payload.summary,
+        linkedTrackId: payload.trackId,
+        createdAt: new Date().toISOString(),
+      });
+    });
+  };
+
+  const handleExecuteWorkspaceAgentAction = (action: AgentActionButton) => {
+    if (action.type === 'add-calendar' && action.calendarPayload) {
+      const payload = action.calendarPayload;
+      setProgress((prev) =>
+        upsertCustomCalendarEvent(prev, {
+          id: `agent-cal-${Date.now()}`,
+          title: payload.title,
+          date: payload.date,
+          category: payload.category,
+          completed: false,
+          notes: payload.notes,
+          linkedTrackId: payload.trackId,
+          createdAt: new Date().toISOString(),
+        })
+      );
+      return;
+    }
+    if (action.type === 'save-kb' && action.kbPayload) {
+      const kb = action.kbPayload;
+      handlePinNote({
+        id: `note-agent-${Date.now()}`,
+        title: kb.title,
+        concept: kb.concept,
+        content: kb.content,
+        createdAt: new Date().toISOString(),
+      });
+      return;
+    }
+    if (action.type === 'open-study-plan') {
+      navigateTab('study-plan');
+    } else if (action.type === 'open-calendar') {
+      navigateTab('calendar');
+    } else if (action.type === 'open-job-tracker') {
+      setTrackerInitialSubTab('tracker');
+      navigateTab('tracker-notes');
+    } else if (action.type === 'open-mocks') {
+      setCustomMockOverride(null);
+      setActiveMockNumber(null);
+      navigateTab('assessments');
+    } else if (action.type === 'open-question' && action.questionId) {
+      const q = ALL_QUESTIONS.find((item) => item.id === action.questionId);
+      if (q) {
+        openQuestionInWorkspace(q);
+      }
+    }
+  };
+
+  const handleVoiceAssist = () => {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (voiceActive) {
+      cancelStudyVoice();
+      return;
+    }
+    const textToSpeak =
+      activeTab === 'workspace'
+        ? `${activeQuestion.title}. Concept: ${activeQuestion.concept}. ${activeQuestion.prompt}`
+        : (activeTab === 'mcq' || activeTab === 'role-mcqs') && activeMcqQuestion && activeMcqSet
+        ? `${activeMcqSet.title}. ${activeMcqQuestion.scenarioPrompt}`
+        : `DataForge D E Dashboard. You have solved ${progress.solvedQuestionIds.length} questions on a ${progress.streakDays} day streak.`;
+    try {
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(textToSpeak);
+      utter.rate = 1.02;
+      utter.onend = () => setVoiceActive(false);
+      utter.onerror = () => setVoiceActive(false);
+      setVoiceActive(true);
+      window.speechSynthesis.speak(utter);
+    } catch {
+      setVoiceActive(false);
+    }
   };
 
   const allDsaQuestions = useMemo(
@@ -1186,71 +1385,76 @@ export default function App() {
     []
   );
 
-  const copilotContext: CopilotContextSnapshot = useMemo(() => {
-    const effectiveTrackId =
-      activeTab === 'mcq' || activeTab === 'role-mcqs'
-        ? mcqTrackId
-        : activeTab === 'leetneet'
-        ? 'leetneet'
-        : selectedTrackId;
-    const trackMeta = TRACKS.find((t) => t.id === effectiveTrackId);
-    const dataset = activeQuestion.datasetId ? DATASETS[activeQuestion.datasetId] : undefined;
-    const isWorkspace = activeTab === 'workspace';
-    const isMcq = (activeTab === 'mcq' || activeTab === 'role-mcqs') && activeMcqQuestion && activeMcqSet;
+  const questionMentorContext: QuestionMentorContext = useMemo(() => {
+    const dataset =
+      activeQuestion.customDataset ||
+      (activeQuestion.datasetId ? DATASETS[activeQuestion.datasetId] : undefined);
+    const previews = dataset ? extractDatasetPreviewFromSql(dataset) : [];
+    const sampleRowsSummary = previews
+      .map((tbl) => {
+        const cols = tbl.columns.map((c) => c.name).join(', ');
+        const rows = tbl.sampleRows
+          .slice(0, 3)
+          .map((r) => r.map((v) => (v === null ? 'NULL' : String(v))).join(' | '))
+          .join('; ');
+        return `${tbl.tableName}(${cols}): ${rows}`;
+      })
+      .join('\n');
+
+    const studySession = getProblemStudySession(activeQuestion);
+    const trackMeta = TRACKS.find((t) => t.id === activeQuestion.trackId);
+
+    const userDraft =
+      activeQuestion.workspaceType === 'ide'
+        ? codeBuffer
+        : activeQuestion.workspaceType === 'conceptual'
+        ? conceptualBuffer
+        : activeQuestion.workspaceType === 'architecture'
+        ? `Nodes: ${archNodes.map((n) => n.label).join(', ') || 'None'} | Edges: ${archEdges.length}`
+        : `Tables: ${schemaTables
+            .map((t) => `${t.tableType} ${t.name}(${t.columns.join(', ')})`)
+            .join('; ')}`;
 
     return {
-      view:
-        ROUTE_TITLES[activeTab] ||
-        `${activeQuestion.workspaceType.toUpperCase()} Practice Workspace`,
-      trackName: trackMeta?.name,
-      questionTitle: isWorkspace
-        ? activeQuestion.title
-        : isMcq
-        ? `Set #${String(activeMcqSet.setNumber).padStart(2, '0')} Q${String(
-            activeMcqQuestion.numberInSet
-          ).padStart(2, '0')}: ${activeMcqSet.title}`
-        : undefined,
-      questionPrompt: isWorkspace
-        ? activeQuestion.prompt
-        : isMcq
-        ? activeMcqQuestion.scenarioPrompt
-        : undefined,
-      concept:
-        activeConceptDrawer ||
-        (isWorkspace
-          ? activeQuestion.concept
-          : isMcq
-          ? activeMcqQuestion.conceptTag
-          : undefined),
-      tableSchemas: dataset ? dataset.ddl : undefined,
-      codeBuffer:
-        isWorkspace && activeQuestion.workspaceType === 'ide'
-          ? codeBuffer
-          : isWorkspace && activeQuestion.workspaceType === 'conceptual'
-          ? conceptualBuffer
-          : isMcq && activeMcqQuestion.codeSnippet
-          ? activeMcqQuestion.codeSnippet
-          : undefined,
-      diagramSummary:
-        isWorkspace && activeQuestion.workspaceType === 'architecture'
-          ? `Nodes: ${archNodes.map((n) => n.label).join(', ') || 'None'} | Flows: ${archEdges.length}`
-          : isWorkspace && activeQuestion.workspaceType === 'modeling'
-          ? `Tables: ${schemaTables.map((t) => `${t.tableType} ${t.name}`).join(', ')}`
-          : undefined,
+      questionId: activeQuestion.id,
+      kind: 'workspace',
+      title: activeQuestion.title,
+      trackId: activeQuestion.trackId,
+      trackLabel: trackMeta?.name || activeQuestion.trackId.toUpperCase(),
+      difficulty: activeQuestion.difficulty,
+      concept: activeQuestion.concept,
+      prompt: activeQuestion.prompt,
+      activeWorkspaceTab: workspaceMode,
+      tableSchemas: dataset?.ddl,
+      sampleRowsSummary: sampleRowsSummary || undefined,
+      userCodeOrQuery: userDraft || undefined,
+      executionErrorOrResult: lastIdeExecutionSummary || undefined,
+      learnTerms: studySession.guide.glossaryTerms.slice(0, 6).map((t) => ({
+        term: t.term,
+        what: t.plainMeaning,
+        analogy: t.fromScratch,
+      })),
+      stepByStepSummary: studySession.guide.stepByStep.steps.map(
+        (s) => `${s.title}: ${s.detail}`
+      ),
+      pitfalls: studySession.guide.edgeCases.map((e) => `${e.caseTitle}: ${e.exactRule}`),
+      hintText:
+        activeQuestion.architectureSpec?.hints?.[0] ||
+        activeQuestion.approaches?.[0]?.walkthrough?.[0] ||
+        activeQuestion.conceptualSpec?.rubricChecklist?.[0] ||
+        studySession.guide.bigPicture.coreMentalModel,
+      followUpQuestion: activeQuestion.followUps?.[0]?.question,
+      optimalComplexity: activeQuestion.approaches?.[0]?.complexity,
     };
   }, [
-    activeTab,
-    selectedTrackId,
-    mcqTrackId,
     activeQuestion,
-    activeMcqQuestion,
-    activeMcqSet,
-    activeConceptDrawer,
+    workspaceMode,
     codeBuffer,
     conceptualBuffer,
     archNodes,
     archEdges,
     schemaTables,
+    lastIdeExecutionSummary,
   ]);
 
   const solvedSet = useMemo(() => new Set(progress.solvedQuestionIds), [progress.solvedQuestionIds]);
@@ -1366,228 +1570,546 @@ export default function App() {
     [effectiveTheme]
   );
 
-  const renderSidebarBody = () => (
-    <div className="flex flex-col h-full justify-between gap-4">
-      <div className="space-y-4">
-        {/* Top Centered Circular Avatar + Greeting (image_35cea2.jpg Reference) */}
-        <div className="pt-2 pb-1 flex flex-col items-center text-center">
-          <div
-            className="w-[68px] h-[68px] rounded-full p-1 overflow-hidden shrink-0 border border-[var(--rim-highlight)]"
-            style={{
-              backgroundColor: 'var(--bg-hero)',
-              boxShadow: 'var(--clay-shadow-pill)',
-            }}
+  const renderSidebarBody = (collapsed = false) => {
+    const interviewRoundsNav = [
+      {
+        id: 'round-dashboard',
+        label: 'Dashboard',
+        icon: LayoutDashboard,
+        active: activeTab === 'dashboard',
+        onClick: () => navigateTab('dashboard'),
+      },
+      {
+        id: 'round-calendar',
+        label: 'Master Calendar',
+        icon: CalendarDays,
+        active: activeTab === 'calendar',
+        badge: dueSm2Items.length > 0 ? String(dueSm2Items.length) : undefined,
+        onClick: () => navigateTab('calendar'),
+      },
+      {
+        id: 'round-career',
+        label: 'Career Tracks',
+        icon: Compass,
+        active: activeTab === 'career-tracks' || activeTab === 'quests',
+        onClick: () => {
+          setCareerSubTab('google-de');
+          navigateTab('career-tracks');
+        },
+      },
+      {
+        id: 'round-company',
+        label: 'CompanyWise & 100 Role MCQs',
+        icon: Building2,
+        active:
+          activeTab === 'companywise' ||
+          activeTab === 'role-mcqs' ||
+          activeTab === 'mcq' ||
+          (activeTab === 'workspace' && workspaceReturnTab === 'companywise'),
+        onClick: () => navigateTab('companywise'),
+      },
+      {
+        id: 'round-mocks',
+        label: 'Mock Simulator & Live AI',
+        icon: Trophy,
+        active: activeTab === 'assessments',
+        onClick: () => navigateTab('assessments'),
+      },
+    ];
+
+    const practiceLabsNav = [
+      {
+        id: 'lab-sql',
+        label: 'SQL (200+)',
+        trackId: 'sql' as TrackId,
+        icon: Database,
+      },
+      {
+        id: 'lab-python',
+        label: 'Python (200+)',
+        trackId: 'python' as TrackId,
+        icon: Terminal,
+      },
+      {
+        id: 'lab-leetneet',
+        label: 'DSA & LeetNeet',
+        trackId: 'leetneet' as TrackId,
+        icon: Code2,
+      },
+      {
+        id: 'lab-modeling',
+        label: 'Data Modelling',
+        trackId: 'modeling' as TrackId,
+        icon: Boxes,
+      },
+      {
+        id: 'lab-sysdesign',
+        label: 'System Design',
+        trackId: 'sysdesign' as TrackId,
+        icon: Layers,
+      },
+      {
+        id: 'lab-cloud',
+        label: 'Cloud & Tech Stack',
+        trackId: 'cloud' as TrackId,
+        icon: Cloud,
+        expandable: true,
+      },
+    ];
+
+    const careerToolsNav = [
+      {
+        id: 'tool-plan',
+        label: '30/60/90-Day Study Plan',
+        icon: CalendarClock,
+        active: activeTab === 'study-plan',
+        onClick: () => navigateTab('study-plan'),
+      },
+      {
+        id: 'tool-vault',
+        label: 'Spaced Revision & Mistake Vault',
+        icon: ShieldAlert,
+        active: false,
+        onClick: () => navigateTab('assessments'),
+      },
+      {
+        id: 'tool-jobs',
+        label: 'Job Tracker & JD Gap Analyzer',
+        icon: Briefcase,
+        active: activeTab === 'tracker-notes' && trackerInitialSubTab !== 'knowledge',
+        onClick: () => {
+          setTrackerInitialSubTab('tracker');
+          navigateTab('tracker-notes');
+        },
+      },
+      {
+        id: 'tool-kb',
+        label: 'Personal Knowledge Base',
+        icon: BookOpen,
+        active: activeTab === 'tracker-notes' && trackerInitialSubTab === 'knowledge',
+        onClick: () => {
+          setTrackerInitialSubTab('knowledge');
+          navigateTab('tracker-notes');
+        },
+      },
+      {
+        id: 'tool-agent',
+        label: 'Workspace AI Agent',
+        icon: Bot,
+        active: activeTab === 'ai-agent',
+        onClick: () => navigateTab('ai-agent'),
+      },
+    ];
+
+    if (collapsed) {
+      return (
+        <div className="flex flex-col h-full justify-between items-center gap-3">
+          <div className="space-y-3 flex flex-col items-center w-full">
+            <button
+              type="button"
+              onClick={() => navigateTab('dashboard')}
+              title="DataForge DE — Data Engineer 360"
+              className="w-9 h-9 rounded-xl bg-accent text-accent-contrast flex items-center justify-center font-display font-extrabold text-sm shadow-xs cursor-pointer"
+            >
+              DF
+            </button>
+
+            <div className="w-full space-y-1.5 flex flex-col items-center pt-1 border-t border-subtle/70">
+              {interviewRoundsNav.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={item.onClick}
+                    title={item.label}
+                    aria-label={item.label}
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
+                      item.active
+                        ? 'clay-nav-active text-accent'
+                        : 'text-muted hover:text-primary hover:bg-elevated/50'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="w-full space-y-1.5 flex flex-col items-center pt-1 border-t border-subtle/70">
+              {practiceLabsNav.map((lab) => {
+                const Icon = lab.icon;
+                const isSelected =
+                  (lab.trackId === 'leetneet' && activeTab === 'leetneet') ||
+                  (activeTab === 'bank' && selectedTrackId === lab.trackId);
+                return (
+                  <button
+                    key={lab.id}
+                    type="button"
+                    onClick={() => handleSelectTrack(lab.trackId)}
+                    title={lab.label}
+                    aria-label={lab.label}
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
+                      isSelected
+                        ? 'clay-nav-active text-accent'
+                        : 'text-muted hover:text-primary hover:bg-elevated/50'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="w-full space-y-2 flex flex-col items-center pt-2 border-t border-subtle/70">
+            <button
+              type="button"
+              onClick={() => {
+                setPreviewTheme(null);
+                setTheme(activeThemeMeta.isDark ? DEFAULT_THEME_ID : DEFAULT_DARK_THEME_ID);
+              }}
+              title="Toggle Soft Blush Pink / Pink & Midnight"
+              aria-label="Toggle Light/Dark Theme"
+              className="w-10 h-10 rounded-xl clay-pill flex items-center justify-center text-primary cursor-pointer"
+            >
+              {activeThemeMeta.isDark ? (
+                <Sun className="w-4 h-4 text-amber-400" />
+              ) : (
+                <Moon className="w-4 h-4 text-accent" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed(false)}
+              title="Expand Menu"
+              aria-label="Expand sidebar menu"
+              className="w-10 h-10 rounded-xl clay-pill flex items-center justify-center text-primary hover:text-accent cursor-pointer"
+            >
+              <PanelLeftOpen className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className="flex flex-col h-full justify-between gap-3">
+        <div className="space-y-3.5">
+          {/* Brand Header: 36px Rounded Square Badge + Title + Tracked Subtitle */}
+          <button
+            type="button"
+            onClick={() => navigateTab('dashboard')}
+            className="w-full flex items-center gap-2.5 text-left px-1 pt-0.5 cursor-pointer"
           >
-            {!avatarImgFailed ? (
-              <img
-                src="/src/assets/images/avatar_divya_3d_1796571379183.jpg"
-                alt="Divya 3D clay avatar"
-                referrerPolicy="no-referrer"
-                onError={() => setAvatarImgFailed(true)}
-                className="w-full h-full object-cover rounded-full"
-              />
-            ) : (
-              <div className="w-full h-full rounded-full flex items-center justify-center bg-accent text-accent-contrast font-display font-extrabold text-lg">
-                D
+            <div className="w-9 h-9 rounded-xl bg-accent text-accent-contrast flex items-center justify-center shrink-0 shadow-xs overflow-hidden">
+              {!avatarImgFailed ? (
+                <img
+                  src="/src/assets/images/avatar_divya_3d_1796571379183.jpg"
+                  alt="DataForge DE Logo"
+                  referrerPolicy="no-referrer"
+                  onError={() => setAvatarImgFailed(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <Database className="w-4 h-4" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <div className="font-display text-sm font-extrabold text-primary leading-tight truncate">
+                DataForge DE
+              </div>
+              <div className="text-[9.5px] font-bold uppercase tracking-[0.14em] text-muted truncate">
+                DATA ENGINEER 360
+              </div>
+            </div>
+          </button>
+
+          {/* Group 1: INTERVIEW ROUNDS */}
+          <div className="space-y-1">
+            <button
+              type="button"
+              onClick={() => setNavGroups((g) => ({ ...g, rounds: !g.rounds }))}
+              className="w-full px-2 py-1 flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-muted hover:text-primary cursor-pointer"
+            >
+              <span>INTERVIEW ROUNDS</span>
+              {navGroups.rounds ? (
+                <ChevronDown className="w-3 h-3" />
+              ) : (
+                <ChevronRight className="w-3 h-3" />
+              )}
+            </button>
+            {navGroups.rounds && (
+              <nav aria-label="Interview Rounds" className="space-y-0.5">
+                {interviewRoundsNav.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <div key={item.id} className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={item.onClick}
+                        className={`flex-1 min-w-0 px-2.5 py-1.5 text-left text-[12px] flex items-center justify-between gap-2 transition-all cursor-pointer ${
+                          item.active
+                            ? 'clay-nav-active font-bold text-primary border border-accent/35'
+                            : 'rounded-xl border border-transparent text-muted hover:bg-elevated/55 hover:text-primary font-semibold'
+                        }`}
+                      >
+                        <span className="flex items-center gap-2 min-w-0">
+                          <Icon
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              item.active ? 'text-accent' : 'text-muted'
+                            }`}
+                          />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {item.badge && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-accent text-accent-contrast text-[9.5px] font-mono font-bold tabular-nums shrink-0">
+                            {item.badge}
+                          </span>
+                        )}
+                      </button>
+                      {item.id === 'round-company' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRoleMcqInitialMode('de-100');
+                            navigateTab('role-mcqs');
+                          }}
+                          title="Jump straight to 100 Role MCQs"
+                          className="px-1.5 py-1 rounded-lg text-[9.5px] font-bold bg-elevated/70 hover:bg-accent hover:text-accent-contrast text-accent transition-colors shrink-0 cursor-pointer"
+                        >
+                          MCQs
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </nav>
+            )}
+          </div>
+
+          {/* Group 2: PRACTICE LABS */}
+          <div className="space-y-1 pt-1.5 border-t border-subtle/60">
+            <button
+              type="button"
+              onClick={() => setNavGroups((g) => ({ ...g, labs: !g.labs }))}
+              className="w-full px-2 py-1 flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-muted hover:text-primary cursor-pointer"
+            >
+              <span>PRACTICE LABS</span>
+              {navGroups.labs ? (
+                <ChevronDown className="w-3 h-3" />
+              ) : (
+                <ChevronRight className="w-3 h-3" />
+              )}
+            </button>
+            {navGroups.labs && (
+              <div className="space-y-0.5">
+                {practiceLabsNav.map((lab) => {
+                  const Icon = lab.icon;
+                  const isCloudGroup = Boolean(lab.expandable);
+                  const isCloudSubActive =
+                    isCloudGroup &&
+                    activeTab === 'bank' &&
+                    MORE_TOPIC_ITEMS.some((m) => m.trackId === selectedTrackId);
+                  const isSelected =
+                    (lab.trackId === 'leetneet' &&
+                      (activeTab === 'leetneet' ||
+                        (activeTab === 'workspace' && workspaceReturnTab === 'leetneet'))) ||
+                    (activeTab === 'bank' && selectedTrackId === lab.trackId) ||
+                    (activeTab === 'workspace' &&
+                      workspaceReturnTab === 'bank' &&
+                      activeQuestion.trackId === lab.trackId) ||
+                    isCloudSubActive;
+
+                  return (
+                    <div key={lab.id}>
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectTrack(lab.trackId)}
+                          className={`flex-1 min-w-0 px-2.5 py-1.5 text-left text-[12px] flex items-center gap-2 transition-all cursor-pointer ${
+                            isSelected
+                              ? 'clay-nav-active font-bold text-primary border border-accent/35'
+                              : 'rounded-xl border border-transparent text-muted hover:bg-elevated/55 hover:text-primary font-semibold'
+                          }`}
+                        >
+                          <Icon
+                            className={`w-3.5 h-3.5 shrink-0 ${
+                              isSelected ? 'text-accent' : 'text-muted'
+                            }`}
+                          />
+                          <span className="truncate">{lab.label}</span>
+                        </button>
+                        {isCloudGroup && (
+                          <button
+                            type="button"
+                            onClick={() => setShowMoreTopics((v) => !v)}
+                            aria-label="Toggle Spark, Snowflake, Databricks and more tracks"
+                            className="p-1 rounded-lg text-muted hover:text-primary hover:bg-elevated/60 cursor-pointer shrink-0"
+                          >
+                            {showMoreTopics ? (
+                              <ChevronUp className="w-3.5 h-3.5" />
+                            ) : (
+                              <ChevronDown className="w-3.5 h-3.5" />
+                            )}
+                          </button>
+                        )}
+                      </div>
+
+                      {isCloudGroup && showMoreTopics && (
+                        <div className="mt-1 ml-3 pl-2 border-l border-subtle space-y-0.5">
+                          {[
+                            { trackId: 'pyspark' as TrackId, label: 'PySpark & Streaming' },
+                            { trackId: 'snowflake' as TrackId, label: 'Snowflake Warehouse' },
+                            { trackId: 'databricks' as TrackId, label: 'Databricks Lakehouse' },
+                            { trackId: 'dataops' as TrackId, label: 'dbt, Airflow & DataOps' },
+                            { trackId: 'concepts' as TrackId, label: 'DE Core Concepts' },
+                            { trackId: 'genai' as TrackId, label: 'GenAI, RAG & Vertex AI' },
+                            { trackId: 'geospatial' as TrackId, label: 'Geospatial & H3/S2' },
+                            { trackId: 'behavioral' as TrackId, label: 'Behavioral & CARL' },
+                          ].map((sub) => {
+                            const subActive =
+                              activeTab === 'bank' && selectedTrackId === sub.trackId;
+                            return (
+                              <button
+                                key={sub.trackId}
+                                type="button"
+                                onClick={() => handleSelectTrack(sub.trackId)}
+                                className={`w-full px-2 py-1 rounded-lg text-left text-[11px] truncate cursor-pointer ${
+                                  subActive
+                                    ? 'bg-elevated text-accent font-bold'
+                                    : 'text-muted hover:text-primary hover:bg-elevated/40'
+                                }`}
+                              >
+                                {sub.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
-          <div className="mt-2.5 font-display text-[13.5px] font-extrabold text-primary">
-            Hi, Divya! 👋
+
+          {/* Group 3: CAREER & TOOLS */}
+          <div className="space-y-1 pt-1.5 border-t border-subtle/60">
+            <button
+              type="button"
+              onClick={() => setNavGroups((g) => ({ ...g, tools: !g.tools }))}
+              className="w-full px-2 py-1 flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-muted hover:text-primary cursor-pointer"
+            >
+              <span>CAREER &amp; TOOLS</span>
+              {navGroups.tools ? (
+                <ChevronDown className="w-3 h-3" />
+              ) : (
+                <ChevronRight className="w-3 h-3" />
+              )}
+            </button>
+            {navGroups.tools && (
+              <div className="space-y-0.5">
+                {careerToolsNav.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={item.onClick}
+                      className={`w-full px-2.5 py-1.5 text-left text-[12px] flex items-center gap-2 transition-all cursor-pointer ${
+                        item.active
+                          ? 'clay-nav-active font-bold text-primary border border-accent/35'
+                          : 'rounded-xl border border-transparent text-muted hover:bg-elevated/55 hover:text-primary font-semibold'
+                      }`}
+                    >
+                      <Icon
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          item.active ? 'text-accent' : 'text-muted'
+                        }`}
+                      />
+                      <span className="truncate">{item.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Clean Vertical Stack of Navigation Items (12px–13px, Raised #FFFDF9 Pill) */}
-        <nav aria-label="Workspace Views" className="space-y-1">
-          {[
-            {
-              id: 'dashboard' as AppTab,
-              label: 'Dashboard',
-              icon: LayoutDashboard,
-              active: activeTab === 'dashboard',
-            },
-            {
-              id: 'study-plan' as AppTab,
-              label: 'Study Plan',
-              icon: CalendarClock,
-              active: activeTab === 'study-plan',
-            },
-            {
-              id: 'career-tracks' as AppTab,
-              label: 'Career Tracks',
-              icon: Compass,
-              active: activeTab === 'career-tracks',
-            },
-            {
-              id: 'companywise' as AppTab,
-              label: 'CompanyWise',
-              icon: Building2,
-              active:
-                activeTab === 'companywise' ||
-                (activeTab === 'workspace' && workspaceReturnTab === 'companywise'),
-            },
-            {
-              id: 'role-mcqs' as AppTab,
-              label: '100 Role MCQs',
-              icon: BookOpen,
-              active: activeTab === 'role-mcqs' || activeTab === 'mcq',
-            },
-            {
-              id: 'assessments' as AppTab,
-              label: 'Mocks & SM-2',
-              icon: Trophy,
-              active: activeTab === 'assessments',
-            },
-            {
-              id: 'tracker-notes' as AppTab,
-              label: 'Jobs & Notes',
-              icon: Briefcase,
-              active: activeTab === 'tracker-notes',
-            },
-          ].map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => navigateTab(item.id)}
-                className={`w-full px-3 py-2 text-left text-[12.5px] flex items-center gap-2.5 transition-all cursor-pointer ${
-                  item.active
-                    ? 'clay-nav-active font-bold text-primary'
-                    : 'rounded-full border border-transparent text-muted hover:bg-elevated/45 hover:text-primary font-semibold'
-                }`}
-              >
-                <Icon
-                  className={`w-4 h-4 shrink-0 ${
-                    item.active ? 'text-accent' : 'text-muted'
-                  }`}
-                />
-                <span className="truncate">{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
-
-        {/* Practice Modules — Compact Core Modules */}
-        <div className="pt-2.5 border-t border-black/5 dark:border-white/10 space-y-1">
-          <div className="px-2.5 pb-0.5 text-[10px] font-bold uppercase tracking-wider text-muted">
-            Modules
+        {/* Sidebar Footer Controls */}
+        <div className="pt-2.5 border-t border-subtle/60 space-y-2">
+          {/* Quick Light/Dark Switch + 22 Themes */}
+          <div className="clay-inset px-2.5 py-2 flex items-center justify-between gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setPreviewTheme(null);
+                setTheme(activeThemeMeta.isDark ? DEFAULT_THEME_ID : DEFAULT_DARK_THEME_ID);
+              }}
+              className="flex items-center gap-1.5 text-[11px] font-bold text-primary hover:text-accent min-w-0 cursor-pointer"
+              title="Toggle Soft Blush Pink (Light) / Pink & Midnight (Dark)"
+            >
+              {activeThemeMeta.isDark ? (
+                <Moon className="w-3.5 h-3.5 text-accent shrink-0" />
+              ) : (
+                <Sun className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+              )}
+              <span className="truncate">
+                {activeThemeMeta.isDark ? 'Pink & Midnight' : 'Soft Blush Pink'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => openAppearanceStudio('themes')}
+              className="px-2 py-0.5 rounded-full bg-card border border-subtle text-[10px] font-bold text-accent hover:border-accent cursor-pointer shrink-0"
+            >
+              22
+            </button>
           </div>
 
-          <div className="space-y-0.5">
-            {SIDEBAR_CORE_MODULES.map((mod) => {
-              const Icon = mod.icon;
-              const isMoreActive =
-                mod.isMoreTopics &&
-                activeTab === 'bank' &&
-                MORE_TOPIC_ITEMS.some((m) => m.trackId === selectedTrackId);
-              const isSelected = mod.isMoreTopics
-                ? showMoreTopics || isMoreActive
-                : (mod.trackId === 'leetneet' &&
-                    (activeTab === 'leetneet' ||
-                      (activeTab === 'workspace' && workspaceReturnTab === 'leetneet'))) ||
-                  (activeTab === 'bank' && selectedTrackId === mod.trackId) ||
-                  (activeTab === 'workspace' &&
-                    workspaceReturnTab === 'bank' &&
-                    activeQuestion.trackId === mod.trackId);
+          {/* Study Mode / Focus Toggle Row */}
+          <button
+            type="button"
+            onClick={() => setStudyFocusMode((v) => !v)}
+            aria-pressed={studyFocusMode}
+            className="w-full clay-inset px-2.5 py-2 flex items-center justify-between gap-2 text-[11px] font-bold text-primary cursor-pointer"
+          >
+            <span className="flex items-center gap-1.5 truncate">
+              <Focus className="w-3.5 h-3.5 text-accent shrink-0" />
+              <span>Study Focus</span>
+            </span>
+            <span
+              className={`w-8 h-4 rounded-full p-0.5 transition-colors flex items-center ${
+                studyFocusMode ? 'bg-accent justify-end' : 'bg-card border border-subtle justify-start'
+              }`}
+            >
+              <span className="w-3 h-3 rounded-full bg-white shadow-xs" />
+            </span>
+          </button>
 
-              return (
-                <div key={mod.id}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (mod.isMoreTopics) {
-                        setShowMoreTopics((v) => !v);
-                      } else {
-                        handleSelectTrack(mod.trackId);
-                      }
-                    }}
-                    className={`w-full px-2.5 py-1.5 text-left flex items-center justify-between gap-2 transition-all cursor-pointer ${
-                      isSelected
-                        ? 'clay-nav-active font-bold text-primary'
-                        : 'rounded-full border border-transparent text-muted hover:bg-elevated/45 hover:text-primary font-semibold'
-                    }`}
-                  >
-                    <span className="flex items-center gap-2.5 min-w-0">
-                      <span
-                        className="w-5 h-5 rounded-md flex items-center justify-center shrink-0"
-                        style={{
-                          backgroundColor: `${mod.color}24`,
-                          color: mod.color,
-                        }}
-                      >
-                        <Icon className="w-3 h-3" />
-                      </span>
-                      <span className="text-[12px] truncate">{mod.title}</span>
-                    </span>
-                    {mod.isMoreTopics ? (
-                      showMoreTopics ? (
-                        <ChevronUp className="w-3 h-3 text-muted shrink-0" />
-                      ) : (
-                        <ChevronDown className="w-3 h-3 text-muted shrink-0" />
-                      )
-                    ) : null}
-                  </button>
-
-                  {mod.isMoreTopics && showMoreTopics && (
-                    <div className="mt-1 ml-2.5 pl-2 border-l border-subtle space-y-0.5">
-                      {MORE_TOPIC_ITEMS.map((sub) => {
-                        const subActive = activeTab === 'bank' && selectedTrackId === sub.trackId;
-                        return (
-                          <button
-                            key={sub.trackId}
-                            type="button"
-                            onClick={() => handleSelectTrack(sub.trackId)}
-                            className={`w-full px-2 py-1 rounded-full text-left text-[11px] flex items-center justify-between gap-1.5 cursor-pointer ${
-                              subActive
-                                ? 'bg-elevated text-accent font-bold'
-                                : 'text-muted hover:text-primary hover:bg-elevated/40'
-                            }`}
-                          >
-                            <span className="truncate">{sub.label}</span>
-                            <span className="text-[9px] font-mono text-muted shrink-0">
-                              {sub.badge}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
+          {/* Collapse Menu Pill */}
+          <button
+            type="button"
+            onClick={() => setSidebarCollapsed(true)}
+            className="hidden min-[761px]:flex clay-pill w-full py-2 px-3 text-[11.5px] font-bold text-primary items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <PanelLeftClose className="w-3.5 h-3.5 text-accent" />
+            <span>Collapse Menu</span>
+          </button>
         </div>
       </div>
-
-      {/* Bottom Pastel Peach Card (#F9D5BD) with 3D Gold Crown at Top Center */}
-      <div className="clay-banner px-3.5 py-4 text-center space-y-2">
-        <GoldCrown3DSvg />
-        <div className="font-display text-[13px] font-extrabold text-primary pt-0.5">
-          Google Ready Sprint
-        </div>
-        <p className="text-[10.5px] font-medium text-muted leading-snug tabular-nums">
-          {sprintDaysLeft}d to target · {progress.solvedQuestionIds.length} solved
-        </p>
-        <button
-          type="button"
-          onClick={() => navigateTab('study-plan')}
-          className="clay-btn-coral w-full py-2 px-3 text-[11.5px] font-bold flex items-center justify-center gap-1.5 cursor-pointer mt-1"
-        >
-          <span>{studyHorizon}-Day Plan</span>
-        </button>
-      </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <div className="app-viewport text-primary transition-colors duration-200">
-      {(showProgressPopover || showNotificationsPopover || showThemePopover) && (
+      {(showProgressPopover || showThemePopover) && (
         <div
           aria-hidden="true"
           onClick={() => {
             setShowProgressPopover(false);
-            setShowNotificationsPopover(false);
             setShowThemePopover(false);
           }}
           className="fixed inset-0 z-20"
@@ -1610,7 +2132,7 @@ export default function App() {
               animate={{ x: 0 }}
               exit={{ x: -300 }}
               transition={{ type: 'spring', damping: 28, stiffness: 320 }}
-              className="relative z-10 w-[236px] max-w-[85vw] h-full p-3.5 clay-sidebar rounded-none rounded-r-[36px] overflow-y-auto"
+              className="relative z-10 w-[256px] max-w-[85vw] h-full p-3.5 clay-sidebar rounded-none rounded-r-[28px] overflow-y-auto"
             >
               <div className="flex items-center justify-between mb-3">
                 <span className="font-display font-extrabold text-sm text-primary">
@@ -1625,23 +2147,27 @@ export default function App() {
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              {renderSidebarBody()}
+              {renderSidebarBody(false)}
             </motion.aside>
           </div>
         )}
       </AnimatePresence>
 
-      <div className="app-shell">
-        {/* Desktop Persistent Left Sidebar (204px, 28px radius, #DCE7E0) */}
-        <aside className="app-aside-desktop clay-sidebar p-3.5 flex flex-col">
-          {renderSidebarBody()}
+      <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+        {/* Desktop Persistent Collapsible Left Sidebar */}
+        <aside
+          className={`app-aside-desktop clay-sidebar flex flex-col ${
+            sidebarCollapsed ? 'p-2.5' : 'p-3.5'
+          }`}
+        >
+          {renderSidebarBody(sidebarCollapsed)}
         </aside>
 
         {/* Right Main Column */}
         <div className="app-main">
-          {/* Top Header Row (Exact image_35cea2.jpg: Left Title + Search Pill + 2 Mint-Sage Circle Buttons) */}
-          <header className="px-0.5 py-0.5 flex flex-wrap items-center justify-between gap-3 z-30">
-            <div className="flex items-center gap-2.5 min-w-0">
+          {/* Top Header Bar: Left Route Title | Center Wide Search Pill (⌘K) | Right 3 Action Pills */}
+          <header className="px-0.5 py-0.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-3 z-30">
+            <div className="flex items-center gap-2.5 min-w-0 shrink-0">
               <button
                 type="button"
                 onClick={() => setMobileSidebarOpen(true)}
@@ -1650,467 +2176,396 @@ export default function App() {
               >
                 <Menu className="w-4 h-4" />
               </button>
-              <h1 className="font-display text-xl sm:text-[22px] font-extrabold text-primary tracking-tight truncate">
+              <h1 className="font-display text-xl sm:text-[22px] font-extrabold text-primary tracking-tight truncate max-w-[280px] sm:max-w-[360px]">
                 {activeTab === 'workspace' ? activeQuestion.title : ROUTE_TITLES[activeTab]}
               </h1>
             </div>
 
-            <div className="flex items-center gap-2.5 flex-1 justify-end min-w-[220px]">
-              {/* Search Pill (#FFFDF9) */}
-              <div className="relative flex-1 max-w-[270px] min-w-[150px]">
-                <div className="clay-search-pill flex items-center gap-2 px-3.5 py-2">
-                  <Search className="w-3.5 h-3.5 text-muted shrink-0" />
-                  <input
-                    type="text"
-                    value={globalSearchQuery}
-                    onFocus={() => setSearchFocused(true)}
-                    onBlur={() => window.setTimeout(() => setSearchFocused(false), 180)}
-                    onChange={(e) => setGlobalSearchQuery(e.target.value)}
-                    placeholder="Search SQL, Python, #..."
-                    className="w-full bg-transparent text-xs text-primary placeholder:text-muted focus:outline-none"
-                  />
-                  {globalSearchQuery && (
-                    <button
-                      type="button"
-                      onClick={() => setGlobalSearchQuery('')}
-                      aria-label="Clear search"
-                      className="text-muted hover:text-primary"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                {searchFocused && globalSearchResults && (
-                  <div className="absolute left-0 right-0 mt-2 clay-card p-3 z-50 max-h-[70vh] overflow-y-auto space-y-3 text-xs">
-                    {globalSearchResults.questions.length === 0 &&
-                    globalSearchResults.companies.length === 0 &&
-                    globalSearchResults.modules.length === 0 &&
-                    globalSearchResults.stages.length === 0 ? (
-                      <div className="py-3 text-center text-muted">
-                        No matching questions, companies, or modules found.
-                      </div>
-                    ) : (
-                      <>
-                        {globalSearchResults.questions.length > 0 && (
-                          <div className="space-y-1">
-                            <div className="text-[10px] font-bold uppercase tracking-wider text-muted px-1">
-                              Practice Questions
-                            </div>
-                            {globalSearchResults.questions.map((q) => (
-                              <button
-                                key={q.id}
-                                type="button"
-                                onMouseDown={() => {
-                                  setGlobalSearchQuery('');
-                                  openQuestionInWorkspace(q);
-                                }}
-                                className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 cursor-pointer"
-                              >
-                                <span className="font-semibold text-primary truncate">
-                                  {q.leetcodeNumber ? `#${q.leetcodeNumber} · ` : ''}
-                                  {q.title}
-                                </span>
-                                <span className="px-2 py-0.5 rounded-full bg-secondary border border-subtle text-[10px] font-bold text-accent shrink-0">
-                                  {q.trackId.toUpperCase()}
-                                </span>
-                              </button>
-                            ))}
-                          </div>
-                        )}
-
-                        {globalSearchResults.companies.length > 0 && (
-                          <div className="space-y-1">
-                            <div className="text-[10px] font-bold uppercase tracking-wider text-muted px-1">
-                              Companies
-                            </div>
-                            {globalSearchResults.companies.map((c) => (
-                              <button
-                                key={c.id}
-                                type="button"
-                                onMouseDown={() => {
-                                  setGlobalSearchQuery('');
-                                  if (c.id === 'google') {
-                                    navigateTab('companywise');
-                                  } else {
-                                    setCareerSubTab('tier1');
-                                    navigateTab('career-tracks');
-                                  }
-                                }}
-                                className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 cursor-pointer"
-                              >
-                                <span className="font-semibold text-primary">{c.name}</span>
-                                <span className="text-[10px] font-bold text-accent">
-                                  {c.tierLabel}
-                                </span>
-                              </button>
-                            ))}
-                          </div>
-                        )}
-
-                        {globalSearchResults.modules.length > 0 && (
-                          <div className="space-y-1">
-                            <div className="text-[10px] font-bold uppercase tracking-wider text-muted px-1">
-                              Technical Modules
-                            </div>
-                            {globalSearchResults.modules.map((m) => (
-                              <button
-                                key={m.id}
-                                type="button"
-                                onMouseDown={() => {
-                                  setGlobalSearchQuery('');
-                                  handleSelectTrack(m.trackId);
-                                  handleUpdateBankFilters((prev) => ({
-                                    ...prev,
-                                    searchQuery: m.searchHint || '',
-                                  }));
-                                }}
-                                className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 cursor-pointer"
-                              >
-                                <span className="font-semibold text-primary">{m.label}</span>
-                                <span className="text-[10px] text-muted truncate max-w-[180px]">
-                                  {m.shortLabel}
-                                </span>
-                              </button>
-                            ))}
-                          </div>
-                        )}
-
-                        {globalSearchResults.stages.length > 0 && (
-                          <div className="space-y-1">
-                            <div className="text-[10px] font-bold uppercase tracking-wider text-muted px-1">
-                              Google DE 16-Stage Roadmap
-                            </div>
-                            {globalSearchResults.stages.map((s) => (
-                              <button
-                                key={s.id}
-                                type="button"
-                                onMouseDown={() => {
-                                  setGlobalSearchQuery('');
-                                  setCareerSubTab('google-de');
-                                  navigateTab('career-tracks');
-                                }}
-                                className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 cursor-pointer"
-                              >
-                                <span className="font-semibold text-primary">
-                                  Stage {s.stageNumber}: {s.title}
-                                </span>
-                                <span className="text-[10px] text-accent font-bold shrink-0">
-                                  {s.phase}
-                                </span>
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
+            {/* Center Wide Rounded Search Pill */}
+            <div className="relative flex-1 max-w-[460px] min-w-[200px] mx-auto">
+              <div className="clay-search-pill flex items-center gap-2 px-3.5 py-2">
+                <Search className="w-3.5 h-3.5 text-muted shrink-0" />
+                <input
+                  ref={globalSearchInputRef}
+                  type="text"
+                  value={globalSearchQuery}
+                  onFocus={() => setSearchFocused(true)}
+                  onBlur={() => window.setTimeout(() => setSearchFocused(false), 180)}
+                  onChange={(e) => setGlobalSearchQuery(e.target.value)}
+                  placeholder="Search 400+ questions across SQL, Python, Tracks, MCQs..."
+                  className="w-full bg-transparent text-xs text-primary placeholder:text-muted focus:outline-none"
+                />
+                {globalSearchQuery ? (
+                  <button
+                    type="button"
+                    onClick={() => setGlobalSearchQuery('')}
+                    aria-label="Clear search"
+                    className="text-muted hover:text-primary cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                ) : (
+                  <span className="px-1.5 py-0.5 rounded-md bg-secondary border border-subtle font-mono text-[10px] font-bold text-muted shrink-0">
+                    ⌘K
+                  </span>
                 )}
               </div>
 
-              {/* Header Controls: Live Pink Light/Dark Toggle + 22-Theme Selector + Notifications + Profile */}
-              <div className="flex items-center gap-2 shrink-0">
-                <ThemeSwitcherPopover
-                  isOpen={showThemePopover}
-                  onToggle={() => {
-                    setShowThemePopover((v) => !v);
-                    setShowNotificationsPopover(false);
-                    setShowProgressPopover(false);
-                  }}
-                  onClose={() => setShowThemePopover(false)}
-                  activeTheme={theme}
-                  previewTheme={previewTheme}
-                  onSelectTheme={(tid) => {
-                    setPreviewTheme(null);
-                    setTheme(tid);
-                  }}
-                  onOpenStudio={openAppearanceStudio}
-                />
-
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowNotificationsPopover((v) => !v);
-                      setShowProgressPopover(false);
-                      setShowThemePopover(false);
-                    }}
-                    aria-label="Study Reminders and Revisions"
-                    className="clay-icon-btn relative cursor-pointer"
-                  >
-                    <Bell className="w-4 h-4 text-primary" />
-                    {totalNotificationsCount > 0 && (
-                      <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-accent text-white text-[9.5px] font-mono font-bold flex items-center justify-center tabular-nums shadow-xs">
-                        {totalNotificationsCount}
-                      </span>
-                    )}
-                  </button>
-
-                  {showNotificationsPopover && (
-                    <div className="absolute right-0 mt-2.5 w-80 max-h-[75vh] overflow-y-auto clay-card z-40 p-4 space-y-3 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="font-display font-extrabold text-sm text-primary">
-                          Due Revisions &amp; Reminders
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => navigateTab('assessments')}
-                          className="text-[11px] font-bold text-accent hover:underline cursor-pointer"
-                        >
-                          Open Queue
-                        </button>
-                      </div>
-
-                      {dueSm2Items.length === 0 && statusSummary.revisitQuestions.length === 0 ? (
-                        <div className="clay-inset p-3 text-center text-muted">
-                          All caught up! Zero overdue spaced-repetition reviews right now.
-                        </div>
-                      ) : (
-                        <div className="space-y-2">
-                          {dueSm2Items.slice(0, 4).map((item) => (
-                            <button
-                              key={item.itemId}
-                              type="button"
-                              onClick={() => {
-                                setShowNotificationsPopover(false);
-                                handleStartSm2Review(item);
-                              }}
-                              className="w-full text-left clay-inset p-2.5 hover:border-accent/60 transition-colors cursor-pointer"
-                            >
-                              <div className="font-bold text-primary truncate">{item.title}</div>
-                              <div className="text-[10px] font-semibold text-accent mt-0.5">
-                                Due {item.nextReviewDate} · {item.reason}
-                              </div>
-                            </button>
-                          ))}
-                          {statusSummary.revisitQuestions.slice(0, 3).map((q) => (
+              {searchFocused && globalSearchResults && (
+                <div className="absolute left-0 right-0 mt-2 clay-card p-3 z-50 max-h-[70vh] overflow-y-auto space-y-3 text-xs">
+                  {globalSearchResults.questions.length === 0 &&
+                  globalSearchResults.companies.length === 0 &&
+                  globalSearchResults.modules.length === 0 &&
+                  globalSearchResults.stages.length === 0 ? (
+                    <div className="py-3 text-center text-muted">
+                      No matching questions, companies, or modules found.
+                    </div>
+                  ) : (
+                    <>
+                      {globalSearchResults.questions.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-muted px-1">
+                            Practice Questions
+                          </div>
+                          {globalSearchResults.questions.map((q) => (
                             <button
                               key={q.id}
                               type="button"
-                              onClick={() => {
-                                setShowNotificationsPopover(false);
+                              onMouseDown={() => {
+                                setGlobalSearchQuery('');
                                 openQuestionInWorkspace(q);
                               }}
-                              className="w-full text-left clay-inset p-2.5 hover:border-accent/60 transition-colors cursor-pointer"
+                              className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 cursor-pointer"
                             >
-                              <div className="font-bold text-primary truncate">{q.title}</div>
-                              <div className="text-[10px] font-semibold text-accent mt-0.5">
-                                Status: Needs Revision · Jump to Solve
-                              </div>
+                              <span className="font-semibold text-primary truncate">
+                                {q.leetcodeNumber ? `#${q.leetcodeNumber} · ` : ''}
+                                {q.title}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-secondary border border-subtle text-[10px] font-bold text-accent shrink-0">
+                                {q.trackId.toUpperCase()}
+                              </span>
                             </button>
                           ))}
                         </div>
                       )}
-                    </div>
+
+                      {globalSearchResults.companies.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-muted px-1">
+                            Companies
+                          </div>
+                          {globalSearchResults.companies.map((c) => (
+                            <button
+                              key={c.id}
+                              type="button"
+                              onMouseDown={() => {
+                                setGlobalSearchQuery('');
+                                if (c.id === 'google') {
+                                  navigateTab('companywise');
+                                } else {
+                                  setCareerSubTab('tier1');
+                                  navigateTab('career-tracks');
+                                }
+                              }}
+                              className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 cursor-pointer"
+                            >
+                              <span className="font-semibold text-primary">{c.name}</span>
+                              <span className="text-[10px] font-bold text-accent">
+                                {c.tierLabel}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {globalSearchResults.modules.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-muted px-1">
+                            Technical Modules
+                          </div>
+                          {globalSearchResults.modules.map((m) => (
+                            <button
+                              key={m.id}
+                              type="button"
+                              onMouseDown={() => {
+                                setGlobalSearchQuery('');
+                                handleSelectTrack(m.trackId);
+                                handleUpdateBankFilters((prev) => ({
+                                  ...prev,
+                                  searchQuery: m.searchHint || '',
+                                }));
+                              }}
+                              className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 cursor-pointer"
+                            >
+                              <span className="font-semibold text-primary">{m.label}</span>
+                              <span className="text-[10px] text-muted truncate max-w-[180px]">
+                                {m.shortLabel}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+
+                      {globalSearchResults.stages.length > 0 && (
+                        <div className="space-y-1">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-muted px-1">
+                            Google DE 16-Stage Roadmap
+                          </div>
+                          {globalSearchResults.stages.map((s) => (
+                            <button
+                              key={s.id}
+                              type="button"
+                              onMouseDown={() => {
+                                setGlobalSearchQuery('');
+                                setCareerSubTab('google-de');
+                                navigateTab('career-tracks');
+                              }}
+                              className="w-full text-left px-2.5 py-2 rounded-xl hover:bg-secondary flex items-center justify-between gap-2 cursor-pointer"
+                            >
+                              <span className="font-semibold text-primary">
+                                Stage {s.stageNumber}: {s.title}
+                              </span>
+                              <span className="text-[10px] text-accent font-bold shrink-0">
+                                {s.phase}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
+              )}
+            </div>
 
-                {/* User Profile Circle Button (Opens Progress, 20 Themes, 20 Fonts, & Local Backup) */}
-                <div className="relative">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowProgressPopover((v) => !v);
-                      setShowNotificationsPopover(false);
-                      setShowThemePopover(false);
-                    }}
-                    aria-label="Profile, Themes & Progress Menu"
-                    aria-expanded={showProgressPopover}
-                    className="clay-icon-btn relative cursor-pointer"
-                  >
-                    <User className="w-4 h-4 text-primary" />
-                  </button>
+            {/* Right 3 Action Pills: DE Cheat Sheet, Dark UI / Theme (22), Progress / Backup */}
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setCheatSheetOpen(true);
+                  setShowThemePopover(false);
+                  setShowProgressPopover(false);
+                }}
+                className="clay-pill h-[38px] px-3 text-xs font-bold text-primary inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <FileText className="w-3.5 h-3.5 text-accent shrink-0" />
+                <span>DE Cheat Sheet</span>
+              </button>
 
-                  {showProgressPopover && (
-                    <div className="absolute right-0 mt-2.5 w-80 max-h-[82vh] overflow-y-auto clay-card z-40 p-4 space-y-3 text-xs">
-                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-subtle">
-                        <div>
-                          <div className="font-display font-extrabold text-sm text-primary">
-                            Divya · Progress &amp; Studio
-                          </div>
-                          <div className="text-[10.5px] text-muted tabular-nums">
-                            {progress.streakDays}d streak ·{' '}
-                            {activeThemeMeta.name
-                              .replace(' (Default Light)', '')
-                              .replace(' (Default Dark)', '')}
-                          </div>
+              <ThemeSwitcherPopover
+                isOpen={showThemePopover}
+                onToggle={() => {
+                  setShowThemePopover((v) => !v);
+                  setShowProgressPopover(false);
+                }}
+                onClose={() => setShowThemePopover(false)}
+                activeTheme={theme}
+                previewTheme={previewTheme}
+                onSelectTheme={(tid) => {
+                  setPreviewTheme(null);
+                  setTheme(tid);
+                }}
+                onOpenStudio={openAppearanceStudio}
+              />
+
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowProgressPopover((v) => !v);
+                    setShowThemePopover(false);
+                  }}
+                  aria-label="Progress & Local JSON Backup"
+                  aria-expanded={showProgressPopover}
+                  className="clay-pill h-[38px] px-3 text-xs font-bold text-primary inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <HardDrive className="w-3.5 h-3.5 text-accent shrink-0" />
+                  <span className="hidden sm:inline">Progress / Backup</span>
+                  {dueSm2Items.length > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-accent text-accent-contrast text-[9.5px] font-mono font-bold leading-none tabular-nums">
+                      {dueSm2Items.length}
+                    </span>
+                  )}
+                </button>
+
+                {showProgressPopover && (
+                  <div className="absolute right-0 mt-2.5 w-80 max-h-[82vh] overflow-y-auto clay-card z-40 p-4 space-y-3 text-xs">
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-subtle">
+                      <div>
+                        <div className="font-display font-extrabold text-sm text-primary">
+                          Divya · Progress &amp; Backup
                         </div>
+                        <div className="text-[10.5px] text-muted tabular-nums">
+                          {progress.streakDays}d streak ·{' '}
+                          {activeThemeMeta.name
+                            .replace(' (Default Light)', '')
+                            .replace(' (Default Dark)', '')}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPreviewTheme(null);
+                          setTheme(
+                            activeThemeMeta.isDark ? DEFAULT_THEME_ID : DEFAULT_DARK_THEME_ID
+                          );
+                        }}
+                        className="clay-pill px-2.5 py-1 text-[10.5px] font-bold text-primary inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {activeThemeMeta.isDark ? (
+                          <>
+                            <Sun className="w-3 h-3 text-amber-400" />
+                            <span>Light</span>
+                          </>
+                        ) : (
+                          <>
+                            <Moon className="w-3 h-3 text-accent" />
+                            <span>Dark</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-2 pb-3 border-b border-subtle text-center tabular-nums">
+                      <div className="clay-inset p-2">
+                        <div className="font-mono font-extrabold text-sm text-emerald-700 dark:text-emerald-400">
+                          {progress.solvedQuestionIds.length}
+                        </div>
+                        <div className="text-[10px] font-semibold text-muted mt-0.5">Solved</div>
+                      </div>
+                      <div className="clay-inset p-2">
+                        <div className="font-mono font-extrabold text-sm text-accent">
+                          {statusSummary.needsRevision}
+                        </div>
+                        <div className="text-[10px] font-semibold text-muted mt-0.5">Revisit</div>
+                      </div>
+                      <div className="clay-inset p-2">
+                        <div className="font-mono font-extrabold text-sm text-sky-700 dark:text-sky-400">
+                          {statusSummary.mastered}
+                        </div>
+                        <div className="text-[10px] font-semibold text-muted mt-0.5">Mastered</div>
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-muted">
+                        Quick Actions
+                      </div>
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => navigateTab('quests')}
+                          className="clay-inset text-left px-2.5 py-2 hover:border-accent/60 text-primary font-semibold cursor-pointer"
+                        >
+                          Quest Roadmap
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
-                            setPreviewTheme(null);
-                            setTheme(
-                              activeThemeMeta.isDark ? DEFAULT_THEME_ID : DEFAULT_DARK_THEME_ID
-                            );
+                            setShowProgressPopover(false);
+                            setGlobalAgentOpen(true);
                           }}
-                          title={
-                            activeThemeMeta.isDark
-                              ? 'Switch to Pink Light (Soft Blush Pink)'
-                              : 'Switch to Pink Dark (Pink & Midnight)'
-                          }
-                          className="clay-pill px-2.5 py-1 text-[10.5px] font-bold text-primary inline-flex items-center gap-1 cursor-pointer"
+                          className="clay-inset text-left px-2.5 py-2 hover:border-accent/60 text-primary font-semibold flex items-center gap-1 cursor-pointer"
                         >
-                          {activeThemeMeta.isDark ? (
-                            <>
-                              <Sun className="w-3 h-3 text-amber-400" />
-                              <span>Pink Light</span>
-                            </>
-                          ) : (
-                            <>
-                              <Moon className="w-3 h-3 text-accent" />
-                              <span>Pink Dark</span>
-                            </>
-                          )}
+                          <Bot className="w-3 h-3 text-accent" />
+                          <span>Workspace Agent</span>
                         </button>
                       </div>
+                    </div>
 
-                      <div className="grid grid-cols-3 gap-2 pb-3 border-b border-subtle text-center tabular-nums">
-                        <div className="clay-inset p-2">
-                          <div className="font-mono font-extrabold text-sm text-emerald-700 dark:text-emerald-400">
-                            {progress.solvedQuestionIds.length}
-                          </div>
-                          <div className="text-[10px] font-semibold text-muted mt-0.5">Solved</div>
-                        </div>
-                        <div className="clay-inset p-2">
-                          <div className="font-mono font-extrabold text-sm text-accent">
-                            {statusSummary.needsRevision}
-                          </div>
-                          <div className="text-[10px] font-semibold text-muted mt-0.5">
-                            Revisit
-                          </div>
-                        </div>
-                        <div className="clay-inset p-2">
-                          <div className="font-mono font-extrabold text-sm text-sky-700 dark:text-sky-400">
-                            {statusSummary.mastered}
-                          </div>
-                          <div className="text-[10px] font-semibold text-muted mt-0.5">
-                            Mastered
-                          </div>
-                        </div>
+                    <div className="pt-2 border-t border-subtle space-y-2">
+                      <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-muted">
+                        Quick Themes &amp; Fonts
                       </div>
+                      <div className="flex flex-wrap items-center gap-1.5 px-0.5">
+                        {FEATURED_CLAY_THEME_IDS.map((tid) => {
+                          const meta = THEME_OPTIONS.find((t) => t.id === tid);
+                          if (!meta) return null;
+                          const isSelected = effectiveTheme === tid;
+                          return (
+                            <button
+                              key={tid}
+                              type="button"
+                              title={meta.name}
+                              aria-label={`Select theme ${meta.name}`}
+                              onClick={() => {
+                                setPreviewTheme(null);
+                                setTheme(tid);
+                              }}
+                              className={`w-5 h-5 rounded-full border transition-transform cursor-pointer ${
+                                isSelected
+                                  ? 'scale-115 ring-2 ring-accent border-white'
+                                  : 'border-black/15 hover:scale-110'
+                              }`}
+                              style={{
+                                background: `linear-gradient(135deg, ${meta.sidebar} 0%, ${meta.heroBg} 55%, ${meta.accent} 100%)`,
+                              }}
+                            />
+                          );
+                        })}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => openAppearanceStudio('themes')}
+                        className="w-full clay-inset text-left px-2.5 py-2 hover:border-accent/60 flex items-center justify-between gap-2 text-primary font-semibold cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Palette className="w-3.5 h-3.5 text-accent" />
+                          <span>Theme Studio</span>
+                        </span>
+                        <span className="text-[10px] text-muted">{THEME_OPTIONS.length} Themes</span>
+                      </button>
 
-                      {/* Study Tools */}
-                      <div className="space-y-1.5">
-                        <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-muted">
-                          Study Tools
+                      <button
+                        type="button"
+                        onClick={() => openAppearanceStudio('fonts')}
+                        className="w-full clay-inset text-left px-2.5 py-2 hover:border-accent/60 flex items-center justify-between gap-2 text-primary font-semibold cursor-pointer"
+                      >
+                        <span className="flex items-center gap-2">
+                          <Type className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                          <span>Font ({activeFontMeta.label})</span>
+                        </span>
+                        <span className="text-[10px] text-muted">{FONT_PRESETS.length} Fonts</span>
+                      </button>
+                    </div>
+
+                    <div className="pt-2 border-t border-subtle space-y-2">
+                      <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-muted">
+                        Client-Side Local Backup
+                      </div>
+                      <div className="clay-inset p-2.5 text-[11px] text-muted space-y-2">
+                        <div className="flex items-center gap-1.5 text-primary font-semibold">
+                          <HardDrive className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                          <span>100% browser localStorage</span>
                         </div>
-                        <div className="grid grid-cols-2 gap-1.5">
+                        <div className="flex items-center gap-1.5">
                           <button
                             type="button"
-                            onClick={() => navigateTab('quests')}
-                            className="clay-inset text-left px-2.5 py-2 hover:border-accent/60 text-primary font-semibold cursor-pointer"
+                            onClick={handleQuickExportJson}
+                            className="clay-btn-coral px-2.5 py-1 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
                           >
-                            Quest Roadmap
+                            <Download className="w-3 h-3" />
+                            <span>Export JSON</span>
                           </button>
                           <button
                             type="button"
-                            onClick={() => {
-                              setShowProgressPopover(false);
-                              setCopilotOpen(true);
-                            }}
-                            className="clay-inset text-left px-2.5 py-2 hover:border-accent/60 text-primary font-semibold flex items-center gap-1 cursor-pointer"
+                            onClick={() => openAppearanceStudio('backup')}
+                            className="clay-pill px-2.5 py-1 text-[10px] font-bold text-primary cursor-pointer"
                           >
-                            <Sparkles className="w-3 h-3 text-accent" />
-                            <span>Study Copilot</span>
+                            Import / Reset
                           </button>
-                        </div>
-                      </div>
-
-                      {/* Appearance & Typography (20 Themes & 20 Fonts) */}
-                      <div className="pt-2 border-t border-subtle space-y-2">
-                        <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-muted">
-                          Quick Themes &amp; Fonts
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5 px-0.5">
-                          {FEATURED_CLAY_THEME_IDS.map((tid) => {
-                            const meta = THEME_OPTIONS.find((t) => t.id === tid);
-                            if (!meta) return null;
-                            const isSelected = effectiveTheme === tid;
-                            return (
-                              <button
-                                key={tid}
-                                type="button"
-                                title={meta.name}
-                                aria-label={`Select theme ${meta.name}`}
-                                onClick={() => {
-                                  setPreviewTheme(null);
-                                  setTheme(tid);
-                                }}
-                                className={`w-5 h-5 rounded-full border transition-transform cursor-pointer ${
-                                  isSelected
-                                    ? 'scale-115 ring-2 ring-accent border-white'
-                                    : 'border-black/15 hover:scale-110'
-                                }`}
-                                style={{
-                                  background: `linear-gradient(135deg, ${meta.sidebar} 0%, ${meta.heroBg} 55%, ${meta.accent} 100%)`,
-                                }}
-                              />
-                            );
-                          })}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => openAppearanceStudio('themes')}
-                          className="w-full clay-inset text-left px-2.5 py-2 hover:border-accent/60 flex items-center justify-between gap-2 text-primary font-semibold cursor-pointer"
-                        >
-                          <span className="flex items-center gap-2">
-                            <Palette className="w-3.5 h-3.5 text-accent" />
-                            <span>Theme Studio</span>
-                          </span>
-                          <span className="text-[10px] text-muted">{THEME_OPTIONS.length} Themes</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => openAppearanceStudio('fonts')}
-                          className="w-full clay-inset text-left px-2.5 py-2 hover:border-accent/60 flex items-center justify-between gap-2 text-primary font-semibold cursor-pointer"
-                        >
-                          <span className="flex items-center gap-2">
-                            <Type className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-                            <span>Font ({activeFontMeta.label})</span>
-                          </span>
-                          <span className="text-[10px] text-muted">{FONT_PRESETS.length} Fonts</span>
-                        </button>
-                      </div>
-
-                      {/* 100% Local Persistence & JSON Backup */}
-                      <div className="pt-2 border-t border-subtle space-y-2">
-                        <div className="px-1 text-[10px] font-bold uppercase tracking-wider text-muted">
-                          Client-Side Local Backup
-                        </div>
-                        <div className="clay-inset p-2.5 text-[11px] text-muted space-y-2">
-                          <div className="flex items-center gap-1.5 text-primary font-semibold">
-                            <HardDrive className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
-                            <span>100% browser localStorage</span>
-                          </div>
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={handleQuickExportJson}
-                              className="clay-btn-coral px-2.5 py-1 text-[10px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                            >
-                              <Download className="w-3 h-3" />
-                              <span>Export JSON</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => openAppearanceStudio('backup')}
-                              className="clay-pill px-2.5 py-1 text-[10px] font-bold text-primary cursor-pointer"
-                            >
-                              Import / Reset
-                            </button>
-                          </div>
                         </div>
                       </div>
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
               </div>
             </div>
           </header>
 
           {/* Main Content Container */}
-          <main className="flex-1 w-full pb-6">
+          <main className="flex-1 w-full pb-16">
             <AnimatePresence mode="wait">
               <motion.div
                 key={activeTab}
@@ -2125,7 +2580,11 @@ export default function App() {
                     activeTrackId={selectedTrackId}
                     activeBankPage={bankFilters.page}
                     onSelectTrack={handleSelectTrack}
+                    onSelectStudyHorizon={(h) =>
+                      setProgress((prev) => setStudyPlanHorizon(prev, h))
+                    }
                     onOpenStudyPlan={() => navigateTab('study-plan')}
+                    onOpenCalendar={() => navigateTab('calendar')}
                     onOpenCompanyWiseRole={(roleId, sectionId) => {
                       handleSelectCompanyRole(roleId);
                       if (sectionId) {
@@ -2153,7 +2612,51 @@ export default function App() {
                     }}
                     onLaunchWeakSpotMock={handleLaunchWeakSpotMock}
                     onStartSm2Review={handleStartSm2Review}
-                    onOpenTrackerNotes={() => navigateTab('tracker-notes')}
+                    onOpenTrackerNotes={() => {
+                      setTrackerInitialSubTab('tracker');
+                      navigateTab('tracker-notes');
+                    }}
+                  />
+                )}
+
+                {activeTab === 'calendar' && (
+                  <CalendarView
+                    progress={progress}
+                    onToggleStudyTask={(taskId) =>
+                      setProgress((prev) => toggleStudyPlanTask(prev, taskId))
+                    }
+                    onLaunchStudyTask={handleLaunchStudyPlanTask}
+                    onRebalanceOverdue={() => {
+                      let moved = 0;
+                      setProgress((prev) => {
+                        const res = rebalanceOverdueStudyTasks(prev);
+                        moved = res.rebalancedCount;
+                        return res.nextState;
+                      });
+                      return moved;
+                    }}
+                    onOpenQuestion={(q) =>
+                      openQuestionInWorkspace(q, { sourceTab: 'calendar' })
+                    }
+                    onStartSm2Review={handleStartSm2Review}
+                    onRescheduleSm2={(itemId, intervalDays) =>
+                      setProgress((prev) => rescheduleSm2Item(prev, itemId, intervalDays))
+                    }
+                    onOpenMockNumber={(num) => {
+                      setCustomMockOverride(null);
+                      setActiveMockNumber(num);
+                      navigateTab('assessments');
+                    }}
+                    onOpenJobTracker={() => navigateTab('tracker-notes')}
+                    onUpsertCustomEvent={(ev) =>
+                      setProgress((prev) => upsertCustomCalendarEvent(prev, ev))
+                    }
+                    onToggleCustomEvent={(eventId) =>
+                      setProgress((prev) => toggleCustomCalendarEvent(prev, eventId))
+                    }
+                    onDeleteCustomEvent={(eventId) =>
+                      setProgress((prev) => deleteCustomCalendarEvent(prev, eventId))
+                    }
                   />
                 )}
 
@@ -2297,6 +2800,8 @@ export default function App() {
                     onSetQuestionConfidence={(questionId, tag) =>
                       setProgress((prev) => setQuestionConfidence(prev, questionId, tag))
                     }
+                    onSavePersonalNote={handlePinNote}
+                    onScheduleRevisionReminder={handleScheduleRevisionReminder}
                     progress={progress}
                     savedScrollY={companyScrollYRef.current}
                     shouldRestoreScroll={shouldRestoreCompanyScrollRef.current}
@@ -2329,6 +2834,8 @@ export default function App() {
                       setProgress((prev) => setQuestionConfidence(prev, questionId, tag))
                     }
                     onAskCopilot={(prompt) => triggerCopilotPrompt(prompt)}
+                    onSavePersonalNote={handlePinNote}
+                    onScheduleRevisionReminder={handleScheduleRevisionReminder}
                     onActiveQuestionChange={handleActiveMcqChange}
                   />
                 )}
@@ -2350,6 +2857,8 @@ export default function App() {
                       setProgress((prev) => markMcqBriefingRead(prev, setId, read))
                     }
                     onAskCopilot={(prompt) => triggerCopilotPrompt(prompt)}
+                    onSavePersonalNote={handlePinNote}
+                    onScheduleRevisionReminder={handleScheduleRevisionReminder}
                     onActiveQuestionChange={handleActiveMcqChange}
                   />
                 )}
@@ -2375,6 +2884,7 @@ export default function App() {
                 {activeTab === 'tracker-notes' && (
                   <JobTrackerNotesView
                     progress={progress}
+                    initialSubTab={trackerInitialSubTab}
                     onUpsertJob={(job) =>
                       setProgress((prev) => upsertJobApplication(prev, job))
                     }
@@ -2396,6 +2906,16 @@ export default function App() {
                     onOpenQuestion={(q) =>
                       openQuestionInWorkspace(q, { sourceTab: 'tracker-notes' })
                     }
+                  />
+                )}
+
+                {activeTab === 'ai-agent' && (
+                  <WorkspaceAgentView
+                    variant="page"
+                    progress={progress}
+                    queuedPrompt={queuedGlobalAgentPrompt}
+                    onConsumeQueuedPrompt={() => setQueuedGlobalAgentPrompt(null)}
+                    onExecuteAction={handleExecuteWorkspaceAgentAction}
                   />
                 )}
 
@@ -2442,6 +2962,8 @@ export default function App() {
                         ? `Back to CompanyWise · Google (${getGoogleRoleSpec(companyRoleId).shortTitle})`
                         : workspaceReturnTab === 'leetneet'
                         ? 'Back to LeetNeet'
+                        : workspaceReturnTab === 'calendar'
+                        ? 'Back to Calendar'
                         : workspaceReturnTab === 'study-plan'
                         ? 'Back to Study Plan'
                         : workspaceReturnTab === 'dashboard'
@@ -2457,90 +2979,122 @@ export default function App() {
                             'Technical Modules'
                           }`;
 
+                    const compactBackLabel =
+                      workspaceReturnTab === 'companywise'
+                        ? `Back · ${getGoogleRoleSpec(companyRoleId).shortTitle}`
+                        : workspaceReturnTab === 'leetneet'
+                        ? 'Back · LeetNeet'
+                        : workspaceReturnTab === 'calendar'
+                        ? 'Back · Calendar'
+                        : workspaceReturnTab === 'study-plan'
+                        ? 'Back · Plan'
+                        : workspaceReturnTab === 'dashboard'
+                        ? 'Back · Dashboard'
+                        : workspaceReturnTab === 'career-tracks'
+                        ? 'Back · Tracks'
+                        : workspaceReturnTab === 'assessments'
+                        ? 'Back · Mocks'
+                        : workspaceReturnTab === 'tracker-notes'
+                        ? 'Back · Tracker'
+                        : `Back · ${
+                            TRACKS.find((t) => t.id === activeQuestion.trackId)?.shortName ||
+                            'Modules'
+                          }`;
+
+                    const triggerQuestionMentorPrompt = (
+                      mode: QuestionMentorMode,
+                      prompt: string
+                    ) => {
+                      setQuestionMentorOpen(true);
+                      setQuestionMentorTrigger({
+                        mode,
+                        prompt,
+                        seq: Date.now(),
+                      });
+                      window.setTimeout(() => {
+                        questionMentorSectionRef.current?.scrollIntoView({
+                          behavior: 'smooth',
+                          block: 'nearest',
+                        });
+                      }, 80);
+                    };
+
                     return (
                       <div className="space-y-4">
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                          <div className="flex flex-wrap items-center gap-2.5">
+                        {/* Single Compact Action Toolbar */}
+                        <div className="clay-card px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2 min-w-0">
                             {activeQuestContext && (
                               <button
                                 type="button"
                                 onClick={() => navigateTab('quests')}
-                                className="clay-pill px-3 py-1.5 text-xs font-semibold text-primary flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                                className="clay-pill px-2.5 py-1 text-[11px] font-semibold text-primary flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
                               >
-                                <ArrowLeft className="w-3.5 h-3.5 text-accent" />
-                                Quest Roadmap
+                                <ArrowLeft className="w-3 h-3 text-accent" />
+                                <span>Quest</span>
                               </button>
                             )}
+
                             <button
                               type="button"
                               onClick={handleReturnFromWorkspace}
-                              className="clay-pill px-3.5 py-1.5 text-xs font-semibold text-primary flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                              title={backLabel}
+                              className="clay-pill px-2.5 py-1 text-[11px] font-semibold text-primary flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer max-w-[140px]"
                             >
-                              <ArrowLeft className="w-3.5 h-3.5 text-accent" />
-                              <span>{backLabel}</span>
+                              <ArrowLeft className="w-3 h-3 text-accent shrink-0" />
+                              <span className="truncate">{compactBackLabel}</span>
                             </button>
+
+                            <div
+                              role="tablist"
+                              aria-label="Opened Question Mode Switcher"
+                              className="flex items-center gap-1 text-xs font-bold"
+                            >
+                              {switcherItems.map((item) => {
+                                const active = workspaceMode === item.id;
+                                return (
+                                  <button
+                                    key={item.id}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={active}
+                                    onClick={() => handleSwitchMode(item.id)}
+                                    className={`px-3 py-1 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                                      active
+                                        ? 'clay-btn-coral font-bold'
+                                        : 'clay-pill hover:text-primary'
+                                    }`}
+                                  >
+                                    {item.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </div>
 
-                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                             <button
                               type="button"
-                              disabled={activeIndex <= 0}
-                              onClick={() => goNeighborQuestion(-1)}
-                              className="clay-pill px-3 py-1.5 font-semibold disabled:opacity-40 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                              onClick={() => {
+                                setQuestionMentorOpen((v) => !v);
+                                if (!questionMentorOpen) {
+                                  window.setTimeout(() => {
+                                    questionMentorSectionRef.current?.scrollIntoView({
+                                      behavior: 'smooth',
+                                      block: 'nearest',
+                                    });
+                                  }, 80);
+                                }
+                              }}
+                              className={`px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                                questionMentorOpen
+                                  ? 'clay-btn-teal'
+                                  : 'clay-pill text-primary hover:text-accent'
+                              }`}
                             >
-                              <ChevronLeft className="w-3.5 h-3.5" />
-                              <span>Previous</span>
+                              <Bot className="w-3.5 h-3.5" />
+                              <span>Ask AI Mentor</span>
                             </button>
-                            <span className="font-mono font-bold text-muted tabular-nums whitespace-nowrap px-1">
-                              {activeIndex + 1} / {trackQuestions.length}
-                            </span>
-                            <button
-                              type="button"
-                              disabled={activeIndex >= trackQuestions.length - 1}
-                              onClick={() => goNeighborQuestion(1)}
-                              className="clay-pill px-3 py-1.5 font-semibold disabled:opacity-40 flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                            >
-                              <span>Next</span>
-                              <ChevronRight className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* 3-Tab Opened Question Header + 5-State Status & Bookmark */}
-                        <div className="clay-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-                          <div
-                            role="tablist"
-                            aria-label="Opened Question Mode Switcher"
-                            className="flex flex-wrap items-center gap-1.5 text-xs font-bold"
-                          >
-                            {switcherItems.map((item) => {
-                              const active = workspaceMode === item.id;
-                              return (
-                                <button
-                                  key={item.id}
-                                  type="button"
-                                  role="tab"
-                                  aria-selected={active}
-                                  onClick={() => handleSwitchMode(item.id)}
-                                  className={`px-4 py-1.5 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                                    active
-                                      ? 'clay-btn-coral font-bold'
-                                      : 'clay-pill hover:text-primary'
-                                  }`}
-                                >
-                                  {item.label}
-                                </button>
-                              );
-                            })}
-                          </div>
-
-                          <div className="flex flex-wrap items-center gap-2">
-                            {activeQuestion.approachType && (
-                              <span className="clay-pill px-3 py-1 text-[11px] font-bold text-primary whitespace-nowrap">
-                                {activeQuestion.variantOfId ? 'Variant · ' : ''}
-                                {activeQuestion.approachType}
-                              </span>
-                            )}
 
                             <select
                               aria-label="Question Progress Status"
@@ -2555,11 +3109,11 @@ export default function App() {
                                   )
                                 )
                               }
-                              className="clay-pill px-3 py-1.5 text-[11px] font-bold text-primary focus:outline-none cursor-pointer"
+                              className="clay-pill px-2.5 py-1 text-[11px] font-bold text-primary focus:outline-none cursor-pointer"
                             >
                               {QUESTION_STATUS_OPTIONS.map((st) => (
                                 <option key={st} value={st}>
-                                  Status: {st}
+                                  {st}
                                 </option>
                               ))}
                             </select>
@@ -2581,15 +3135,42 @@ export default function App() {
                                 )
                               }
                               aria-pressed={isBookmarked}
-                              className={`clay-pill px-3 py-1.5 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer ${
+                              title={isBookmarked ? 'Bookmarked' : 'Bookmark question'}
+                              className={`clay-pill px-2.5 py-1 text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
                                 isBookmarked ? 'text-amber-700 dark:text-amber-400 border-amber-500/50' : ''
                               }`}
                             >
                               <Bookmark
-                                className={`w-3.5 h-3.5 ${isBookmarked ? 'fill-current' : ''}`}
+                                className={`w-3 h-3 ${isBookmarked ? 'fill-current' : ''}`}
                               />
-                              <span>{isBookmarked ? 'Bookmarked' : 'Bookmark'}</span>
+                              <span className="hidden sm:inline">
+                                {isBookmarked ? 'Saved' : 'Bookmark'}
+                              </span>
                             </button>
+
+                            <div className="flex items-center gap-1 text-[11px]">
+                              <button
+                                type="button"
+                                disabled={activeIndex <= 0}
+                                onClick={() => goNeighborQuestion(-1)}
+                                aria-label="Previous question"
+                                className="clay-pill p-1.5 font-semibold disabled:opacity-40 cursor-pointer"
+                              >
+                                <ChevronLeft className="w-3.5 h-3.5" />
+                              </button>
+                              <span className="font-mono font-bold text-muted tabular-nums whitespace-nowrap px-1">
+                                {activeIndex + 1}/{trackQuestions.length}
+                              </span>
+                              <button
+                                type="button"
+                                disabled={activeIndex >= trackQuestions.length - 1}
+                                onClick={() => goNeighborQuestion(1)}
+                                aria-label="Next question"
+                                className="clay-pill p-1.5 font-semibold disabled:opacity-40 cursor-pointer"
+                              >
+                                <ChevronRight className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
                         </div>
 
@@ -2604,11 +3185,16 @@ export default function App() {
                                   onOpenConcept={(c) => setActiveConceptDrawer(c)}
                                   onOpenPattern={(pat) => setActivePatternDrawer(pat)}
                                   onAskCopilot={(p) => triggerCopilotPrompt(p)}
+                                  onExecutionSnapshot={setLastIdeExecutionSummary}
+                                  onAskQuestionMentor={(mode, prompt) =>
+                                    triggerQuestionMentorPrompt(mode, prompt)
+                                  }
                                   onRecordSubmission={(passed, meta) =>
                                     handleRecordSubmission(activeQuestion, passed, meta)
                                   }
                                   isSolved={solvedSet.has(activeQuestion.id)}
                                   initialPlainTextDocMode={launchPlainTextDocMode}
+                                  focusEditorMode={studyFocusMode}
                                 />
                               )}
 
@@ -3047,6 +3633,35 @@ export default function App() {
                               </div>
                             </div>
                           )}
+                          {/* Per-Question AI Mentor Quick Bar & Context-Aware Panel across Solve / Learn / Solution */}
+                          <div ref={questionMentorSectionRef} className="space-y-3">
+                            <div className="clay-card px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+                              <QuestionMentorQuickBar
+                                compact
+                                activeMode={questionMentorTrigger?.mode || null}
+                                onSelectChip={(mode, prompt) =>
+                                  triggerQuestionMentorPrompt(mode, prompt)
+                                }
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setQuestionMentorOpen((v) => !v)}
+                                className="clay-pill px-3 py-1 text-[11px] font-bold text-primary hover:text-accent cursor-pointer shrink-0"
+                              >
+                                {questionMentorOpen ? 'Collapse AI Mentor' : 'Open AI Mentor'}
+                              </button>
+                            </div>
+
+                            <QuestionMentorPanel
+                              isOpen={questionMentorOpen}
+                              onClose={() => setQuestionMentorOpen(false)}
+                              context={questionMentorContext}
+                              pendingTrigger={questionMentorTrigger}
+                              onConsumeTrigger={() => setQuestionMentorTrigger(null)}
+                              onSavePersonalNote={handlePinNote}
+                              onScheduleRevisionReminder={handleScheduleRevisionReminder}
+                            />
+                          </div>
                         </div>
                       </div>
                     );
@@ -3136,6 +3751,13 @@ export default function App() {
         )}
       </AnimatePresence>
 
+      {/* DE Syntax Cheat Sheet Slide-Over Drawer */}
+      <DeCheatSheetDrawer
+        isOpen={cheatSheetOpen}
+        onClose={() => setCheatSheetOpen(false)}
+        onAskAgent={(prompt) => triggerCopilotPrompt(prompt)}
+      />
+
       {/* Concept Deep-Dive Study Drawer */}
       <ConceptDrawer
         conceptName={activeConceptDrawer}
@@ -3153,23 +3775,121 @@ export default function App() {
         onAskCopilot={(prompt) => triggerCopilotPrompt(prompt)}
       />
 
-      {/* Slide-Over Study AI Copilot Drawer */}
-      <StudyCopilotDrawer
-        isOpen={copilotOpen}
-        onClose={() => setCopilotOpen(false)}
-        context={copilotContext}
-        queuedPrompt={queuedCopilotPrompt}
-        onConsumeQueuedPrompt={() => setQueuedCopilotPrompt(null)}
-        savedNotes={progress.savedNotes}
-        onPinNote={handlePinNote}
-        onDeleteNote={handleDeleteNote}
-        providerSettings={providerSettings}
-        onSaveProviderSettings={(settings) => {
-          const safe = saveProviderSettings(settings);
-          setProviderSettings(safe);
-        }}
-        onOpenAppearanceStudio={() => openAppearanceStudio('themes')}
-      />
+      {/* Floating Bottom-Right Quick Dock & AI Copilot ⌘J Pill */}
+      {!globalAgentOpen && (
+        <div className="fixed bottom-4 right-4 z-40 flex items-center gap-2 max-w-[calc(100vw-24px)]">
+          <div className="clay-card px-2 py-1.5 flex items-center gap-1 rounded-full">
+            <button
+              type="button"
+              onClick={() => navigateTab('dashboard')}
+              title="Dashboard Bento"
+              aria-label="Go to Dashboard Bento"
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                activeTab === 'dashboard'
+                  ? 'bg-accent/15 text-accent'
+                  : 'text-muted hover:text-primary hover:bg-secondary'
+              }`}
+            >
+              <LayoutDashboard className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={handleVoiceAssist}
+              title={voiceActive ? 'Stop Voice Assist' : 'Read Aloud / Voice Assist'}
+              aria-label="Toggle Voice Assist"
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                voiceActive
+                  ? 'bg-accent text-accent-contrast'
+                  : 'text-muted hover:text-primary hover:bg-secondary'
+              }`}
+            >
+              <Volume2 className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigateTab('calendar')}
+              title="Master Calendar"
+              aria-label="Open Master Calendar"
+              className={`relative w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                activeTab === 'calendar'
+                  ? 'bg-accent/15 text-accent'
+                  : 'text-muted hover:text-primary hover:bg-secondary'
+              }`}
+            >
+              <CalendarDays className="w-4 h-4" />
+              {dueSm2Items.length > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[15px] h-[15px] px-1 rounded-full bg-accent text-accent-contrast text-[9px] font-mono font-bold flex items-center justify-center tabular-nums">
+                  {dueSm2Items.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setCareerSubTab('google-de');
+                navigateTab('career-tracks');
+              }}
+              title="Explore Career Tracks"
+              aria-label="Explore Career Tracks"
+              className={`w-8 h-8 rounded-full flex items-center justify-center transition-colors cursor-pointer ${
+                activeTab === 'career-tracks'
+                  ? 'bg-accent/15 text-accent'
+                  : 'text-muted hover:text-primary hover:bg-secondary'
+              }`}
+            >
+              <Compass className="w-4 h-4" />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setGlobalAgentOpen(true)}
+            aria-label="Open AI Copilot Global Agent"
+            className="clay-btn-coral px-4 py-2.5 text-xs font-bold inline-flex items-center gap-2 whitespace-nowrap cursor-pointer"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>AI Copilot</span>
+            <span className="px-1.5 py-0.5 rounded bg-white/20 font-mono text-[10px] leading-none">
+              ⌘J
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Right Slide-Over Global Workspace AI Agent Drawer */}
+      <AnimatePresence>
+        {globalAgentOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18 }}
+            className="fixed inset-0 z-50 flex justify-end bg-black/45 backdrop-blur-[2px]"
+            onClick={() => setGlobalAgentOpen(false)}
+          >
+            <motion.div
+              initial={{ x: '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '100%' }}
+              transition={{ type: 'spring', stiffness: 320, damping: 32 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-2xl h-full bg-canvas border-l border-subtle p-4 sm:p-5 shadow-2xl flex flex-col"
+            >
+              <WorkspaceAgentView
+                variant="drawer"
+                progress={progress}
+                queuedPrompt={queuedGlobalAgentPrompt}
+                onConsumeQueuedPrompt={() => setQueuedGlobalAgentPrompt(null)}
+                onCloseDrawer={() => setGlobalAgentOpen(false)}
+                onExecuteAction={handleExecuteWorkspaceAgentAction}
+              />
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

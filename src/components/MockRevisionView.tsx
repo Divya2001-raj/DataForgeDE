@@ -269,7 +269,7 @@ export const MockRevisionView: React.FC<MockRevisionViewProps> = ({
 
               {sm2Items.length === 0 && revisionQuestions.length === 0 ? (
                 <div className="clay-inset p-4 text-xs text-muted">
-                  No overdue SM-2 reviews right now. Any question failed or tagged <strong className="text-primary">Needs Revision</strong> automatically queues here for 1 / 3 / 7-day intervals.
+                  No overdue SM-2 reviews right now. Any question failed or tagged <strong className="text-primary">Needs Revision</strong> automatically queues here for 1 / 3 / 7 / 14 / 30-day intervals.
                 </div>
               ) : (
                 <div className="space-y-2">

@@ -1,8 +1,10 @@
 import {
   AiProviderSettings,
   BlindSpotRecord,
+  CalendarActivityEntry,
   CarlStory,
   CloudStageConfigItem,
+  CustomCalendarEvent,
   FontPreset,
   JobApplicationRecord,
   KnowledgeBookmark,
@@ -32,6 +34,7 @@ import {
   THEME_OPTIONS,
   ThemeOptionMeta,
 } from '../data/themesAndFonts';
+import { STUDY_PLAN_TASKS, StudyPlanTask } from '../data/studyPlan';
 
 export {
   DEFAULT_DARK_THEME_ID,
@@ -43,20 +46,83 @@ export {
 };
 export type { FontPresetMeta, ThemeOptionMeta };
 
+export const UNIFIED_HUB_KEY = 'dataforge_de_hub_v1';
 const PROGRESS_KEY = 'dataforge_progress_v1';
 const THEME_KEY = 'dataforge_theme_v1';
 const THEME_SCHEDULER_KEY = 'dataforge_theme_scheduler_v1';
 const FONT_PRESET_KEY = 'dataforge_font_preset_v1';
 const PROVIDER_KEY = 'dataforge_ai_provider_v1';
 
-function getTodayIso(): string {
+interface UnifiedHubPayload {
+  version: number;
+  updatedAt: string;
+  theme?: ThemeId;
+  fontPreset?: FontPreset;
+  themeScheduler?: ThemeSchedulerConfig;
+  progress?: Partial<UserProgressState>;
+}
+
+function readUnifiedHub(): UnifiedHubPayload | null {
+  try {
+    const raw = localStorage.getItem(UNIFIED_HUB_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as UnifiedHubPayload;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeUnifiedHub(patch: Partial<UnifiedHubPayload>): void {
+  try {
+    const existing = readUnifiedHub() || { version: 2, updatedAt: new Date().toISOString() };
+    const merged: UnifiedHubPayload = {
+      ...existing,
+      ...patch,
+      version: 2,
+      updatedAt: new Date().toISOString(),
+    };
+    localStorage.setItem(UNIFIED_HUB_KEY, JSON.stringify(merged));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function getTodayIso(): string {
   return new Date().toISOString().slice(0, 10);
+}
+
+export function addDaysToIso(baseIso: string, days: number): string {
+  const base = new Date(`${baseIso}T00:00:00`);
+  if (Number.isNaN(base.getTime())) {
+    const fallback = new Date();
+    fallback.setDate(fallback.getDate() + days);
+    return fallback.toISOString().slice(0, 10);
+  }
+  base.setDate(base.getDate() + days);
+  return base.toISOString().slice(0, 10);
 }
 
 function addDaysIso(days: number): string {
   const d = new Date();
   d.setDate(d.getDate() + days);
   return d.toISOString().slice(0, 10);
+}
+
+function appendCalendarLog(
+  existingLog: Record<string, CalendarActivityEntry[]> | undefined,
+  dateIso: string,
+  entry: CalendarActivityEntry
+): Record<string, CalendarActivityEntry[]> {
+  const dayList = existingLog?.[dateIso] || [];
+  // Keep latest 60 items per day and deduplicate identical refId+type updates cleanly
+  const filtered = dayList.filter(
+    (item) => !(item.type === entry.type && item.refId === entry.refId)
+  );
+  return {
+    ...(existingLog || {}),
+    [dateIso]: [entry, ...filtered].slice(0, 60),
+  };
 }
 
 export const DEFAULT_CARL_STORIES: CarlStory[] = [
@@ -212,20 +278,34 @@ function getDefaultProgress(): UserProgressState {
     knowledgeBookmarks: [],
     mistakeLogs: [],
     sprintPaused: false,
+    sprintStartDate: getTodayIso(),
     studyPlanHorizon: 30,
     studyPlanCompletedTaskIds: [],
+    studyPlanCustomDates: {},
+    calendarActivityLog: {},
+    customCalendarEvents: [],
   };
 }
 
 export function loadProgress(): UserProgressState {
   try {
-    const raw = localStorage.getItem(PROGRESS_KEY);
-    if (!raw) return getDefaultProgress();
-    const parsed = JSON.parse(raw) as Partial<UserProgressState>;
-    return {
+    const unified = readUnifiedHub();
+    const raw = unified?.progress ? null : localStorage.getItem(PROGRESS_KEY);
+    const parsed = unified?.progress
+      ? unified.progress
+      : raw
+      ? (JSON.parse(raw) as Partial<UserProgressState>)
+      : null;
+    if (!parsed) {
+      const def = getDefaultProgress();
+      writeUnifiedHub({ progress: def });
+      return def;
+    }
+    const merged: UserProgressState = {
       ...getDefaultProgress(),
       ...parsed,
       targetInterviewDate: parsed.targetInterviewDate || getDefaultTargetInterviewDate(),
+      sprintStartDate: parsed.sprintStartDate || getTodayIso(),
       blindSpotCounts: parsed.blindSpotCounts || {},
       carlStories:
         parsed.carlStories && parsed.carlStories.length > 0
@@ -259,7 +339,22 @@ export function loadProgress(): UserProgressState {
       studyPlanCompletedTaskIds: Array.isArray(parsed.studyPlanCompletedTaskIds)
         ? parsed.studyPlanCompletedTaskIds
         : [],
+      studyPlanCustomDates:
+        parsed.studyPlanCustomDates && typeof parsed.studyPlanCustomDates === 'object'
+          ? parsed.studyPlanCustomDates
+          : {},
+      calendarActivityLog:
+        parsed.calendarActivityLog && typeof parsed.calendarActivityLog === 'object'
+          ? parsed.calendarActivityLog
+          : {},
+      customCalendarEvents: Array.isArray(parsed.customCalendarEvents)
+        ? parsed.customCalendarEvents
+        : [],
     };
+    if (!unified?.progress) {
+      writeUnifiedHub({ progress: merged });
+    }
+    return merged;
   } catch {
     return getDefaultProgress();
   }
@@ -267,6 +362,7 @@ export function loadProgress(): UserProgressState {
 
 export function saveProgress(state: UserProgressState): void {
   try {
+    writeUnifiedHub({ progress: state });
     localStorage.setItem(PROGRESS_KEY, JSON.stringify(state));
   } catch {
     // ignore storage quota errors
@@ -348,42 +444,36 @@ export function recordQuestionSubmission(
     );
   }
 
-  // SM-2 Spaced Repetition Update
+  // SM-2 Spaced Repetition Update (1d -> 3d -> 7d -> 14d -> 30d)
   const nextSm2 = { ...(prev.sm2Queue || {}) };
   if (!passed) {
-    const existing = nextSm2[questionId];
-    const nextInterval: 1 | 3 | 7 = existing ? (existing.intervalDays === 1 ? 1 : 1) : 1;
     nextSm2[questionId] = {
       itemId: questionId,
       itemType: 'question',
       title: meta?.title || questionId,
       trackId: meta?.trackId,
-      intervalDays: nextInterval,
-      nextReviewDate: addDaysIso(nextInterval),
+      intervalDays: 1,
+      nextReviewDate: addDaysIso(1),
       reason: isFirstAttempt ? 'Failed first try' : 'Needs reinforcement',
       lastResult: 'Failed assertion',
     };
   } else if (nextSm2[questionId]) {
     const cur = nextSm2[questionId].intervalDays;
-    if (cur === 1) {
+    const nextStep: 3 | 7 | 14 | 30 | null =
+      cur === 1 ? 3 : cur === 3 ? 7 : cur === 7 ? 14 : cur === 14 ? 30 : null;
+    if (nextStep) {
       nextSm2[questionId] = {
         ...nextSm2[questionId],
-        intervalDays: 3,
-        nextReviewDate: addDaysIso(3),
-        lastResult: 'Passed review (3-day step)',
-      };
-    } else if (cur === 3) {
-      nextSm2[questionId] = {
-        ...nextSm2[questionId],
-        intervalDays: 7,
-        nextReviewDate: addDaysIso(7),
-        lastResult: 'Passed review (7-day step)',
+        intervalDays: nextStep,
+        nextReviewDate: addDaysIso(nextStep),
+        lastResult: `Passed review (${nextStep}-day step)`,
       };
     } else {
       delete nextSm2[questionId];
     }
   }
 
+  const nowIso = new Date().toISOString();
   const prevSubs = prev.submissionHistory?.[questionId] || [];
   const newSub: QuestionSubmissionRecord = {
     id: `sub-${Date.now()}`,
@@ -392,8 +482,17 @@ export function recordQuestionSubmission(
     runtimeMs: meta?.runtimeMs ?? 12,
     language: meta?.language ?? 'sql',
     codeSnapshot: meta?.codeSnapshot ?? '',
-    timestamp: new Date().toISOString(),
+    timestamp: nowIso,
   };
+
+  const nextCalendarLog = appendCalendarLog(prev.calendarActivityLog, today, {
+    id: `cal-q-${Date.now()}-${questionId}`,
+    type: passed ? 'question-solved' : 'question-attempt',
+    refId: questionId,
+    title: meta?.title || questionId,
+    trackId: meta?.trackId,
+    timestamp: nowIso,
+  });
 
   const next: UserProgressState = {
     ...prev,
@@ -408,6 +507,7 @@ export function recordQuestionSubmission(
     longestStreakDays: longest,
     blindSpotCounts: nextBlindSpots,
     sm2Queue: nextSm2,
+    calendarActivityLog: nextCalendarLog,
     submissionHistory: {
       ...(prev.submissionHistory || {}),
       [questionId]: [newSub, ...prevSubs].slice(0, 12),
@@ -442,18 +542,13 @@ export function recordMockAttempt(
     };
   } else if (nextSm2[attempt.mockId]) {
     const cur = nextSm2[attempt.mockId].intervalDays;
-    if (cur === 1) {
+    const nextStep: 3 | 7 | 14 | 30 | null =
+      cur === 1 ? 3 : cur === 3 ? 7 : cur === 7 ? 14 : cur === 14 ? 30 : null;
+    if (nextStep) {
       nextSm2[attempt.mockId] = {
         ...nextSm2[attempt.mockId],
-        intervalDays: 3,
-        nextReviewDate: addDaysIso(3),
-        lastResult: `${attempt.score}/100 (${attempt.verdict})`,
-      };
-    } else if (cur === 3) {
-      nextSm2[attempt.mockId] = {
-        ...nextSm2[attempt.mockId],
-        intervalDays: 7,
-        nextReviewDate: addDaysIso(7),
+        intervalDays: nextStep,
+        nextReviewDate: addDaysIso(nextStep),
         lastResult: `${attempt.score}/100 (${attempt.verdict})`,
       };
     } else {
@@ -477,6 +572,14 @@ export function recordMockAttempt(
     );
   }
 
+  const nextCalendarLog = appendCalendarLog(prev.calendarActivityLog, today, {
+    id: `cal-mock-${Date.now()}-${attempt.mockId}`,
+    type: 'mock',
+    refId: attempt.mockId,
+    title: `Mock #${String(attempt.mockNumber).padStart(2, '0')} (${attempt.score}/100)`,
+    timestamp: attempt.completedAt || new Date().toISOString(),
+  });
+
   const next: UserProgressState = {
     ...prev,
     mockHistory: [attempt, ...prev.mockHistory],
@@ -485,6 +588,7 @@ export function recordMockAttempt(
     longestStreakDays: longest,
     blindSpotCounts: nextBlindSpots,
     sm2Queue: nextSm2,
+    calendarActivityLog: nextCalendarLog,
   };
   saveProgress(next);
   return next;
@@ -869,6 +973,14 @@ export function recordMcqAnswer(
   const streak = computeStreak(activityDates);
   const longest = Math.max(prev.longestStreakDays || 0, streak);
 
+  const nextCalendarLog = appendCalendarLog(prev.calendarActivityLog, today, {
+    id: `cal-mcq-${Date.now()}-${questionId}`,
+    type: 'mcq',
+    refId: questionId,
+    title: `Role MCQ (${correct ? 'Correct' : 'Reviewed'})`,
+    timestamp: new Date().toISOString(),
+  });
+
   const next: UserProgressState = {
     ...prev,
     mcqAnswers: {
@@ -878,6 +990,7 @@ export function recordMcqAnswer(
     activityDates,
     streakDays: streak,
     longestStreakDays: longest,
+    calendarActivityLog: nextCalendarLog,
   };
   saveProgress(next);
   return next;
@@ -935,11 +1048,167 @@ export function toggleStudyPlanTask(
   taskId: string
 ): UserProgressState {
   const set = new Set(prev.studyPlanCompletedTaskIds || []);
-  if (set.has(taskId)) set.delete(taskId);
-  else set.add(taskId);
+  const willComplete = !set.has(taskId);
+  if (willComplete) set.add(taskId);
+  else set.delete(taskId);
+
+  const taskMeta = STUDY_PLAN_TASKS.find((t) => t.id === taskId);
+  const today = getTodayIso();
+  const nextCalendarLog = willComplete
+    ? appendCalendarLog(prev.calendarActivityLog, today, {
+        id: `cal-task-${Date.now()}-${taskId}`,
+        type: 'study-task',
+        refId: taskId,
+        title: taskMeta ? taskMeta.title : taskId,
+        trackId: taskMeta?.targetTrackId,
+        timestamp: new Date().toISOString(),
+      })
+    : prev.calendarActivityLog;
+
   const next: UserProgressState = {
     ...prev,
     studyPlanCompletedTaskIds: Array.from(set),
+    calendarActivityLog: nextCalendarLog,
+  };
+  saveProgress(next);
+  return next;
+}
+
+export function computeStudyPlanTaskDate(
+  task: StudyPlanTask,
+  horizonTasks: StudyPlanTask[],
+  sprintStartDate?: string,
+  customDates?: Record<string, string>
+): string {
+  const override = customDates?.[task.id];
+  if (override) return override;
+  const startIso = sprintStartDate || getTodayIso();
+  const match = task.dayWindow.match(/(\d+)/);
+  if (match) {
+    const startDay = Math.max(1, Number(match[1]));
+    return addDaysToIso(startIso, startDay - 1);
+  }
+  const idx = Math.max(0, horizonTasks.findIndex((t) => t.id === task.id));
+  const step = Math.max(1, Math.floor(task.horizon / Math.max(1, horizonTasks.length)));
+  return addDaysToIso(startIso, idx * step);
+}
+
+export function rebalanceOverdueStudyTasks(prev: UserProgressState): {
+  nextState: UserProgressState;
+  rebalancedCount: number;
+} {
+  const today = getTodayIso();
+  const activeHorizon =
+    prev.studyPlanHorizon === 60 || prev.studyPlanHorizon === 90 ? prev.studyPlanHorizon : 30;
+  const horizonTasks = STUDY_PLAN_TASKS.filter((t) => t.horizon === activeHorizon);
+  const completedSet = new Set(prev.studyPlanCompletedTaskIds || []);
+  const customDates = { ...(prev.studyPlanCustomDates || {}) };
+
+  const overdueIncomplete = horizonTasks.filter((task) => {
+    if (completedSet.has(task.id)) return false;
+    const assigned = computeStudyPlanTaskDate(
+      task,
+      horizonTasks,
+      prev.sprintStartDate,
+      customDates
+    );
+    return assigned < today;
+  });
+
+  if (overdueIncomplete.length === 0) {
+    return { nextState: prev, rebalancedCount: 0 };
+  }
+
+  const targetIso =
+    prev.targetInterviewDate && prev.targetInterviewDate > today
+      ? prev.targetInterviewDate
+      : addDaysToIso(today, Math.max(7, Math.min(21, activeHorizon / 2)));
+
+  const todayMs = new Date(`${today}T00:00:00`).getTime();
+  const targetMs = new Date(`${targetIso}T00:00:00`).getTime();
+  const availableSpanDays = Math.max(
+    1,
+    Math.min(activeHorizon, Math.round((targetMs - todayMs) / 86400000))
+  );
+
+  overdueIncomplete.forEach((task, idx) => {
+    const offset = Math.min(
+      availableSpanDays,
+      Math.floor((idx * Math.max(1, availableSpanDays)) / overdueIncomplete.length)
+    );
+    customDates[task.id] = addDaysToIso(today, offset);
+  });
+
+  const nextState: UserProgressState = {
+    ...prev,
+    studyPlanCustomDates: customDates,
+  };
+  saveProgress(nextState);
+  return { nextState, rebalancedCount: overdueIncomplete.length };
+}
+
+export function upsertCustomCalendarEvent(
+  prev: UserProgressState,
+  event: CustomCalendarEvent
+): UserProgressState {
+  const current = prev.customCalendarEvents || [];
+  const exists = current.some((e) => e.id === event.id);
+  const updated = exists
+    ? current.map((e) => (e.id === event.id ? event : e))
+    : [event, ...current];
+  const next: UserProgressState = {
+    ...prev,
+    customCalendarEvents: updated,
+  };
+  saveProgress(next);
+  return next;
+}
+
+export function toggleCustomCalendarEvent(
+  prev: UserProgressState,
+  eventId: string
+): UserProgressState {
+  const updated = (prev.customCalendarEvents || []).map((e) =>
+    e.id === eventId ? { ...e, completed: !e.completed } : e
+  );
+  const next: UserProgressState = {
+    ...prev,
+    customCalendarEvents: updated,
+  };
+  saveProgress(next);
+  return next;
+}
+
+export function deleteCustomCalendarEvent(
+  prev: UserProgressState,
+  eventId: string
+): UserProgressState {
+  const next: UserProgressState = {
+    ...prev,
+    customCalendarEvents: (prev.customCalendarEvents || []).filter((e) => e.id !== eventId),
+  };
+  saveProgress(next);
+  return next;
+}
+
+export function rescheduleSm2Item(
+  prev: UserProgressState,
+  itemId: string,
+  intervalDays: 1 | 3 | 7 | 14 | 30
+): UserProgressState {
+  const cur = prev.sm2Queue?.[itemId];
+  if (!cur) return prev;
+  const next: UserProgressState = {
+    ...prev,
+    sm2Queue: {
+      ...prev.sm2Queue,
+      [itemId]: {
+        ...cur,
+        intervalDays,
+        nextReviewDate: addDaysIso(intervalDays),
+        lastResult: `Rescheduled (${intervalDays}d cadence)`,
+      },
+    },
   };
   saveProgress(next);
   return next;
@@ -1046,6 +1315,16 @@ export function getScheduledThemeForHour(
 
 export function loadThemeScheduler(): ThemeSchedulerConfig {
   try {
+    const unified = readUnifiedHub();
+    if (unified?.themeScheduler) {
+      const parsed = unified.themeScheduler;
+      return {
+        enabled: Boolean(parsed.enabled),
+        morningTheme: parsed.morningTheme ? resolveThemeId(parsed.morningTheme) : DEFAULT_THEME_SCHEDULER.morningTheme,
+        afternoonTheme: parsed.afternoonTheme ? resolveThemeId(parsed.afternoonTheme) : DEFAULT_THEME_SCHEDULER.afternoonTheme,
+        eveningTheme: parsed.eveningTheme ? resolveThemeId(parsed.eveningTheme) : DEFAULT_THEME_SCHEDULER.eveningTheme,
+      };
+    }
     const raw = localStorage.getItem(THEME_SCHEDULER_KEY);
     if (!raw) return DEFAULT_THEME_SCHEDULER;
     const parsed = JSON.parse(raw) as Partial<ThemeSchedulerConfig>;
@@ -1062,6 +1341,7 @@ export function loadThemeScheduler(): ThemeSchedulerConfig {
 
 export function saveThemeScheduler(config: ThemeSchedulerConfig): void {
   try {
+    writeUnifiedHub({ themeScheduler: config });
     localStorage.setItem(THEME_SCHEDULER_KEY, JSON.stringify(config));
   } catch {
     // ignore
@@ -1070,6 +1350,8 @@ export function saveThemeScheduler(config: ThemeSchedulerConfig): void {
 
 export function loadTheme(): ThemeId {
   try {
+    const unified = readUnifiedHub();
+    if (unified?.theme) return resolveThemeId(unified.theme);
     const val = localStorage.getItem(THEME_KEY);
     if (!val) return DEFAULT_THEME_ID;
     return resolveThemeId(val);
@@ -1080,6 +1362,7 @@ export function loadTheme(): ThemeId {
 
 export function saveTheme(theme: ThemeId): void {
   try {
+    writeUnifiedHub({ theme });
     localStorage.setItem(THEME_KEY, theme);
   } catch {
     // ignore
@@ -1088,6 +1371,8 @@ export function saveTheme(theme: ThemeId): void {
 
 export function loadFontPreset(): FontPreset {
   try {
+    const unified = readUnifiedHub();
+    if (unified?.fontPreset) return resolveFontPreset(unified.fontPreset);
     const val = localStorage.getItem(FONT_PRESET_KEY);
     if (!val) return DEFAULT_FONT_PRESET;
     return resolveFontPreset(val);
@@ -1098,6 +1383,7 @@ export function loadFontPreset(): FontPreset {
 
 export function saveFontPreset(preset: FontPreset): void {
   try {
+    writeUnifiedHub({ fontPreset: preset });
     localStorage.setItem(FONT_PRESET_KEY, preset);
   } catch {
     // ignore

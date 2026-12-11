@@ -140,6 +140,54 @@ export async function getDatasetPreview(datasetId: string, customDataset?: Datas
   return previews;
 }
 
+export interface ExpectedSqlPreviewResult {
+  columns: string[];
+  rows: Array<Array<string | number | null>>;
+  fromLiveQuery: boolean;
+}
+
+export async function getExpectedSqlOutputPreview(
+  solutionSql: string | undefined,
+  datasetId: string,
+  customDataset?: DatasetSpec
+): Promise<ExpectedSqlPreviewResult | null> {
+  if (!solutionSql || !solutionSql.trim()) return null;
+  const trimmed = solutionSql.trim();
+  // Skip non-SQLite dialect syntax previews safely
+  if (/^\s*--\s*Production BigQuery|QUALIFY\b|ARRAY_AGG\b|STRUCT\(/i.test(trimmed)) {
+    return null;
+  }
+  try {
+    const dataset = customDataset || DATASETS[datasetId] || DATASETS.ecommerce_orders;
+    const SQL = await getSqlEngine();
+    const db = new SQL.Database();
+    db.run(dataset.ddl);
+    db.run(dataset.seedSql);
+
+    let execResults = db.exec(trimmed);
+    const trimmedUpper = trimmed.toUpperCase();
+    if (
+      execResults.length === 0 &&
+      (trimmedUpper.startsWith('DELETE') || trimmedUpper.startsWith('UPDATE')) &&
+      dataset.tablePreviewNames[0]
+    ) {
+      execResults = db.exec(`SELECT * FROM ${dataset.tablePreviewNames[0]};`);
+    }
+    const firstSet = execResults[0];
+    db.close();
+    if (!firstSet || !firstSet.columns || firstSet.columns.length === 0) {
+      return null;
+    }
+    return {
+      columns: firstSet.columns,
+      rows: (firstSet.values || []) as Array<Array<string | number | null>>,
+      fromLiveQuery: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export interface SqlExplainStep {
   id: number;
   parent: number;

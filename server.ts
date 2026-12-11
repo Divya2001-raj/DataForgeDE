@@ -124,7 +124,7 @@ function classifyGeminiFailure(err: unknown): { retryable503Or429: boolean; mode
   return { retryable503Or429, modelNotFound };
 }
 
-type GeminiPrimaryModel = 'gemini-2.5-flash' | 'gemini-2.5-pro';
+type GeminiPrimaryModel = 'gemini-4-hydrogen' | 'gemini-2.5-flash' | 'gemini-2.5-pro';
 
 interface GenerateWithFallbackOptions {
   contents: string;
@@ -142,11 +142,13 @@ async function generateWithFallback(options: GenerateWithFallbackOptions): Promi
   fallbackFrom?: string;
 }> {
   const ai = getGeminiClient(options.apiKeyOverride);
-  const primary: GeminiPrimaryModel = options.primaryModel || 'gemini-2.5-flash';
+  const primary: GeminiPrimaryModel = options.primaryModel || 'gemini-4-hydrogen';
   const modelChain =
     primary === 'gemini-2.5-pro'
-      ? ['gemini-2.5-pro', 'gemini-2.5-flash', 'gemini-4-hydrogen']
-      : ['gemini-2.5-flash', 'gemini-4-hydrogen'];
+      ? ['gemini-2.5-pro', 'gemini-4-hydrogen', 'gemini-2.5-flash']
+      : primary === 'gemini-2.5-flash'
+      ? ['gemini-2.5-flash', 'gemini-4-hydrogen']
+      : ['gemini-4-hydrogen', 'gemini-2.5-flash'];
 
   let retried = false;
   let lastErr: unknown;
@@ -1017,6 +1019,180 @@ Return ONLY the clean transcript text without timestamps, labels, or commentary.
     } catch (error: unknown) {
       const formatted = formatGeminiError(error);
       res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Per-Question AI Mentor Agent (tightly scoped to active question, schemas, sample rows, code/MCQ, & Learn terms)
+  app.post('/api/ai/question-mentor', async (req: Request, res: Response) => {
+    try {
+      const { messages, mentorMode, questionContext, providerConfig } = req.body as {
+        messages: Array<{ role: string; content: string }>;
+        mentorMode?: string;
+        questionContext?: {
+          questionId?: string;
+          title?: string;
+          track?: string;
+          difficulty?: string;
+          concept?: string;
+          prompt?: string;
+          tableSchemas?: string;
+          sampleRowsSummary?: string;
+          userCodeOrQuery?: string;
+          selectedMcqOption?: string;
+          executionErrorOrResult?: string;
+          learnTermsSummary?: string;
+          activeWorkspaceTab?: string;
+        };
+        providerConfig?: ProviderConfig;
+      };
+
+      if (!messages || !Array.isArray(messages) || messages.length === 0) {
+        res.status(400).json({ error: 'Messages array is required.' });
+        return;
+      }
+
+      const hasExternalKey =
+        providerConfig &&
+        providerConfig.provider !== 'gemini' &&
+        typeof providerConfig.apiKey === 'string' &&
+        providerConfig.apiKey.trim().length >= 8;
+
+      const geminiKeyOverride =
+        providerConfig?.provider === 'gemini' &&
+        typeof providerConfig.apiKey === 'string' &&
+        providerConfig.apiKey.trim().length >= 12
+          ? providerConfig.apiKey.trim()
+          : undefined;
+
+      const hasAnyGeminiKey = Boolean(geminiKeyOverride || getGeminiApiKey());
+
+      if (!hasExternalKey && !hasAnyGeminiKey) {
+        res.json({ fallbackRequired: true, reason: 'no_api_key' });
+        return;
+      }
+
+      const qc = questionContext || {};
+      const systemInstruction = `You are the Per-Question AI Mentor inside DataForge DE.
+STRICT SCOPE RULE: Stay 100% focused on THIS exact question. Do NOT give generic boilerplate advice or wander into unrelated app navigation.
+MENTOR MODE: ${mentorMode || 'general'}
+- If mentorMode is "hint": give ONLY a progressive conceptual nudge or next step. NEVER reveal the full solution code/query or correct MCQ letter directly.
+- If mentorMode is "from-scratch": explain the underlying concept with a plain everyday analogy first, then connect it directly to this problem's tables/inputs.
+- If mentorMode is "debug": inspect the exact user code/query or chosen MCQ option plus execution errors/test results, pinpoint the root cause, and explain how to fix it.
+- If mentorMode is "edge-cases": walk through 3–4 concrete edge cases (NULLs, duplicates, ties, empty inputs, late/skewed keys) using THIS problem's schema/sample rows.
+- If mentorMode is "quiz": ask 2 short interactive check-your-understanding questions on this problem and provide collapsible or concise verification checks below.
+
+ACTIVE QUESTION CONTEXT:
+- Title: ${qc.title || 'Unknown'} (${qc.track || 'DE'} · ${qc.difficulty || 'Medium'} · Concept: ${qc.concept || 'Core'})
+- Active Sub-Tab: ${qc.activeWorkspaceTab || 'solve'}
+- Prompt: ${qc.prompt || 'N/A'}
+- Table Schemas / Constraints: ${qc.tableSchemas || 'N/A'}
+- Sample Rows / Input Data: ${qc.sampleRowsSummary || 'N/A'}
+- User Current Code / Query:
+\`\`\`
+${qc.userCodeOrQuery || '// Empty'}
+\`\`\`
+- Selected MCQ Choice / Status: ${qc.selectedMcqOption || 'N/A'}
+- Sandbox Error / Test Output: ${qc.executionErrorOrResult || 'No run errors logged yet'}
+- Learn Tab Key Terms: ${qc.learnTermsSummary || 'N/A'}`;
+
+      const conversationText = messages
+        .slice(-8)
+        .map((m) => `${m.role === 'user' ? 'Learner' : 'AI Mentor'}: ${m.content}`)
+        .join('\n\n');
+
+      if (hasExternalKey && providerConfig) {
+        const text = await callExternalProvider(providerConfig, systemInstruction, conversationText);
+        res.json({ reply: text, modelUsed: providerConfig.model || providerConfig.provider, live: true });
+        return;
+      }
+
+      const result = await generateWithFallback({
+        primaryModel: 'gemini-4-hydrogen',
+        contents: conversationText,
+        systemInstruction,
+        apiKeyOverride: geminiKeyOverride,
+      });
+
+      res.json({
+        reply: result.text || '',
+        modelUsed: result.modelUsed,
+        retried: result.retried,
+        fallbackFrom: result.fallbackFrom,
+        live: true,
+      });
+    } catch {
+      res.json({ fallbackRequired: true, reason: 'upstream_unavailable' });
+    }
+  });
+
+  // Separate Global Webpage AI Agent ("DataForge Workspace Agent")
+  app.post('/api/ai/workspace-agent', async (req: Request, res: Response) => {
+    try {
+      const { messages, workspaceSummary, providerConfig } = req.body as {
+        messages: Array<{ role: string; content: string }>;
+        workspaceSummary?: string;
+        providerConfig?: ProviderConfig;
+      };
+
+      if (!messages || !Array.isArray(messages) || messages.length === 0) {
+        res.status(400).json({ error: 'Messages array is required.' });
+        return;
+      }
+
+      const hasExternalKey =
+        providerConfig &&
+        providerConfig.provider !== 'gemini' &&
+        typeof providerConfig.apiKey === 'string' &&
+        providerConfig.apiKey.trim().length >= 8;
+
+      const geminiKeyOverride =
+        providerConfig?.provider === 'gemini' &&
+        typeof providerConfig.apiKey === 'string' &&
+        providerConfig.apiKey.trim().length >= 12
+          ? providerConfig.apiKey.trim()
+          : undefined;
+
+      const hasAnyGeminiKey = Boolean(geminiKeyOverride || getGeminiApiKey());
+
+      if (!hasExternalKey && !hasAnyGeminiKey) {
+        res.json({ fallbackRequired: true, reason: 'no_api_key' });
+        return;
+      }
+
+      const systemInstruction = `You are the DataForge Workspace Agent, a proactive Data Engineering Interview Prep Strategist with full visibility into the learner's entire preparation hub.
+Give crisp, actionable, motivating guidance citing the learner's real numbers from their workspace snapshot below (streak, solved counts, study plan pace, overdue items, due SM-2 cards, weakest tracks, job applications, and mistake patterns).
+Keep answers cleanly formatted with Markdown headings/bullets and concrete next steps.
+
+LIVE WORKSPACE SNAPSHOT:
+${workspaceSummary || 'No snapshot supplied.'}`;
+
+      const conversationText = messages
+        .slice(-8)
+        .map((m) => `${m.role === 'user' ? 'User' : 'Workspace Agent'}: ${m.content}`)
+        .join('\n\n');
+
+      if (hasExternalKey && providerConfig) {
+        const text = await callExternalProvider(providerConfig, systemInstruction, conversationText);
+        res.json({ reply: text, modelUsed: providerConfig.model || providerConfig.provider, live: true });
+        return;
+      }
+
+      const result = await generateWithFallback({
+        primaryModel: 'gemini-4-hydrogen',
+        contents: conversationText,
+        systemInstruction,
+        apiKeyOverride: geminiKeyOverride,
+      });
+
+      res.json({
+        reply: result.text || '',
+        modelUsed: result.modelUsed,
+        retried: result.retried,
+        fallbackFrom: result.fallbackFrom,
+        live: true,
+      });
+    } catch {
+      res.json({ fallbackRequired: true, reason: 'upstream_unavailable' });
     }
   });
 

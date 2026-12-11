@@ -210,14 +210,59 @@ function tryBuildJsEvaluator(code: string, fnName: string): ((...args: unknown[]
   return null;
 }
 
+function executeInWorkerWithTimeout(
+  fn: (...args: unknown[]) => unknown,
+  args: unknown[],
+  timeoutMs = 2000
+): Promise<unknown> {
+  if (typeof Worker === 'undefined' || typeof Blob === 'undefined' || typeof URL.createObjectURL !== 'function') {
+    return Promise.resolve(fn(...args));
+  }
+  return new Promise((resolve, reject) => {
+    const script = `self.onmessage = function(e) { try { var fn = (${fn.toString()}); var res = fn.apply(null, e.data.args || []); self.postMessage({ ok: true, res: res }); } catch (err) { self.postMessage({ ok: false, err: err && err.message ? err.message : String(err) }); } };`;
+    const blob = new Blob([script], { type: 'application/javascript' });
+    const url = URL.createObjectURL(blob);
+    const worker = new Worker(url);
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      worker.terminate();
+      URL.revokeObjectURL(url);
+      reject(new Error(`Execution timed out after ${timeoutMs}ms (infinite loop protection).`));
+    }, timeoutMs);
+
+    worker.onmessage = (e: MessageEvent<{ ok: boolean; res?: unknown; err?: string }>) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      worker.terminate();
+      URL.revokeObjectURL(url);
+      if (e.data.ok) resolve(e.data.res);
+      else reject(new Error(e.data.err || 'Worker runtime error'));
+    };
+
+    worker.onerror = (ev) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      worker.terminate();
+      URL.revokeObjectURL(url);
+      reject(new Error(ev.message || 'Sandboxed Web Worker failed'));
+    };
+
+    worker.postMessage({ args });
+  });
+}
+
 /**
  * Deterministic in-browser Python/PySpark evaluator fallback when Pyodide WASM isn't pre-loaded.
  */
-function runSandboxedPythonFallback(
+async function runSandboxedPythonFallback(
   code: string,
   testCases: IdeTestCase[],
   referenceSolution?: string
-): PythonExecutionResult {
+): Promise<PythonExecutionResult> {
   const start = performance.now();
   const fnMatch = code.match(/def\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*\(/);
   const fnName = fnMatch ? fnMatch[1] : 'solve';
@@ -274,33 +319,35 @@ function runSandboxedPythonFallback(
 
   const directFn = tryBuildJsEvaluator(code, fnName);
   if (directFn) {
-    const results = effectiveCases.map((tc) => {
-      try {
-        const args = tc.inputExpr ? evalPythonArgs(tc.inputExpr) : [];
-        const actual = directFn(...args);
-        const actualJson = JSON.stringify(actual);
-        const passed = tc.expectedJson ? actualJson === tc.expectedJson : actual !== undefined;
-        return {
-          name: tc.name,
-          description: tc.description,
-          passed,
-          actual: actualJson,
-          expected: tc.expectedJson,
-        };
-      } catch (err: unknown) {
-        return {
-          name: tc.name,
-          description: tc.description,
-          passed: false,
-          actual: err instanceof Error ? err.message : String(err),
-          expected: tc.expectedJson,
-        };
-      }
-    });
+    const results = await Promise.all(
+      effectiveCases.map(async (tc) => {
+        try {
+          const args = tc.inputExpr ? evalPythonArgs(tc.inputExpr) : [];
+          const actual = await executeInWorkerWithTimeout(directFn, args, 2000);
+          const actualJson = JSON.stringify(actual);
+          const passed = tc.expectedJson ? actualJson === tc.expectedJson : actual !== undefined;
+          return {
+            name: tc.name,
+            description: tc.description,
+            passed,
+            actual: actualJson,
+            expected: tc.expectedJson,
+          };
+        } catch (err: unknown) {
+          return {
+            name: tc.name,
+            description: tc.description,
+            passed: false,
+            actual: err instanceof Error ? err.message : String(err),
+            expected: tc.expectedJson,
+          };
+        }
+      })
+    );
 
     return {
       success: true,
-      engineLabel: 'Python Runner (JS Sandbox Fallback)',
+      engineLabel: 'Python Runner (Sandboxed Web Worker · 2s Timeout)',
       stdout: `Executed ${fnName}() across ${results.length} test case(s).`,
       executionMs: Math.max(1, Math.round(performance.now() - start)),
       testResults: results,

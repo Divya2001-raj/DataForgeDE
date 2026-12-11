@@ -4,6 +4,8 @@ import { sanitizeAiErrorMessage } from '../../utils/storage';
 import { reviewSchema } from '../../services/geminiAiService';
 import { CelebrationBurst } from '../visuals/CelebrationAndBadges';
 import { FollowUpsSection } from './FollowUpsSection';
+import { SolveIOComparisonCard } from './SolveIOComparisonCard';
+import { buildQuestionIOPreview } from '../../utils/expectedOutputBuilder';
 import { Code2, Copy, Link2, Plus, RefreshCw, Rocket, Trash2 } from 'lucide-react';
 
 interface ModelingWorkspaceProps {
@@ -203,15 +205,18 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
     }
   };
 
+  const ioPreview = useMemo(() => buildQuestionIOPreview(question), [question]);
+
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
       <CelebrationBurst
         visible={showCelebration}
         label="✅ Schema Approved"
         sublabel={reviewResult ? `${reviewResult.verdict} · ${reviewResult.score}/100` : 'Dimensional grain verified!'}
       />
       {/* Left Pane: Problem, Business Context, Requirements, Constraints, 5-Step Guide */}
-      <div className="lg:col-span-4 rounded-xl border border-subtle bg-card p-4 space-y-4 max-h-[780px] overflow-y-auto text-xs">
+      <div className="lg:col-span-5 clay-card p-4 space-y-4 max-h-[680px] overflow-y-auto text-xs">
         <div>
           <div className="flex items-center justify-between text-muted">
             <span className="font-mono font-semibold text-accent">
@@ -361,7 +366,7 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
       </div>
 
       {/* Right Pane: Interactive ER / Dimensional Builder + Export SQL + AI Grading */}
-      <div className="lg:col-span-8 rounded-xl border border-subtle bg-card flex flex-col max-h-[780px]">
+      <div className="lg:col-span-7 clay-card overflow-hidden flex flex-col max-h-[680px]">
         {/* Controls Toolbar */}
         <div className="p-3 border-b border-subtle space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -664,6 +669,20 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
           </div>
         </div>
       )}
+      </div>
+
+      <SolveIOComparisonCard
+        ioPreview={ioPreview}
+        evaluationSummary={
+          reviewResult
+            ? {
+                passed: Number(reviewResult.score) >= 65,
+                label: `${reviewResult.verdict} · ${reviewResult.score}/100`,
+                detail: reviewResult.grainCheck,
+              }
+            : null
+        }
+      />
     </div>
   );
 };

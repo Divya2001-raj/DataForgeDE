@@ -25,10 +25,38 @@ import {
   QuestionStudySession,
   StudySpeechSectionId,
 } from '../data/problemStudySessions';
-import { resolveFiveDimensions } from '../data/studyGuideGlossary';
+import { resolveFourPartLearnCard } from '../data/studyGuideGlossary';
 import { Question, StudyConfidenceTag } from '../types/platform';
 import { extractDatasetPreviewFromSql } from '../utils/datasetPreviewExtractor';
 import { pickNaturalEnglishVoice } from '../utils/speechVoice';
+
+function renderCleanLearnText(raw: string): React.ReactNode {
+  const parts = raw.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
+      return (
+        <code
+          key={idx}
+          className="px-1.5 py-0.5 mx-0.5 rounded-md bg-secondary/75 border border-subtle/80 font-mono text-[11px] font-semibold text-primary"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    if (part.startsWith('**') && part.endsWith('**') && part.length >= 4) {
+      return (
+        <strong key={idx} className="font-bold text-primary">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
+}
+
+function cleanLearnHeading(raw: string): string {
+  return raw.replace(/`([^`]*)`/g, '$1').trim();
+}
 
 interface IntegratedStudyPanelProps {
   question: Question;
@@ -528,55 +556,61 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
             {renderSectionListenBtn('terms', 'Layer 1 Terms')}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-stretch">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 items-stretch">
             {guide.glossaryTerms.map((item, idx) => {
-              const d = resolveFiveDimensions(item);
+              const card = resolveFourPartLearnCard(item);
               return (
-                <div
+                <article
                   key={`${item.term}-${idx}`}
-                  className="rounded-xl border border-subtle bg-canvas p-3.5 space-y-2 flex flex-col"
+                  className="clay-inset rounded-2xl p-4 space-y-3 flex flex-col"
                 >
-                  <div className="flex flex-wrap items-baseline justify-between gap-2 pb-1.5 border-b border-subtle/70">
-                    <span className="font-mono text-xs font-bold text-accent">
-                      {item.term}
-                    </span>
-                    <span className="text-[10px] font-medium text-muted">
+                  <div className="flex flex-wrap items-baseline justify-between gap-2 pb-2 border-b border-subtle/70">
+                    <h4 className="font-display text-[13px] font-extrabold text-accent leading-snug">
+                      {cleanLearnHeading(item.term)}
+                    </h4>
+                    <span className="text-[10px] font-semibold text-muted shrink-0">
                       {item.category}
                     </span>
                   </div>
-                  <dl className="space-y-1.5 text-[11px] sm:text-xs leading-relaxed flex-1">
-                    <div className="pb-1 border-b border-subtle/50">
-                      <dt className="inline font-bold text-accent">
-                        From Scratch (Plain English + Analogy):{' '}
-                      </dt>
-                      <dd className="inline text-primary">{d.fromScratch}</dd>
+
+                  <div className="space-y-2.5 text-xs leading-relaxed flex-1">
+                    <div className="space-y-0.5">
+                      <div className="text-[10px] font-extrabold uppercase tracking-wider text-accent">
+                        Meaning
+                      </div>
+                      <p className="text-primary leading-relaxed">
+                        {renderCleanLearnText(card.meaning)}
+                      </p>
                     </div>
-                    <div>
-                      <dt className="inline font-bold text-primary">What Is It? </dt>
-                      <dd className="inline text-primary/90">{d.whatItIs}</dd>
+
+                    <div className="space-y-1">
+                      <div className="text-[10px] font-extrabold uppercase tracking-wider text-primary/80">
+                        Syntax
+                      </div>
+                      <div className="rounded-xl border border-subtle bg-editor px-3 py-2 font-mono text-[11px] font-semibold text-primary leading-relaxed overflow-x-auto">
+                        {card.syntax}
+                      </div>
                     </div>
-                    <div>
-                      <dt className="inline font-bold text-accent">Why Is It Used? </dt>
-                      <dd className="inline text-primary/90">{d.whyUsed}</dd>
+
+                    <div className="space-y-0.5">
+                      <div className="text-[10px] font-extrabold uppercase tracking-wider text-accent">
+                        How It Works Here
+                      </div>
+                      <p className="text-primary/90 leading-relaxed">
+                        {renderCleanLearnText(card.howItWorksHere)}
+                      </p>
                     </div>
-                    <div>
-                      <dt className="inline font-bold text-primary">What Is Used? </dt>
-                      <dd className="inline text-muted">{d.whatIsUsed}</dd>
-                    </div>
-                    <div>
-                      <dt className="inline font-bold text-primary">How Is It Used? </dt>
-                      <dd className="inline text-primary/90">{d.howUsed}</dd>
-                    </div>
-                    <div>
-                      <dt className="inline font-bold text-primary">Where Is It Used? </dt>
-                      <dd className="inline text-muted">{d.whereUsed}</dd>
-                    </div>
-                  </dl>
-                  <div className="pt-1.5 border-t border-subtle/60 text-[11px] text-muted leading-relaxed">
-                    <strong className="text-danger">Watch-Out / Common Mistake:</strong>{' '}
-                    {d.tradeOff}
                   </div>
-                </div>
+
+                  <div className="pt-2 border-t border-subtle/60 flex items-start gap-2 text-[11px] leading-relaxed">
+                    <span className="font-extrabold uppercase tracking-wider text-danger shrink-0 mt-0.5 text-[10px]">
+                      Watch Out:
+                    </span>
+                    <span className="text-muted">
+                      {renderCleanLearnText(card.watchOut)}
+                    </span>
+                  </div>
+                </article>
               );
             })}
           </div>

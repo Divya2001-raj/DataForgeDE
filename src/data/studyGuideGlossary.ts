@@ -83,6 +83,21 @@ export interface SelfContainedStudyGuide {
   }>;
 }
 
+export interface FourPartLearnCard {
+  meaning: string;
+  syntax: string;
+  howItWorksHere: string;
+  watchOut: string;
+}
+
+function cleanSyntaxString(raw: string): string {
+  return raw
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function resolveFiveDimensions(item: StudyGuideTermDetail): Required<
   Pick<
     StudyGuideTermDetail,
@@ -110,6 +125,21 @@ export function resolveFiveDimensions(item: StudyGuideTermDetail): Required<
     howUsed,
     whereUsed,
     tradeOff,
+  };
+}
+
+export function resolveFourPartLearnCard(item: StudyGuideTermDetail): FourPartLearnCard {
+  const dims = resolveFiveDimensions(item);
+  const meaning = (item.fromScratch || item.plainMeaning || dims.whatItIs).trim();
+  const syntax = cleanSyntaxString(item.whatIsUsed || item.term);
+  const howItWorksHere = (dims.howUsed || item.howToUse).trim();
+  const watchOut = dims.tradeOff.trim();
+
+  return {
+    meaning,
+    syntax,
+    howItWorksHere,
+    watchOut,
   };
 }
 

@@ -406,10 +406,31 @@ export interface Sm2ReviewItem {
   itemType: 'question' | 'mock';
   title: string;
   trackId?: TrackId;
-  intervalDays: 1 | 3 | 7;
+  intervalDays: 1 | 3 | 7 | 14 | 30;
   nextReviewDate: string; // YYYY-MM-DD
   reason: string;
   lastResult: string;
+}
+
+export interface CalendarActivityEntry {
+  id: string;
+  type: 'question-solved' | 'question-attempt' | 'mcq' | 'study-task' | 'mock';
+  refId: string;
+  title: string;
+  trackId?: TrackId;
+  timestamp: string;
+}
+
+export interface CustomCalendarEvent {
+  id: string;
+  date: string; // YYYY-MM-DD
+  time?: string; // HH:MM
+  title: string;
+  category: 'goal' | 'interview' | 'mock' | 'reminder';
+  notes?: string;
+  completed: boolean;
+  linkedTrackId?: TrackId;
+  createdAt: string;
 }
 
 export interface DailyPulseItem {
@@ -537,8 +558,12 @@ export interface UserProgressState {
   knowledgeBookmarks?: KnowledgeBookmark[];
   mistakeLogs?: MistakeLogEntry[];
   sprintPaused?: boolean;
+  sprintStartDate?: string; // YYYY-MM-DD
   studyPlanHorizon?: 30 | 60 | 90;
   studyPlanCompletedTaskIds?: string[];
+  studyPlanCustomDates?: Record<string, string>; // taskId -> YYYY-MM-DD (rebalanced)
+  calendarActivityLog?: Record<string, CalendarActivityEntry[]>; // YYYY-MM-DD -> entries
+  customCalendarEvents?: CustomCalendarEvent[];
   lastActiveContext?: {
     tab: 'bank' | 'leetneet' | 'companywise';
     trackId: TrackId;
