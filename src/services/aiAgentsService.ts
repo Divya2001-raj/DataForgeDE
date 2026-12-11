@@ -9,6 +9,11 @@ import {
   getTodayIso,
   loadProviderSettings,
 } from '../utils/storage';
+import {
+  analyzeCodeOrQuerySnippet,
+  generateOfflineTechnicalResponse,
+  isWorkspaceMetaQuery,
+} from './offlineTechnicalKnowledge';
 
 export type QuestionMentorMode =
   | 'from-scratch'
@@ -257,6 +262,22 @@ function buildLocalQuestionMentorReply(
   ctx: QuestionMentorContext
 ): string {
   const lower = userMessage.toLowerCase();
+
+  // When the user types a free-form custom prompt ('general'), answer THAT exact prompt directly first
+  if (mode === 'general') {
+    const isAskingAboutHint = /\b(hint|nudge|no spoiler)\b/i.test(lower);
+    const isAskingAboutQuiz = /\b(quiz me|test me)\b/i.test(lower);
+    const isAskingAboutEdge = /\b(edge case|failure trap|pitfall)\b/i.test(lower);
+    const isAskingAboutScratch = /\bexplain this (problem|question) from scratch\b/i.test(lower);
+
+    if (!isAskingAboutHint && !isAskingAboutQuiz && !isAskingAboutEdge && !isAskingAboutScratch) {
+      const directTechnical = generateOfflineTechnicalResponse(userMessage, ctx);
+      if (directTechnical) {
+        return directTechnical.reply;
+      }
+    }
+  }
+
   const effectiveMode: QuestionMentorMode =
     mode !== 'general'
       ? mode
@@ -313,35 +334,12 @@ function buildLocalQuestionMentorReply(
 
     const code = (ctx.userCodeOrQuery || '').trim();
     const err = (ctx.executionErrorOrResult || '').trim();
-    const diagnostics: string[] = [];
+    const diagnostics = analyzeCodeOrQuerySnippet(code, err, ctx.trackId);
 
     if (!code || code.length < 18) {
-      diagnostics.push('Your editor is still nearly empty—start by selecting or iterating over the main input entity so we have concrete logic to trace.');
-    }
-    if (err) {
-      diagnostics.push(`**Latest Sandbox Feedback:** \`${err.slice(0, 260)}\``);
-    }
-    if (ctx.trackId === 'sql' || ctx.trackId === 'leetcode-sql' || ctx.trackId === 'neetcode-sql' || code.toLowerCase().includes('select')) {
-      const lc = code.toLowerCase();
-      if (lc.includes('qualify')) {
-        diagnostics.push('**SQLite Dialect Check:** In-browser practice runs on SQLite WASM, which does not support BigQuery `QUALIFY` directly—wrap your window function in a `CTE` and filter with `WHERE rn = 1` in the outer `SELECT`.');
-      }
-      if (lc.includes('= null') || lc.includes('!= null')) {
-        diagnostics.push('**NULL Trap:** Replace `= NULL` or `!= NULL` with `IS NULL` / `IS NOT NULL`, since `NULL = NULL` evaluates to `UNKNOWN` in SQL.');
-      }
-      if (lc.includes('select') && (lc.includes('sum(') || lc.includes('count(')) && !lc.includes('group by') && !lc.includes('over (')) {
-        diagnostics.push('**Aggregation Rule:** You have an aggregate without `OVER (...)` or `GROUP BY`—check whether all non-aggregated columns are grouped or if you intended a window function.');
-      }
-      if (diagnostics.length <= (err ? 1 : 0)) {
-        diagnostics.push('Check join cardinality (1:N joins can inflate sums before aggregation), `COALESCE(..., 0)` around nullable metrics, and `ORDER BY` tie-breakers.');
-      }
-    } else {
-      if (code.includes('pass') || code.includes('NotImplementedError')) {
-        diagnostics.push('Replace the starter `pass` / stub return with your core loop or data structure.');
-      }
-      if (!err && diagnostics.length === 0) {
-        diagnostics.push('Trace your base/empty-input branch first, verify boundary indices (`<=` vs `<`), and make sure your return type/order matches the test assertions.');
-      }
+      diagnostics.unshift(
+        'Your editor is still nearly empty—start by selecting or iterating over the main input entity so we have concrete logic to trace.'
+      );
     }
 
     return [
@@ -486,69 +484,82 @@ export async function askQuestionMentor(params: {
 export function buildWorkspaceAgentActions(
   snapshot: WorkspaceSnapshotData,
   userPrompt: string,
-  replyText: string
+  replyText: string,
+  topicContext?: { matchedTopicTitle?: string; relatedQuestion?: Question }
 ): AgentActionButton[] {
   const lower = `${userPrompt} ${replyText}`.toLowerCase();
+  const isMeta = isWorkspaceMetaQuery(userPrompt);
   const actions: AgentActionButton[] = [];
   const weakest = snapshot.weakestTracks[0];
-  const recommendedQ = weakest?.recommendedQuestion;
+  const recommendedQ = topicContext?.relatedQuestion || weakest?.recommendedQuestion;
   const tomorrowIso = addDaysToIso(getTodayIso(), 1);
+  const topicTitle = topicContext?.matchedTopicTitle;
 
   if (recommendedQ) {
     actions.push({
       id: `act-open-q-${Date.now()}`,
       type: 'open-question',
-      label: `Open Recommended: ${recommendedQ.title.slice(0, 28)}${recommendedQ.title.length > 28 ? '…' : ''}`,
+      label: topicContext?.relatedQuestion
+        ? `Practice Related: ${recommendedQ.title.slice(0, 26)}${recommendedQ.title.length > 26 ? '…' : ''}`
+        : `Open Recommended: ${recommendedQ.title.slice(0, 28)}${recommendedQ.title.length > 28 ? '…' : ''}`,
       questionId: recommendedQ.id,
     });
   }
+
+  actions.push({
+    id: `act-save-kb-${Date.now()}`,
+    type: 'save-kb',
+    label: topicTitle && !isMeta ? 'Save Notes to Knowledge Base' : 'Save to Knowledge Base',
+    kbPayload: {
+      title: topicTitle && !isMeta ? topicTitle : `Workspace Agent Strategy (${getTodayIso()})`,
+      concept: topicTitle && !isMeta ? topicTitle : weakest ? weakest.name : 'Prep Strategy',
+      content: replyText,
+    },
+  });
 
   actions.push({
     id: `act-add-cal-${Date.now()}`,
     type: 'add-calendar',
     label: 'Add to Master Calendar',
     calendarPayload: {
-      title: weakest
-        ? `Drill ${weakest.name}: ${recommendedQ?.title || 'Core Focus Block'}`
-        : 'DataForge Daily Prep Block',
+      title:
+        topicTitle && !isMeta
+          ? `Drill ${topicTitle}`
+          : weakest
+          ? `Drill ${weakest.name}: ${recommendedQ?.title || 'Core Focus Block'}`
+          : 'DataForge Daily Prep Block',
       date: tomorrowIso,
       category: 'goal',
-      trackId: weakest?.trackId,
-      notes: `Recommended by DataForge Workspace Agent (${snapshot.solvedCount}/${snapshot.totalQuestions} solved)`,
+      trackId: recommendedQ?.trackId || weakest?.trackId,
+      notes:
+        topicTitle && !isMeta
+          ? `Deep-dive practice on ${topicTitle}`
+          : `Recommended by DataForge Workspace Agent (${snapshot.solvedCount}/${snapshot.totalQuestions} solved)`,
     },
   });
 
-  actions.push({
-    id: `act-save-kb-${Date.now()}`,
-    type: 'save-kb',
-    label: 'Save to Knowledge Base',
-    kbPayload: {
-      title: `Workspace Agent Strategy (${getTodayIso()})`,
-      concept: weakest ? weakest.name : 'Prep Strategy',
-      content: replyText,
-    },
-  });
-
-  actions.push({
-    id: `act-study-plan-${Date.now()}`,
-    type: 'open-study-plan',
-    label: 'Jump to Study Plan',
-  });
-
-  if (lower.includes('job') || lower.includes('jd') || lower.includes('resume') || snapshot.jobAppsCount > 0) {
+  if (isMeta) {
     actions.push({
-      id: `act-jobs-${Date.now()}`,
-      type: 'open-job-tracker',
-      label: 'Open Job Tracker',
+      id: `act-study-plan-${Date.now()}`,
+      type: 'open-study-plan',
+      label: 'Jump to Study Plan',
     });
-  }
 
-  if (snapshot.dueSm2Items.length > 0 || lower.includes('mock') || lower.includes('revision')) {
-    actions.push({
-      id: `act-mocks-${Date.now()}`,
-      type: 'open-mocks',
-      label: `Review SM-2 (${snapshot.dueSm2Items.length} due)`,
-    });
+    if (lower.includes('job tracker') || lower.includes('my job') || lower.includes('jd ') || snapshot.jobAppsCount > 0) {
+      actions.push({
+        id: `act-jobs-${Date.now()}`,
+        type: 'open-job-tracker',
+        label: 'Open Job Tracker',
+      });
+    }
+
+    if (snapshot.dueSm2Items.length > 0 || lower.includes('mock') || lower.includes('revision')) {
+      actions.push({
+        id: `act-mocks-${Date.now()}`,
+        type: 'open-mocks',
+        label: `Review SM-2 (${snapshot.dueSm2Items.length} due)`,
+      });
+    }
   }
 
   return actions.slice(0, 5);
@@ -557,79 +568,102 @@ export function buildWorkspaceAgentActions(
 function buildLocalWorkspaceAgentReply(
   userMessage: string,
   snap: WorkspaceSnapshotData
-): string {
+): {
+  reply: string;
+  matchedTopicTitle?: string;
+  relatedQuestion?: Question;
+} {
+  // 1. Answer direct technical, concept, code, comparison, or interview-example prompts FIRST
+  if (!isWorkspaceMetaQuery(userMessage)) {
+    const technical = generateOfflineTechnicalResponse(userMessage);
+    if (technical) {
+      return technical;
+    }
+  }
+
+  // 2. Only run workspace progress/planning briefings when the user asks about progress, plan, calendar, weak tracks, or jobs
   const lower = userMessage.toLowerCase();
   const weakest = snap.weakestTracks[0];
   const secondWeak = snap.weakestTracks[1];
 
-  if (lower.includes('today') || lower.includes('focus') || lower.includes('plan')) {
-    return [
-      `### Today’s Precision Focus Plan (${snap.studyHorizon}-Day Sprint)`,
-      `- **Current Pace:** You’ve solved **${snap.solvedCount}/${snap.totalQuestions}** total questions with a **${snap.streakDays}-day streak** (${snap.todayActivityCount}/${snap.dailyTarget} done today toward target date **${snap.targetInterviewDate}**).`,
-      snap.dueSm2Items.length > 0
-        ? `- **1. Clear Due Spaced Repetition First (${snap.dueSm2Items.length} due):** Start with **${snap.dueSm2Items[0].title}** (due ${snap.dueSm2Items[0].nextReviewDate}).`
-        : `- **1. SM-2 Queue Clear:** Zero overdue spaced-repetition cards right now!`,
-      snap.overdueTasksCount > 0
-        ? `- **2. Sprint Schedule Alert:** You have **${snap.overdueTasksCount} overdue sprint block(s)** — open Master Calendar to auto-rebalance them cleanly.`
-        : snap.nextStudyTask
-        ? `- **2. Next Study Plan Block:** ${snap.nextStudyTask.title} (${snap.nextStudyTask.dayWindow}).`
-        : `- **2. Study Plan Status:** ${snap.completedTasks}/${snap.totalTasks} sprint blocks completed!`,
-      weakest
-        ? `- **3. Highest-Leverage Gap Drill:** **${weakest.name}** is currently at **${weakest.solved}/${weakest.total} (${weakest.pct}%)**. Open *${weakest.recommendedQuestion?.title || 'the next drill'}* next.`
-        : '',
-    ]
-      .filter(Boolean)
-      .join('\n\n');
+  if (lower.includes('today') || lower.includes('focus') || lower.includes('study plan') || lower.includes('my plan') || lower.includes('what should i')) {
+    return {
+      reply: [
+        `### Today’s Precision Focus Plan (${snap.studyHorizon}-Day Sprint)`,
+        `- **Current Pace:** You’ve solved **${snap.solvedCount}/${snap.totalQuestions}** total questions with a **${snap.streakDays}-day streak** (${snap.todayActivityCount}/${snap.dailyTarget} done today toward target date **${snap.targetInterviewDate}**).`,
+        snap.dueSm2Items.length > 0
+          ? `- **1. Clear Due Spaced Repetition First (${snap.dueSm2Items.length} due):** Start with **${snap.dueSm2Items[0].title}** (due ${snap.dueSm2Items[0].nextReviewDate}).`
+          : `- **1. SM-2 Queue Clear:** Zero overdue spaced-repetition cards right now!`,
+        snap.overdueTasksCount > 0
+          ? `- **2. Sprint Schedule Alert:** You have **${snap.overdueTasksCount} overdue sprint block(s)** — open Master Calendar to auto-rebalance them cleanly.`
+          : snap.nextStudyTask
+          ? `- **2. Next Study Plan Block:** ${snap.nextStudyTask.title} (${snap.nextStudyTask.dayWindow}).`
+          : `- **2. Study Plan Status:** ${snap.completedTasks}/${snap.totalTasks} sprint blocks completed!`,
+        weakest
+          ? `- **3. Highest-Leverage Gap Drill:** **${weakest.name}** is currently at **${weakest.solved}/${weakest.total} (${weakest.pct}%)**. Open *${weakest.recommendedQuestion?.title || 'the next drill'}* next.`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+    };
   }
 
   if (lower.includes('weak') || lower.includes('blind') || lower.includes('gap') || lower.includes('revisit')) {
-    return [
-      `### Weakest Topics & Blind-Spot Audit`,
-      `**Lowest Coverage Tracks Right Now:**`,
-      snap.weakestTracks
-        .map((w, i) => `${i + 1}. **${w.name}** — ${w.solved}/${w.total} solved (${w.pct}%)`)
-        .join('\n'),
-      snap.topBlindSpots.length > 0
-        ? `**Recurring Mistake Patterns:**\n${snap.topBlindSpots.map((b) => `- ${b.tag} (${b.count} occurrence${b.count > 1 ? 's' : ''})`).join('\n')}`
-        : `**Mistake Log Insight:** No recurring blind-spot flags logged yet—keep tagging edge-case traps as you practice!`,
-      secondWeak
-        ? `**Actionable Strategy:** Pair 2 drills from **${weakest?.name || 'SQL'}** with 1 scenario from **${secondWeak.name}** tomorrow and schedule an SM-2 check on your Master Calendar.`
+    return {
+      reply: [
+        `### Weakest Topics & Blind-Spot Audit`,
+        `**Lowest Coverage Tracks Right Now:**`,
+        snap.weakestTracks
+          .map((w, i) => `${i + 1}. **${w.name}** — ${w.solved}/${w.total} solved (${w.pct}%)`)
+          .join('\n'),
+        snap.topBlindSpots.length > 0
+          ? `**Recurring Mistake Patterns:**\n${snap.topBlindSpots.map((b) => `- ${b.tag} (${b.count} occurrence${b.count > 1 ? 's' : ''})`).join('\n')}`
+          : `**Mistake Log Insight:** No recurring blind-spot flags logged yet—keep tagging edge-case traps as you practice!`,
+        secondWeak
+          ? `**Actionable Strategy:** Pair 2 drills from **${weakest?.name || 'SQL'}** with 1 scenario from **${secondWeak.name}** tomorrow and schedule an SM-2 check on your Master Calendar.`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
+    };
+  }
+
+  if (lower.includes('job') || lower.includes('jd') || lower.includes('job pipeline')) {
+    return {
+      reply: [
+        `### Job Pipeline & JD Skill-Gap Analysis`,
+        `- **Active Applications (${snap.jobAppsCount}):** ${snap.upcomingJobsSummary}.`,
+        snap.jdMissingKeywords.length > 0
+          ? `- **High-Priority JD Keywords Not Yet Practiced Heavily:** ${snap.jdMissingKeywords.map((k) => `\`${k}\``).join(', ')}.`
+          : `- **JD Alignment:** Your solved problems already touch core Google DE / Cloud Data & AI JD keywords!`,
+        `- **Mock Readiness:** ${snap.mocksCompleted} timed mock${snap.mocksCompleted === 1 ? '' : 's'} completed${snap.avgMockScore !== null ? ` (average score **${snap.avgMockScore}/100**)` : ' — schedule Mock #01 to calibrate against Google L4/L5 expectations'}.`,
+      ].join('\n\n'),
+    };
+  }
+
+  if (lower.includes('calendar') || lower.includes('schedule')) {
+    return {
+      reply: [
+        `### 7-Day Master Calendar Recommendation`,
+        `- **SM-2 Reviews Due:** ${snap.dueSm2Items.length} item(s) waiting for reinforcement.`,
+        `- **Overdue Sprint Tasks:** ${snap.overdueTasksCount} task(s) (${snap.completedTasks}/${snap.totalTasks} complete in ${snap.studyHorizon}-day plan).`,
+        `- **Suggested Week Cadence:** Lock in 2 focused **${weakest?.name || 'SQL'}** blocks + 1 **timed Google Mock** before **${snap.targetInterviewDate}**, and click **Add to Master Calendar** below to save tomorrow’s block automatically.`,
+      ].join('\n\n'),
+    };
+  }
+
+  return {
+    reply: [
+      `### DataForge Workspace Briefing`,
+      `- **Overall Readiness:** **${snap.solvedCount}/${snap.totalQuestions}** solved · **${snap.streakDays}d streak** · **${snap.mocksCompleted}** mocks completed · **${snap.savedNotesCount}** notes & **${snap.bookmarksCount}** bookmarks saved.`,
+      weakest
+        ? `- **Top Opportunity:** **${weakest.name}** (${weakest.solved}/${weakest.total}) has your largest upside before **${snap.targetInterviewDate}**.`
         : '',
+      `- **Immediate Next Move:** Use the action buttons below to schedule tomorrow's study block on **Master Calendar**, save this summary to your **Knowledge Base**, or launch **${weakest?.recommendedQuestion?.title || 'your next recommended question'}**.`,
     ]
       .filter(Boolean)
-      .join('\n\n');
-  }
-
-  if (lower.includes('job') || lower.includes('jd') || lower.includes('google') || lower.includes('pipeline')) {
-    return [
-      `### Job Pipeline & JD Skill-Gap Analysis`,
-      `- **Active Applications (${snap.jobAppsCount}):** ${snap.upcomingJobsSummary}.`,
-      snap.jdMissingKeywords.length > 0
-        ? `- **High-Priority JD Keywords Not Yet Practiced Heavily:** ${snap.jdMissingKeywords.map((k) => `\`${k}\``).join(', ')}.`
-        : `- **JD Alignment:** Your solved problems already touch core Google DE / Cloud Data & AI JD keywords!`,
-      `- **Mock Readiness:** ${snap.mocksCompleted} timed mock${snap.mocksCompleted === 1 ? '' : 's'} completed${snap.avgMockScore !== null ? ` (average score **${snap.avgMockScore}/100**)` : ' — schedule Mock #01 to calibrate against Google L4/L5 expectations'}.`,
-    ].join('\n\n');
-  }
-
-  if (lower.includes('calendar') || lower.includes('schedule') || lower.includes('week')) {
-    return [
-      `### 7-Day Master Calendar Recommendation`,
-      `- **SM-2 Reviews Due:** ${snap.dueSm2Items.length} item(s) waiting for reinforcement.`,
-      `- **Overdue Sprint Tasks:** ${snap.overdueTasksCount} task(s) (${snap.completedTasks}/${snap.totalTasks} complete in ${snap.studyHorizon}-day plan).`,
-      `- **Suggested Week Cadence:** Lock in 2 focused **${weakest?.name || 'SQL'}** blocks + 1 **timed Google Mock** before **${snap.targetInterviewDate}**, and click **Add to Master Calendar** below to save tomorrow’s block automatically.`,
-    ].join('\n\n');
-  }
-
-  return [
-    `### DataForge Workspace Briefing`,
-    `- **Overall Readiness:** **${snap.solvedCount}/${snap.totalQuestions}** solved · **${snap.streakDays}d streak** · **${snap.mocksCompleted}** mocks completed · **${snap.savedNotesCount}** notes & **${snap.bookmarksCount}** bookmarks saved.`,
-    weakest
-      ? `- **Top Opportunity:** **${weakest.name}** (${weakest.solved}/${weakest.total}) has your largest upside before **${snap.targetInterviewDate}**.`
-      : '',
-    `- **Immediate Next Move:** Use the action buttons below to schedule tomorrow's study block on **Master Calendar**, save this summary to your **Knowledge Base**, or launch **${weakest?.recommendedQuestion?.title || 'your next recommended question'}**.`,
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+      .join('\n\n'),
+  };
 }
 
 export async function askWorkspaceAgent(params: {
@@ -644,6 +678,9 @@ export async function askWorkspaceAgent(params: {
   const snapshot = buildWorkspaceSnapshot(params.progress);
   const userMessage = params.messages[params.messages.length - 1]?.content || '';
   const stored = loadProviderSettings();
+  const topicHint = !isWorkspaceMetaQuery(userMessage)
+    ? generateOfflineTechnicalResponse(userMessage)
+    : null;
 
   try {
     const controller = new AbortController();
@@ -677,7 +714,7 @@ export async function askWorkspaceAgent(params: {
           reply,
           modelUsed: data.modelUsed || 'gemini-4-hydrogen',
           isLiveGemini: Boolean(data.live),
-          actions: buildWorkspaceAgentActions(snapshot, userMessage, reply),
+          actions: buildWorkspaceAgentActions(snapshot, userMessage, reply, topicHint || undefined),
         };
       }
     }
@@ -685,11 +722,14 @@ export async function askWorkspaceAgent(params: {
     // Seamless offline / local fallback
   }
 
-  const localReply = buildLocalWorkspaceAgentReply(userMessage, snapshot);
+  const localResult = buildLocalWorkspaceAgentReply(userMessage, snapshot);
   return {
-    reply: localReply,
-    modelUsed: 'Workspace Strategist (Offline Ready)',
+    reply: localResult.reply,
+    modelUsed:
+      localResult.matchedTopicTitle && !isWorkspaceMetaQuery(userMessage)
+        ? 'DE Technical Knowledge (Offline Ready)'
+        : 'Workspace Strategist (Offline Ready)',
     isLiveGemini: false,
-    actions: buildWorkspaceAgentActions(snapshot, userMessage, localReply),
+    actions: buildWorkspaceAgentActions(snapshot, userMessage, localResult.reply, localResult),
   };
 }

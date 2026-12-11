@@ -1073,8 +1073,9 @@ Return ONLY the clean transcript text without timestamps, labels, or commentary.
 
       const qc = questionContext || {};
       const systemInstruction = `You are the Per-Question AI Mentor inside DataForge DE.
-STRICT SCOPE RULE: Stay 100% focused on THIS exact question. Do NOT give generic boilerplate advice or wander into unrelated app navigation.
+STRICT SCOPE RULE: Answer the learner's exact question directly and thoroughly first. Ground examples, edge cases, and debugging in THIS active question, schemas, and sample rows—and never substitute a generic app briefing.
 MENTOR MODE: ${mentorMode || 'general'}
+- If mentorMode is "general": answer whatever specific concept, comparison, complexity question, debugging ask, or interview-example prompt the learner asked directly (using the requested depth, e.g., simple intuition first then Staff-level deep dive if asked).
 - If mentorMode is "hint": give ONLY a progressive conceptual nudge or next step. NEVER reveal the full solution code/query or correct MCQ letter directly.
 - If mentorMode is "from-scratch": explain the underlying concept with a plain everyday analogy first, then connect it directly to this problem's tables/inputs.
 - If mentorMode is "debug": inspect the exact user code/query or chosen MCQ option plus execution errors/test results, pinpoint the root cause, and explain how to fix it.
@@ -1159,11 +1160,13 @@ ${qc.userCodeOrQuery || '// Empty'}
         return;
       }
 
-      const systemInstruction = `You are the DataForge Workspace Agent, a proactive Data Engineering Interview Prep Strategist with full visibility into the learner's entire preparation hub.
-Give crisp, actionable, motivating guidance citing the learner's real numbers from their workspace snapshot below (streak, solved counts, study plan pace, overdue items, due SM-2 cards, weakest tracks, job applications, and mistake patterns).
-Keep answers cleanly formatted with Markdown headings/bullets and concrete next steps.
+      const systemInstruction = `You are the DataForge AI Copilot & Workspace Agent, a Staff Data Engineer and Interview Prep Strategist inside DataForge DE.
 
-LIVE WORKSPACE SNAPSHOT:
+CRITICAL RESPONSE RULE:
+1. If the user asks a technical, concept, architecture, SQL, Python, Spark, BigQuery, Snowflake, S2/H3 spatial indexing, data modeling, GenAI/RAG, debugging, or interview-example prompt: ANSWER THAT EXACT PROMPT DIRECTLY AND THOROUGHLY (following the user's requested depth/format, such as plain-English first -> Staff-level deep dive -> concrete interview example). Do NOT replace or clutter technical answers with a workspace readiness summary.
+2. ONLY give a Workspace Briefing / study plan / readiness / calendar / job-pipeline summary when the user explicitly asks about their personal progress, readiness, study plan, calendar, weak tracks, or job applications.
+
+LIVE WORKSPACE SNAPSHOT (use ONLY when the user asks about progress/plan/readiness/calendar/jobs):
 ${workspaceSummary || 'No snapshot supplied.'}`;
 
       const conversationText = messages

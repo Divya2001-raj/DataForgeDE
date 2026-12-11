@@ -144,60 +144,123 @@ function renderMarkdownLite(raw: string): React.ReactNode {
     }
 
     const lines = block.split('\n');
+    const elements: React.ReactNode[] = [];
+    let i = 0;
+
+    while (i < lines.length) {
+      const trimmed = lines[i].trim();
+      if (!trimmed) {
+        i += 1;
+        continue;
+      }
+
+      if (trimmed.startsWith('|') && trimmed.endsWith('|')) {
+        const tableLines: string[] = [];
+        while (i < lines.length && lines[i].trim().startsWith('|')) {
+          tableLines.push(lines[i].trim());
+          i += 1;
+        }
+        const parsedRows = tableLines
+          .filter((row) => !/^\|(?:\s*:?-+:?\s*\|)+$/.test(row))
+          .map((row) =>
+            row
+              .slice(1, -1)
+              .split('|')
+              .map((cell) => cell.trim())
+          );
+        if (parsedRows.length > 0) {
+          const [headerRow, ...bodyRows] = parsedRows;
+          elements.push(
+            <div key={`tbl-${bIdx}-${i}`} className="my-2 overflow-x-auto rounded-xl border border-subtle">
+              <table className="w-full text-left border-collapse text-[11px]">
+                <thead>
+                  <tr className="bg-elevated/80 border-b border-subtle">
+                    {headerRow.map((cell, cIdx) => (
+                      <th key={cIdx} className="px-2.5 py-1.5 font-bold text-primary">
+                        {renderInlineSegments(cell)}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {bodyRows.map((row, rIdx) => (
+                    <tr key={rIdx} className="border-b border-subtle/60 last:border-b-0">
+                      {row.map((cell, cIdx) => (
+                        <td key={cIdx} className="px-2.5 py-1.5 text-primary/90 align-top">
+                          {renderInlineSegments(cell)}
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          );
+        }
+        continue;
+      }
+
+      if (trimmed.startsWith('#### ')) {
+        elements.push(
+          <div
+            key={`h4-${bIdx}-${i}`}
+            className="font-display text-xs font-extrabold text-accent pt-1.5"
+          >
+            {renderInlineSegments(trimmed.slice(5))}
+          </div>
+        );
+      } else if (trimmed.startsWith('### ')) {
+        elements.push(
+          <div
+            key={`h3-${bIdx}-${i}`}
+            className="font-display text-[13px] font-extrabold text-primary pt-1"
+          >
+            {renderInlineSegments(trimmed.slice(4))}
+          </div>
+        );
+      } else if (trimmed.startsWith('## ')) {
+        elements.push(
+          <div
+            key={`h2-${bIdx}-${i}`}
+            className="font-display text-sm font-extrabold text-primary pt-1"
+          >
+            {renderInlineSegments(trimmed.slice(3))}
+          </div>
+        );
+      } else if (/^[-*]\s+/.test(trimmed)) {
+        elements.push(
+          <div key={`ul-${bIdx}-${i}`} className="flex items-start gap-2 pl-1">
+            <span className="text-accent font-bold mt-0.5">•</span>
+            <span className="flex-1 leading-relaxed">
+              {renderInlineSegments(trimmed.replace(/^[-*]\s+/, ''))}
+            </span>
+          </div>
+        );
+      } else if (/^\d+\.\s+/.test(trimmed)) {
+        const numMatch = trimmed.match(/^(\d+\.)\s+(.*)$/);
+        elements.push(
+          <div key={`ol-${bIdx}-${i}`} className="flex items-start gap-2 pl-1">
+            <span className="font-mono font-bold text-accent shrink-0">
+              {numMatch?.[1]}
+            </span>
+            <span className="flex-1 leading-relaxed">
+              {renderInlineSegments(numMatch?.[2] || trimmed)}
+            </span>
+          </div>
+        );
+      } else {
+        elements.push(
+          <p key={`p-${bIdx}-${i}`} className="leading-relaxed">
+            {renderInlineSegments(trimmed)}
+          </p>
+        );
+      }
+      i += 1;
+    }
+
     return (
       <div key={bIdx} className="space-y-1.5">
-        {lines.map((line, lIdx) => {
-          const trimmed = line.trim();
-          if (!trimmed) return null;
-          if (trimmed.startsWith('### ')) {
-            return (
-              <div
-                key={lIdx}
-                className="font-display text-[13px] font-extrabold text-primary pt-1"
-              >
-                {renderInlineSegments(trimmed.slice(4))}
-              </div>
-            );
-          }
-          if (trimmed.startsWith('## ')) {
-            return (
-              <div
-                key={lIdx}
-                className="font-display text-sm font-extrabold text-primary pt-1"
-              >
-                {renderInlineSegments(trimmed.slice(3))}
-              </div>
-            );
-          }
-          if (/^[-*]\s+/.test(trimmed)) {
-            return (
-              <div key={lIdx} className="flex items-start gap-2 pl-1">
-                <span className="text-accent font-bold mt-0.5">•</span>
-                <span className="flex-1 leading-relaxed">
-                  {renderInlineSegments(trimmed.replace(/^[-*]\s+/, ''))}
-                </span>
-              </div>
-            );
-          }
-          if (/^\d+\.\s+/.test(trimmed)) {
-            const numMatch = trimmed.match(/^(\d+\.)\s+(.*)$/);
-            return (
-              <div key={lIdx} className="flex items-start gap-2 pl-1">
-                <span className="font-mono font-bold text-accent shrink-0">
-                  {numMatch?.[1]}
-                </span>
-                <span className="flex-1 leading-relaxed">
-                  {renderInlineSegments(numMatch?.[2] || trimmed)}
-                </span>
-              </div>
-            );
-          }
-          return (
-            <p key={lIdx} className="leading-relaxed">
-              {renderInlineSegments(trimmed)}
-            </p>
-          );
-        })}
+        {elements}
       </div>
     );
   });
