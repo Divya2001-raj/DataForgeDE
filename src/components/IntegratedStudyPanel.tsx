@@ -28,10 +28,17 @@ import {
 import { resolveFourPartLearnCard } from '../data/studyGuideGlossary';
 import { Question, StudyConfidenceTag } from '../types/platform';
 import { extractDatasetPreviewFromSql } from '../utils/datasetPreviewExtractor';
+import {
+  buildFivePartQuestionAnatomy,
+  resolveQuestionDomainAndFormat,
+  stripRawMarkdown,
+} from '../data/industryDomainCatalog';
 import { pickNaturalEnglishVoice } from '../utils/speechVoice';
 
 function renderCleanLearnText(raw: string): React.ReactNode {
-  const parts = raw.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
+  if (!raw) return null;
+  const normalized = raw.replace(/^#{1,6}\s+/gm, '');
+  const parts = normalized.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
   return parts.map((part, idx) => {
     if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
       return (
@@ -50,12 +57,14 @@ function renderCleanLearnText(raw: string): React.ReactNode {
         </strong>
       );
     }
-    return <React.Fragment key={idx}>{part}</React.Fragment>;
+    // Strip any stray unmatched backticks or markdown bold markers so none ever leak literally
+    const cleanText = part.replace(/`/g, '').replace(/\*\*/g, '');
+    return <React.Fragment key={idx}>{cleanText}</React.Fragment>;
   });
 }
 
 function cleanLearnHeading(raw: string): string {
-  return raw.replace(/`([^`]*)`/g, '$1').trim();
+  return stripRawMarkdown(raw);
 }
 
 interface IntegratedStudyPanelProps {
@@ -89,6 +98,14 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
   onSelectSiblingQuestion,
 }) => {
   const { guide } = session;
+  const { domain: industryDomain, dataFormat } = useMemo(
+    () => resolveQuestionDomainAndFormat(question),
+    [question]
+  );
+  const fivePartAnatomy = useMemo(
+    () => buildFivePartQuestionAnatomy(question),
+    [question]
+  );
   const siblingApproaches = useMemo(() => {
     const baseId = question.variantOfId || question.id;
     return ALL_QUESTIONS.filter(
@@ -374,9 +391,16 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
     >
       {/* Header */}
       <div className="px-4 sm:px-6 py-4 bg-secondary border-b border-subtle flex flex-wrap items-center justify-between gap-3">
-        <div className="min-w-0 space-y-0.5">
+        <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted tabular-nums">
-            <span className="font-bold text-accent">Learn · Plain-English Study Flow</span>
+            <span className="font-bold text-accent">Learn · 5-Part Study Flow</span>
+            <span aria-hidden="true">·</span>
+            <span className="px-2 py-0.5 rounded-full bg-card border border-subtle font-bold text-primary">
+              {industryDomain.label}
+            </span>
+            <span className="px-2 py-0.5 rounded-full bg-canvas border border-subtle font-bold text-accent">
+              {dataFormat.label}
+            </span>
             <span aria-hidden="true">·</span>
             <span>{question.concept}</span>
             <span aria-hidden="true">·</span>
@@ -536,6 +560,125 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
           </div>
         </div>
 
+        {/* LAYER 0: Complete 5-Part Question Study Anatomy */}
+        {!recapFocusMode && (
+          <div className="space-y-4">
+            {/* Part 1: Domain, Data Format/Workload & Topic Header */}
+            <div className="clay-inset rounded-2xl p-4 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-accent">
+                  Part 1 · Industry Domain, Data Format &amp; Workload Header
+                </div>
+                <span className="text-[11px] font-mono text-muted">
+                  {fivePartAnatomy.domainFormatHeader.datasetSummary}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <div className="rounded-xl border border-subtle bg-card p-3 space-y-1">
+                  <div className="text-[10.5px] font-bold uppercase text-accent">Industry Domain</div>
+                  <div className="font-bold text-primary">{fivePartAnatomy.domainFormatHeader.domainLabel}</div>
+                  <p className="text-muted leading-relaxed">{fivePartAnatomy.domainFormatHeader.domainFlavor}</p>
+                </div>
+                <div className="rounded-xl border border-subtle bg-card p-3 space-y-1">
+                  <div className="text-[10.5px] font-bold uppercase text-accent">Data Format &amp; Workload</div>
+                  <div className="font-bold text-primary">{fivePartAnatomy.domainFormatHeader.dataFormatLabel}</div>
+                  <p className="text-muted leading-relaxed">{fivePartAnatomy.domainFormatHeader.formatQuirks}</p>
+                </div>
+                <div className="rounded-xl border border-subtle bg-card p-3 space-y-1">
+                  <div className="text-[10.5px] font-bold uppercase text-accent">Primary Topic</div>
+                  <div className="font-bold text-primary">{fivePartAnatomy.domainFormatHeader.topicLabel}</div>
+                  <p className="text-muted leading-relaxed">{fivePartAnatomy.conceptAndSyntaxGuide.dialectNote}</p>
+                </div>
+              </div>
+            </div>
+
+            {/* Part 2: Word-by-Word Prompt Breakdown + Part 3: Concept & Syntax Guide */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
+              <div className="lg:col-span-6 clay-inset rounded-2xl p-4 space-y-2.5">
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-accent">
+                  Part 2 · Word-by-Word / Clause Breakdown
+                </div>
+                <div className="space-y-2">
+                  {fivePartAnatomy.wordByWordBreakdown.map((item, idx) => (
+                    <div key={idx} className="rounded-xl border border-subtle bg-card p-3 space-y-1 text-xs">
+                      <div className="font-bold text-primary">{item.phrase}</div>
+                      <p className="text-muted leading-relaxed">{item.meaning}</p>
+                      <p className="text-accent font-semibold text-[11px]">
+                        Requirement: {item.requirement}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="lg:col-span-6 clay-inset rounded-2xl p-4 space-y-3 flex flex-col">
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-accent">
+                  Part 3 · Topic Concept &amp; Syntax Blueprint
+                </div>
+                <p className="text-xs text-primary leading-relaxed">
+                  {fivePartAnatomy.conceptAndSyntaxGuide.definition}
+                </p>
+                <div className="text-[11px] font-semibold text-muted">
+                  Profile: {fivePartAnatomy.conceptAndSyntaxGuide.keyTypes}
+                </div>
+                <div className="rounded-xl border border-subtle bg-editor p-3 font-mono text-[11px] font-semibold text-primary overflow-x-auto leading-relaxed">
+                  {fivePartAnatomy.conceptAndSyntaxGuide.syntaxPattern}
+                </div>
+              </div>
+            </div>
+
+            {/* Part 4: Data Modelling Blueprint & Part 5: Engineer Approach */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 items-stretch">
+              <div className="lg:col-span-6 clay-inset rounded-2xl p-4 space-y-2.5">
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-accent">
+                  Part 4 · Data Modelling Blueprint &amp; Edge Traps
+                </div>
+                <div className="rounded-xl border border-subtle bg-card p-3 space-y-1 text-xs">
+                  <div className="text-[10.5px] font-bold uppercase text-muted">Target Grain</div>
+                  <div className="font-semibold text-primary">{fivePartAnatomy.dataModellingBlueprint.grain}</div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {fivePartAnatomy.dataModellingBlueprint.entities.map((ent, idx) => (
+                    <div key={idx} className="rounded-xl border border-subtle bg-card p-2.5 text-xs space-y-0.5">
+                      <div className="text-[10px] font-bold uppercase text-accent">{ent.role}</div>
+                      <div className="font-mono font-bold text-primary">{ent.name}</div>
+                      <div className="text-[11px] text-muted font-mono">{ent.keys}</div>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-[11px] text-muted leading-relaxed">
+                  <strong className="text-primary">Relationships:</strong> {fivePartAnatomy.dataModellingBlueprint.relationships}
+                </p>
+              </div>
+
+              <div className="lg:col-span-6 clay-inset rounded-2xl p-4 space-y-2.5">
+                <div className="text-[11px] font-extrabold uppercase tracking-wider text-accent">
+                  Part 5 · Senior Engineer Approach (Clarify -&gt; Edge Cases -&gt; Plan)
+                </div>
+                <div className="space-y-1.5 text-xs">
+                  <div className="font-bold text-primary">Ambiguities to Clarify First:</div>
+                  <ul className="space-y-1 text-muted">
+                    {fivePartAnatomy.engineerApproach.ambiguitiesToClarify.map((amb, i) => (
+                      <li key={i}>• {amb}</li>
+                    ))}
+                  </ul>
+                </div>
+                <div className="space-y-1.5 text-xs pt-1 border-t border-subtle/60">
+                  <div className="font-bold text-primary">Execution Sequence:</div>
+                  <ol className="space-y-1 text-primary/90">
+                    {fivePartAnatomy.engineerApproach.stepByStepPlan.map((stp, i) => (
+                      <li key={i}>
+                        <span className="font-mono font-bold text-accent mr-1.5">{i + 1}.</span>
+                        {stp}
+                      </li>
+                    ))}
+                  </ol>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* LAYER 1: Terms & Plain-English Definitions + Mini MCQs */}
         {!recapFocusMode && (
         <>
@@ -588,7 +731,7 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
                         Syntax
                       </div>
                       <div className="rounded-xl border border-subtle bg-editor px-3 py-2 font-mono text-[11px] font-semibold text-primary leading-relaxed overflow-x-auto">
-                        {card.syntax}
+                        {stripRawMarkdown(card.syntax)}
                       </div>
                     </div>
 
@@ -723,19 +866,19 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
             <div className="rounded-xl border border-subtle bg-canvas p-4 space-y-1.5">
               <div className="text-[11px] font-semibold text-accent">Plain-English Goal</div>
               <p className="text-primary/90 leading-relaxed">
-                {session.whatItAsks.plainEnglishGoal}
+                {renderCleanLearnText(session.whatItAsks.plainEnglishGoal)}
               </p>
             </div>
             <div className="rounded-xl border border-subtle bg-canvas p-4 space-y-1.5">
               <div className="text-[11px] font-semibold text-primary">Inputs &amp; Context</div>
               <p className="text-muted leading-relaxed">
-                {session.whatItAsks.inputsAndSchema}
+                {renderCleanLearnText(session.whatItAsks.inputsAndSchema)}
               </p>
             </div>
             <div className="rounded-xl border border-subtle bg-elevated p-4 space-y-1.5">
               <div className="text-[11px] font-semibold text-accent">Expected Output</div>
               <p className="text-primary leading-relaxed font-medium">
-                {session.whatItAsks.expectedOutput}
+                {renderCleanLearnText(session.whatItAsks.expectedOutput)}
               </p>
             </div>
           </div>
@@ -822,7 +965,7 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
                 <span className="font-mono text-[10px] font-bold text-accent block mb-0.5">
                   Interviewer Phrasing {idx + 1}
                 </span>
-                <p className="text-primary/90 leading-relaxed">{phr}</p>
+                <p className="text-primary/90 leading-relaxed">{renderCleanLearnText(phr)}</p>
               </div>
             ))}
           </div>
@@ -898,8 +1041,8 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
                     {idx + 1}
                   </span>
                   <div className="min-w-0 space-y-0.5">
-                    <div className="text-xs font-bold text-primary">{st.title}</div>
-                    <p className="text-xs text-muted leading-relaxed">{st.detail}</p>
+                    <div className="text-xs font-bold text-primary">{cleanLearnHeading(st.title)}</div>
+                    <p className="text-xs text-muted leading-relaxed">{renderCleanLearnText(st.detail)}</p>
                   </div>
                 </div>
               ))}
@@ -969,7 +1112,7 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
                         {i + 1}.
                       </span>
                       {i < revealedSteps ? (
-                        <span>{step}</span>
+                        <span>{renderCleanLearnText(step)}</span>
                       ) : (
                         <button
                           type="button"
@@ -1076,7 +1219,7 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
               </pre>
               <p className="text-[11px] text-muted pt-1.5 border-t border-subtle leading-relaxed">
                 <strong className="text-danger">Why it fails:</strong>{' '}
-                {session.spotTheBug.whyItFails}
+                {renderCleanLearnText(session.spotTheBug.whyItFails)}
               </p>
             </div>
 
@@ -1086,7 +1229,7 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
                 {session.spotTheBug.fixedSnippet}
               </pre>
               <p className="text-[11px] text-muted pt-1.5 border-t border-subtle leading-relaxed">
-                <strong className="text-success">Rule:</strong> {session.spotTheBug.cleanFix}
+                <strong className="text-success">Rule:</strong> {renderCleanLearnText(session.spotTheBug.cleanFix)}
               </p>
             </div>
           </div>
@@ -1094,10 +1237,10 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             {guide.edgeCases.map((ec, idx) => (
               <div key={idx} className="rounded-xl border border-subtle bg-canvas p-3.5 space-y-1">
-                <div className="text-xs font-bold text-danger">{ec.caseTitle}</div>
-                <p className="text-xs text-muted leading-relaxed">{ec.whyItBreaks}</p>
+                <div className="text-xs font-bold text-danger">{cleanLearnHeading(ec.caseTitle)}</div>
+                <p className="text-xs text-muted leading-relaxed">{renderCleanLearnText(ec.whyItBreaks)}</p>
                 <p className="text-xs text-success leading-relaxed">
-                  <strong>Exact Rule:</strong> {ec.exactRule}
+                  <strong>Exact Rule:</strong> {renderCleanLearnText(ec.exactRule)}
                 </p>
               </div>
             ))}
@@ -1133,13 +1276,13 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
                     <span className="font-mono text-[11px] font-bold text-accent shrink-0">
                       {i + 1}.
                     </span>
-                    <span>{b}</span>
+                    <span>{renderCleanLearnText(b)}</span>
                   </li>
                 ))}
               </ul>
               <p className="pt-2 border-t border-subtle/70 text-[11px] text-muted">
                 <strong className="text-primary">Core Invariant:</strong>{' '}
-                {session.recap60s.coreInvariant}
+                {renderCleanLearnText(session.recap60s.coreInvariant)}
               </p>
             </div>
 
@@ -1149,15 +1292,15 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
                 <span>Staff Interviewer Scale &amp; Trade-Off Twist</span>
               </div>
               <p className="text-xs font-semibold text-primary leading-relaxed">
-                {session.followUpTwist.question}
+                {renderCleanLearnText(session.followUpTwist.question)}
               </p>
               <p className="text-xs text-primary/90 leading-relaxed">
                 <strong className="text-primary">Staff Answer:</strong>{' '}
-                {session.followUpTwist.staffAnswer}
+                {renderCleanLearnText(session.followUpTwist.staffAnswer)}
               </p>
               <p className="text-[11px] text-muted leading-relaxed">
                 <strong className="text-primary">Trade-off:</strong>{' '}
-                {session.followUpTwist.tradeOffs}
+                {renderCleanLearnText(session.followUpTwist.tradeOffs)}
               </p>
             </div>
           </div>

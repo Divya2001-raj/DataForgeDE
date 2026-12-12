@@ -80,7 +80,8 @@ const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
 
 function renderFormattedText(text: string): React.ReactNode {
   if (!text) return null;
-  const segments = text.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
+  const normalized = text.replace(/^#{1,6}\s+/gm, '');
+  const segments = normalized.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
   return segments.map((seg, idx) => {
     if (seg.startsWith('`') && seg.endsWith('`') && seg.length >= 2) {
       return (
@@ -99,7 +100,7 @@ function renderFormattedText(text: string): React.ReactNode {
         </strong>
       );
     }
-    return <React.Fragment key={idx}>{seg}</React.Fragment>;
+    return <React.Fragment key={idx}>{seg.replace(/`/g, '').replace(/\*\*/g, '')}</React.Fragment>;
   });
 }
 

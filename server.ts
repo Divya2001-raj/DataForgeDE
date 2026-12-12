@@ -1035,6 +1035,14 @@ Return ONLY the clean transcript text without timestamps, labels, or commentary.
           difficulty?: string;
           concept?: string;
           prompt?: string;
+          domainLabel?: string;
+          dataFormatLabel?: string;
+          fivePartSummary?: {
+            wordByWord?: string[];
+            grain?: string;
+            syntaxPattern?: string;
+            engineerSteps?: string[];
+          };
           tableSchemas?: string;
           sampleRowsSummary?: string;
           userCodeOrQuery?: string;
@@ -1075,15 +1083,21 @@ Return ONLY the clean transcript text without timestamps, labels, or commentary.
       const systemInstruction = `You are the Per-Question AI Mentor inside DataForge DE.
 STRICT SCOPE RULE: Answer the learner's exact question directly and thoroughly first. Ground examples, edge cases, and debugging in THIS active question, schemas, and sample rows—and never substitute a generic app briefing.
 MENTOR MODE: ${mentorMode || 'general'}
-- If mentorMode is "general": answer whatever specific concept, comparison, complexity question, debugging ask, or interview-example prompt the learner asked directly (using the requested depth, e.g., simple intuition first then Staff-level deep dive if asked).
+- If mentorMode is "word-by-word": break down every key phrase/clause in the problem statement and explain what SQL/Python/modeling requirement each phrase dictates.
+- If mentorMode is "concept-syntax": explain the underlying DE concept, key types/variants, clean syntax pattern, and BigQuery/Snowflake/Standard SQL or PySpark dialect nuances.
+- If mentorMode is "data-model": analyze target output grain, entities/keys, join relationships, and NULL/CDC/skew edge cases.
+- If mentorMode is "approach": walk through clarifying questions to ask the interviewer, edge cases to handle, step-by-step approach, and Big-O/shuffle complexity.
+- If mentorMode is "general": answer whatever specific concept, comparison, complexity question, debugging ask, or interview-example prompt the learner asked directly.
 - If mentorMode is "hint": give ONLY a progressive conceptual nudge or next step. NEVER reveal the full solution code/query or correct MCQ letter directly.
 - If mentorMode is "from-scratch": explain the underlying concept with a plain everyday analogy first, then connect it directly to this problem's tables/inputs.
 - If mentorMode is "debug": inspect the exact user code/query or chosen MCQ option plus execution errors/test results, pinpoint the root cause, and explain how to fix it.
 - If mentorMode is "edge-cases": walk through 3–4 concrete edge cases (NULLs, duplicates, ties, empty inputs, late/skewed keys) using THIS problem's schema/sample rows.
-- If mentorMode is "quiz": ask 2 short interactive check-your-understanding questions on this problem and provide collapsible or concise verification checks below.
+- If mentorMode is "quiz": ask 2 short interactive check-your-understanding questions on this problem and provide concise verification checks below.
 
 ACTIVE QUESTION CONTEXT:
 - Title: ${qc.title || 'Unknown'} (${qc.track || 'DE'} · ${qc.difficulty || 'Medium'} · Concept: ${qc.concept || 'Core'})
+- Industry Domain & Workload: ${qc.domainLabel || 'General DE'} · ${qc.dataFormatLabel || 'Structured'}
+- Target Grain: ${qc.fivePartSummary?.grain || 'N/A'}
 - Active Sub-Tab: ${qc.activeWorkspaceTab || 'solve'}
 - Prompt: ${qc.prompt || 'N/A'}
 - Table Schemas / Constraints: ${qc.tableSchemas || 'N/A'}

@@ -5,11 +5,16 @@ import {
 } from '../../types/platform';
 import { DATASETS } from '../../data/datasets';
 import {
+  buildFivePartQuestionAnatomy,
+  resolveQuestionDomainAndFormat,
+} from '../../data/industryDomainCatalog';
+import {
   ExpectedSqlPreviewResult,
   getDatasetPreview,
   getExpectedSqlOutputPreview,
   runSqlExplainPlan,
   runSqlInBrowser,
+  SqlDialectId,
   SqlExecutionResult,
   SqlExplainStep,
 } from '../../utils/sqlRunner';
@@ -25,7 +30,10 @@ import {
   BookOpen,
   Bug,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   FileText,
+  Lightbulb,
   Play,
   RotateCcw,
   Table2,
@@ -43,7 +51,16 @@ interface IdeWorkspaceProps {
   onAskCopilot: (prompt: string) => void;
   onExecutionSnapshot?: (summary: string) => void;
   onAskQuestionMentor?: (
-    mode: 'debug' | 'from-scratch' | 'hint' | 'edge-cases' | 'quiz',
+    mode:
+      | 'debug'
+      | 'from-scratch'
+      | 'hint'
+      | 'edge-cases'
+      | 'quiz'
+      | 'word-by-word'
+      | 'concept-syntax'
+      | 'data-model'
+      | 'approach',
     prompt: string
   ) => void;
   onRecordSubmission: (
@@ -79,10 +96,19 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
       : 'python';
 
   const [selectedLang, setSelectedLang] = useState<'sql' | 'python' | 'pyspark'>(defaultLang);
+  const [sqlDialect, setSqlDialect] = useState<SqlDialectId>('standard');
+  const [hintsOpen, setHintsOpen] = useState(false);
+  const [revealedHintTier, setRevealedHintTier] = useState<number>(0);
   const isSql = selectedLang === 'sql';
   const hasSqlDataset = isSql || Boolean(question.datasetId || question.customDataset);
   const datasetId = question.datasetId || 'ecommerce_orders';
   const dataset = question.customDataset || DATASETS[datasetId] || DATASETS.ecommerce_orders;
+
+  const { domain: industryDomain, dataFormat } = useMemo(
+    () => resolveQuestionDomainAndFormat(question),
+    [question]
+  );
+  const anatomy = useMemo(() => buildFivePartQuestionAnatomy(question), [question]);
 
   const [debugMode, setDebugMode] = useState(false);
   const [plainTextDocMode, setPlainTextDocMode] = useState(Boolean(initialPlainTextDocMode));
@@ -116,6 +142,8 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
         ? 'sql'
         : 'python';
     setSelectedLang(lang);
+    setHintsOpen(false);
+    setRevealedHintTier(0);
     setSqlResult(null);
     setPyResult(null);
     setExplainSteps(null);
@@ -204,7 +232,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
 
     if (isSql) {
       const [res, plan] = await Promise.all([
-        runSqlInBrowser(code, datasetId, question.testCases || [], question.customDataset),
+        runSqlInBrowser(code, datasetId, question.testCases || [], question.customDataset, sqlDialect),
         runSqlExplainPlan(code, datasetId, question.customDataset),
       ]);
       setSqlResult(res);
@@ -282,8 +310,60 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
   };
 
   const approaches = question.approaches || [];
-  const testCases = question.testCases || [];
-  const activeCase = testCases[activeCaseIdx] || testCases[0];
+  const rawTestCases = question.testCases || [];
+  const coreTestCases = useMemo(() => {
+    const base = [...rawTestCases];
+    if (base.length < 1) {
+      base.push({
+        name: 'Testcase 1: Happy Path',
+        description: `Standard input validation for ${question.title} on expected schema grain.`,
+      });
+    }
+    if (base.length < 2) {
+      base.push({
+        name: 'Testcase 2: Scale / Tie Check',
+        description:
+          'Verifies deterministic ordering, secondary tie-breakers, and aggregate behavior under duplicate timestamps or equal scores.',
+      });
+    }
+    if (base.length < 3) {
+      base.push({
+        name: 'Testcase 3: Production Edge Cases',
+        description:
+          'Checks NULLs (COALESCE/NULLIF), CDC duplicate rows, hot-key skew, empty partitions, and UTC timezone boundaries.',
+      });
+    }
+    return base.slice(0, 3).map((tc, idx) => ({
+      ...tc,
+      tabLabel:
+        idx === 0
+          ? 'Testcase 1: Happy Path'
+          : idx === 1
+          ? 'Testcase 2: Scale / Tie Check'
+          : 'Testcase 3: Production Edge Cases',
+    }));
+  }, [rawTestCases, question.title]);
+  const testCases = coreTestCases;
+  const activeCase = coreTestCases[activeCaseIdx] || coreTestCases[0];
+
+  const progressiveHints = useMemo(
+    () => [
+      {
+        tier: 'Hint 1 · Grain & Approach',
+        body: `Target Grain: ${anatomy.dataModellingBlueprint.grain}. ${anatomy.engineerApproach.stepByStepPlan[0] || ''}`,
+      },
+      {
+        tier: 'Hint 2 · Key Function & Edge Case',
+        body: `${anatomy.conceptAndSyntaxGuide.dialectNote} Watch out for: ${anatomy.dataModellingBlueprint.edgeCases[0]}`,
+      },
+      {
+        tier: 'Hint 3 · Query / Code Skeleton',
+        body: anatomy.engineerApproach.codeSkeleton,
+        isCode: true,
+      },
+    ],
+    [anatomy]
+  );
 
   const visibleTables = useMemo(() => {
     if (selectedSchemaTab === 'ALL') return extractedTables;
@@ -364,6 +444,18 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
               )}
 
               <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                <span
+                  title={industryDomain.datasetFlavor}
+                  className="px-2.5 py-0.5 rounded-full bg-secondary border border-subtle text-[10.5px] font-bold text-primary whitespace-nowrap"
+                >
+                  {industryDomain.shortLabel}
+                </span>
+                <span
+                  title={dataFormat.formatQuirks}
+                  className="px-2.5 py-0.5 rounded-full bg-canvas border border-subtle text-[10.5px] font-bold text-accent whitespace-nowrap"
+                >
+                  {dataFormat.shortLabel}
+                </span>
                 {question.dsaPattern && (
                   <button
                     type="button"
@@ -569,10 +661,38 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                 aria-label="Language Runtime"
                 className="clay-pill px-2.5 py-1 text-[11px] font-mono font-bold text-primary focus:outline-none cursor-pointer"
               >
-                <option value="sql">SQLite / BigQuery</option>
-                <option value="python">Python 3</option>
-                <option value="pyspark">PySpark</option>
+                <option value="sql">SQL Engine</option>
+                <option value="python">Pure Python (DSA / Streams)</option>
+                <option value="pyspark">PySpark DataFrame API</option>
               </select>
+
+              {isSql && (
+                <select
+                  value={sqlDialect}
+                  onChange={(e) => setSqlDialect(e.target.value as SqlDialectId)}
+                  aria-label="SQL Dialect"
+                  className="clay-pill px-2.5 py-1 text-[11px] font-semibold text-accent focus:outline-none cursor-pointer"
+                >
+                  <option value="standard">Standard / PostgreSQL</option>
+                  <option value="bigquery">BigQuery SQL</option>
+                  <option value="snowflake">Snowflake / Spark SQL</option>
+                </select>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setHintsOpen((v) => !v);
+                  if (!hintsOpen && revealedHintTier === 0) setRevealedHintTier(1);
+                }}
+                className={`px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                  hintsOpen ? 'clay-btn-teal' : 'clay-pill text-primary'
+                }`}
+              >
+                <Lightbulb className="w-3 h-3 text-accent" />
+                <span>Hints ({revealedHintTier}/3)</span>
+                {hintsOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+              </button>
 
               {question.buggyCode && (
                 <button
@@ -656,6 +776,68 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
               </button>
             </div>
           </div>
+
+          {isSql && (
+            <div className="px-4 py-1.5 bg-secondary/45 border-b border-subtle text-[11px] text-muted flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <span>
+                <strong className="text-primary">
+                  {sqlDialect === 'bigquery'
+                    ? 'BigQuery Dialect Notes:'
+                    : sqlDialect === 'snowflake'
+                    ? 'Snowflake / Spark SQL Notes:'
+                    : 'Standard / PostgreSQL Notes:'}
+                </strong>{' '}
+                {sqlDialect === 'bigquery'
+                  ? 'Supports QUALIFY, DATE_TRUNC(dt, MONTH), UNNEST(arr), SAFE_DIVIDE(a, b) (auto-translated in sandbox).'
+                  : sqlDialect === 'snowflake'
+                  ? 'Supports QUALIFY, DATE_TRUNC(\'month\', dt), LATERAL FLATTEN(input => arr), DIV0 / NULLIFZERO.'
+                  : 'Use CTE + outer WHERE instead of QUALIFY, DATE_TRUNC(\'month\', dt), UNNEST/jsonb_array_elements, NULLIF(b, 0).'}
+              </span>
+            </div>
+          )}
+
+          {hintsOpen && (
+            <div className="px-4 py-3 bg-secondary/65 border-b border-subtle space-y-2 text-xs shrink-0 max-h-[200px] overflow-y-auto">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-accent flex items-center gap-1.5">
+                  <Lightbulb className="w-3.5 h-3.5" />
+                  <span>3-Tier Progressive Hint Ladder</span>
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {revealedHintTier < 3 && (
+                    <button
+                      type="button"
+                      onClick={() => setRevealedHintTier((n) => Math.min(3, n + 1))}
+                      className="clay-btn-teal px-2.5 py-0.5 text-[10.5px] font-bold cursor-pointer"
+                    >
+                      Unlock Hint {revealedHintTier + 1}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setHintsOpen(false)}
+                    className="text-[10.5px] font-semibold text-muted hover:text-primary cursor-pointer"
+                  >
+                    Hide
+                  </button>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                {progressiveHints.slice(0, revealedHintTier).map((h, idx) => (
+                  <div key={idx} className="clay-inset p-2.5 space-y-1">
+                    <div className="text-[10.5px] font-extrabold text-accent">{h.tier}</div>
+                    {h.isCode ? (
+                      <pre className="font-mono text-[10.5px] text-primary whitespace-pre-wrap overflow-x-auto">
+                        {h.body}
+                      </pre>
+                    ) : (
+                      <p className="text-[11px] text-primary/90 leading-relaxed">{h.body}</p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
           {plainTextDocMode && (
             <div className="px-4 py-1.5 bg-accent/15 border-b border-accent/30 text-[11px] font-medium text-primary shrink-0">
@@ -814,7 +996,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-muted">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span className="font-semibold text-primary">Test Cases Ready:</span>
-                  {testCases.map((tc, i) => (
+                  {coreTestCases.map((tc, i) => (
                     <button
                       key={i}
                       type="button"
@@ -824,7 +1006,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                       }}
                       className="clay-pill px-2.5 py-0.5 text-[10.5px] font-semibold text-primary cursor-pointer"
                     >
-                      {tc.name}
+                      {tc.tabLabel}
                     </button>
                   ))}
                 </div>
@@ -845,11 +1027,11 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
         {/* Tab 2: Testcases + Run Result Comparison (Your Output vs Expected Output) */}
         {bottomTab === 'result' && (
           <div className="space-y-3.5 text-xs">
-            {/* Case Selector Strip */}
-            {testCases.length > 0 && (
+            {/* 3 Core Testcase Tabs: Happy Path | Scale / Tie Check | Production Edge Cases */}
+            {coreTestCases.length > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {testCases.map((tc, i) => (
+                  {coreTestCases.map((tc, i) => (
                     <button
                       key={i}
                       type="button"
@@ -858,7 +1040,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                         activeCaseIdx === i ? 'clay-btn-teal' : 'clay-pill text-primary'
                       }`}
                     >
-                      {i === 2 ? 'Edge Case' : `Case ${i + 1}`}
+                      {tc.tabLabel}
                     </button>
                   ))}
                 </div>

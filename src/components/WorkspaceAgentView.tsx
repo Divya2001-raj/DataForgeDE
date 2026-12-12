@@ -86,7 +86,7 @@ function renderInlineSegments(text: string): React.ReactNode {
         </em>
       );
     }
-    return <React.Fragment key={idx}>{part}</React.Fragment>;
+    return <React.Fragment key={idx}>{part.replace(/`/g, '').replace(/\*\*/g, '')}</React.Fragment>;
   });
 }
 

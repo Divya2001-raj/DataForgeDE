@@ -16,6 +16,10 @@ import {
 } from './offlineTechnicalKnowledge';
 
 export type QuestionMentorMode =
+  | 'word-by-word'
+  | 'concept-syntax'
+  | 'data-model'
+  | 'approach'
   | 'from-scratch'
   | 'debug'
   | 'hint'
@@ -33,6 +37,14 @@ export interface QuestionMentorContext {
   concept: string;
   prompt: string;
   activeWorkspaceTab?: 'solve' | 'learn' | 'solution' | 'mcq';
+  domainLabel?: string;
+  dataFormatLabel?: string;
+  fivePartSummary?: {
+    wordByWord: string[];
+    grain: string;
+    syntaxPattern: string;
+    engineerSteps: string[];
+  };
   tableSchemas?: string;
   sampleRowsSummary?: string;
   userCodeOrQuery?: string;
@@ -281,9 +293,17 @@ function buildLocalQuestionMentorReply(
   const effectiveMode: QuestionMentorMode =
     mode !== 'general'
       ? mode
+      : lower.includes('word-by-word') || lower.includes('word by word') || lower.includes('clause')
+      ? 'word-by-word'
+      : lower.includes('syntax') || lower.includes('dialect')
+      ? 'concept-syntax'
+      : lower.includes('data model') || lower.includes('grain') || lower.includes('schema')
+      ? 'data-model'
+      : lower.includes('approach') || lower.includes('clarify')
+      ? 'approach'
       : lower.includes('hint') || lower.includes('no spoiler')
       ? 'hint'
-      : lower.includes('fail') || lower.includes('error') || lower.includes('bug') || lower.includes('wrong')
+      : lower.includes('fail') || lower.includes('error') || lower.includes('bug') || lower.includes('wrong') || lower.includes('debug')
       ? 'debug'
       : lower.includes('edge') || lower.includes('trap') || lower.includes('null')
       ? 'edge-cases'
@@ -388,6 +408,99 @@ function buildLocalQuestionMentorReply(
     ].join('\n\n');
   }
 
+  if (effectiveMode === 'word-by-word') {
+    const breakdownLines =
+      ctx.fivePartSummary?.wordByWord && ctx.fivePartSummary.wordByWord.length > 0
+        ? ctx.fivePartSummary.wordByWord
+        : [
+            `Scope & Entity (${ctx.domainLabel || ctx.trackLabel}): Focus on the exact unit of work requested by "${ctx.title}".`,
+            `Core Operation (${ctx.concept}): Identify whether the prompt asks for ranking, sessionization, aggregation, deduplication, or spatial/vector filtering.`,
+            `Output Constraint: Double-check sorting order, ties, NULL/zero preservation, and exact column names.`,
+          ];
+    return [
+      `### Word-by-Word Prompt Meaning — **${ctx.title}**`,
+      ctx.domainLabel || ctx.dataFormatLabel
+        ? `**Domain & Workload:** ${ctx.domainLabel || ctx.trackLabel} · ${ctx.dataFormatLabel || 'Structured'}`
+        : '',
+      `**Clause-by-Clause Translation:**`,
+      breakdownLines.map((line, idx) => `${idx + 1}. ${line}`).join('\n'),
+      ctx.sampleRowsSummary ? `**Grounded in Your Active Sample Data:**\n${ctx.sampleRowsSummary}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+  }
+
+  if (effectiveMode === 'concept-syntax') {
+    const primaryTerm = ctx.learnTerms?.[0];
+    const syntax =
+      ctx.fivePartSummary?.syntaxPattern ||
+      (ctx.trackId.includes('sql')
+        ? 'WITH ranked AS (SELECT ..., ROW_NUMBER() OVER (PARTITION BY grp ORDER BY ts DESC) AS rn FROM src) SELECT ... FROM ranked WHERE rn = 1'
+        : 'def solve(items): ... # maintain bounded state and handle empty/null inputs cleanly');
+    return [
+      `### Concept & Syntax Breakdown — **${ctx.concept}**`,
+      primaryTerm
+        ? `**Plain-English Concept (${primaryTerm.term}):** ${primaryTerm.analogy ? `${primaryTerm.analogy} ` : ''}${primaryTerm.what}`
+        : `**Plain-English Concept:** ${ctx.concept} transforms ${ctx.dataFormatLabel || 'raw'} input records cleanly without double-counting or scanning unnecessary data.`,
+      `**Core Pattern / Syntax:**\n\`\`\`\n${syntax}\n\`\`\``,
+      "**Dialect & Engine Note:** In Standard SQL/PostgreSQL, filter window rankings inside an outer CTE (`WHERE rn = 1`). BigQuery and Snowflake also support `QUALIFY` directly; in PySpark, prefer built-in `pyspark.sql.functions` over Python UDFs.",
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+  }
+
+  if (effectiveMode === 'data-model') {
+    const grainText =
+      ctx.fivePartSummary?.grain ||
+      `One output row or return value per target entity/time bucket defined in "${ctx.title}".`;
+    const pitfallsList =
+      ctx.pitfalls && ctx.pitfalls.length > 0
+        ? ctx.pitfalls.slice(0, 3)
+        : [
+            'Guard NULL keys and zero denominators with COALESCE / NULLIF.',
+            'Handle tied timestamps or duplicate CDC events with a deterministic secondary sort key.',
+            'Preserve zero-activity entities via LEFT JOIN where required.',
+          ];
+    return [
+      `### Data Model & Grain Analysis — **${ctx.title}**`,
+      `**Target Output Grain:** ${grainText}`,
+      schemaSummary
+        ? `**Entities & Columns in Scope:**\n\`\`\`sql\n${schemaSummary}\n\`\`\``
+        : ctx.sampleRowsSummary
+        ? `**Input Relation Snapshot:**\n${ctx.sampleRowsSummary}`
+        : '',
+      `**Modeling & Edge-Case Guardrails (${ctx.dataFormatLabel || 'Structured'}):**`,
+      pitfallsList.map((p, i) => `${i + 1}. ${p}`).join('\n'),
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+  }
+
+  if (effectiveMode === 'approach') {
+    const steps =
+      ctx.fivePartSummary?.engineerSteps && ctx.fivePartSummary.engineerSteps.length > 0
+        ? ctx.fivePartSummary.engineerSteps
+        : ctx.stepByStepSummary && ctx.stepByStepSummary.length > 0
+        ? ctx.stepByStepSummary
+        : [
+            `Lock down output grain and tie-breaker expectations on ${ctx.domainLabel || ctx.trackLabel}.`,
+            `Filter corrupt/NULL inputs early and isolate the minimal working columns.`,
+            `Implement the ${ctx.concept} core logic and test Happy Path, Ties/Scale, and Empty/NULL cases.`,
+          ];
+    return [
+      `### How a Senior DE Approaches **${ctx.title}**`,
+      `**Step 1 — Clarify Ambiguities:** Confirm exact grain, whether zero-activity entities stay included, tie-breaker order, and late/NULL handling for ${ctx.dataFormatLabel || 'this workload'}.`,
+      `**Step 2 — Execution Plan:**`,
+      steps.map((s, i) => `${i + 1}. ${s}`).join('\n'),
+      ctx.optimalComplexity
+        ? `**Step 3 — Scale & Complexity Target:** ${ctx.optimalComplexity}`
+        : `**Step 3 — Scale & Complexity Target:** Aim for single-pass filtering, partition pruning before joins, and bounded shuffle memory.`,
+      ctx.followUpQuestion ? `**Expected Follow-Up Question:** ${ctx.followUpQuestion}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+  }
+
   // 'from-scratch' or general
   const primaryTerm = ctx.learnTerms?.[0];
   const secondaryTerm = ctx.learnTerms?.[1];
@@ -428,6 +541,9 @@ export async function askQuestionMentor(params: {
       concept: params.context.concept,
       prompt: params.context.prompt,
       activeWorkspaceTab: params.context.activeWorkspaceTab || 'solve',
+      domainLabel: params.context.domainLabel,
+      dataFormatLabel: params.context.dataFormatLabel,
+      fivePartSummary: params.context.fivePartSummary,
       tableSchemas: params.context.tableSchemas,
       sampleRowsSummary: params.context.sampleRowsSummary,
       userCodeOrQuery: params.context.userCodeOrQuery,

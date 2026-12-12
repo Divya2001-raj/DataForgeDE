@@ -249,6 +249,24 @@ function synthesizeConceptCard(
   const colText = ctx.columnNames.length > 0 ? `\`${ctx.columnNames.slice(0, 3).join('`, `')}\`` : 'the key columns';
   const sampleNote = ctx.sampleRowStr ? ` (e.g. \`${ctx.sampleRowStr}\`)` : '';
 
+  // 0. S2 & H3 Spatial Indexing / Hexagon / Hilbert Curve / ST_CONTAINS
+  if (/\b(s2|h3|spatial|geospatial|hexagon|hilbert|st_contains|st_dwithin|k-ring|kring|grid)\b/.test(low)) {
+    return {
+      term: termTitle,
+      category: `Spatial Indexing (${ctx.domainLabel})`,
+      fromScratch:
+        `Imagine dividing a paper map into numbered grid stickers: S2 uses nested spherical squares along a Hilbert zig-zag line and H3 uses equal-distance honeycombs so nearby GPS coordinates share matching 64-bit integer IDs.`,
+      plainMeaning: `Converts 2D coordinates in ${tableText} into integer cell IDs so proximity lookups run as fast hash joins instead of scanning every pair.`,
+      howToUse: `Bucket points to S2/H3 cell IDs, expand target zones with neighbor k-rings (Filter), then refine exact geodesic distance with ST_DISTANCE (Refine).`,
+      whatItIs: `Discrete global grid spatial index for "${termTitle}" over ${tableText}.`,
+      whyUsed: `Eliminates O(N x M) spherical distance cross-joins and clusters nearby geo points in storage.`,
+      whatIsUsed: `H3_LATLNG_TO_CELL(lat, lon, res) + UNNEST(H3_GRID_DISK(cell, k)) / ST_DWITHIN(geog_a, geog_b, meters)`,
+      howUsed: `Index ${tableText} coordinates on ${colText}${sampleNote}, equijoin on matching cell IDs, and verify exact distance once.`,
+      whereUsed: `Ride-sharing dispatch, surge zones, geofencing, and BigQuery CLUSTER BY GEOGRAPHY.`,
+      tradeOff: `Busy city centers cause hot-cell partition skew unless salted or subdivided at finer resolution.`,
+    };
+  }
+
   // 1. Utilization / Rate / Ratio / Percentage Spike / MoM / YoY Delta
   if (/\b(utilization|ratio|percentage|rate|spike|delta|mom|yoy|growth|variance)\b/.test(low)) {
     return {

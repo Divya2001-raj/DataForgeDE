@@ -7,15 +7,18 @@ import {
 import { StudyNote, TrackId } from '../types/platform';
 import {
   BookmarkPlus,
+  BookOpen,
   Bot,
   CalendarPlus,
   Check,
   ChevronUp,
+  Code2,
+  Compass,
+  Database,
   HelpCircle,
   Loader2,
   RotateCcw,
   Send,
-  ShieldAlert,
   Sparkles,
   Wrench,
   X,
@@ -30,39 +33,46 @@ export interface QuestionMentorQuickChip {
 
 export const QUESTION_MENTOR_CHIPS: QuestionMentorQuickChip[] = [
   {
-    mode: 'from-scratch',
-    label: 'Explain from scratch',
+    mode: 'word-by-word',
+    label: 'Word-by-word meaning',
     prompt:
-      'Explain the concept and this question from scratch using an everyday analogy and the active schema/input.',
-    icon: Sparkles,
+      'Break down every key phrase and clause in this question word-by-word and translate what each requires.',
+    icon: BookOpen,
+  },
+  {
+    mode: 'concept-syntax',
+    label: 'Concept & syntax',
+    prompt:
+      'Explain the core Data Engineering concept, key types, and clean syntax / dialect pattern used here.',
+    icon: Code2,
+  },
+  {
+    mode: 'data-model',
+    label: 'Data model',
+    prompt:
+      'Explain the target output grain, entities/keys, relationships, and NULL/CDC/skew edge cases in this data model.',
+    icon: Database,
   },
   {
     mode: 'debug',
-    label: 'Why did my code/query fail?',
+    label: 'Debug my code',
     prompt:
       'Inspect my current code/query, selected option, and latest sandbox error to explain why it failed.',
     icon: Wrench,
   },
   {
     mode: 'hint',
-    label: 'Hint only (no spoiler)',
+    label: 'Hint only',
     prompt:
       'Give me a progressive non-spoiler hint only—do not reveal the full solution.',
     icon: HelpCircle,
   },
   {
-    mode: 'edge-cases',
-    label: 'Walk through edge cases',
+    mode: 'approach',
+    label: 'How a DE approaches this',
     prompt:
-      'Walk through concrete edge cases (NULLs, duplicates, ties, empty inputs) on this exact question.',
-    icon: ShieldAlert,
-  },
-  {
-    mode: 'quiz',
-    label: 'Quiz me on this',
-    prompt:
-      'Quiz me with 2 focused questions on this exact problem to test my understanding.',
-    icon: Bot,
+      'Walk through clarifying questions, edge cases, step-by-step DE approach, and target complexity.',
+    icon: Compass,
   },
 ];
 
@@ -124,7 +134,7 @@ function renderInlineSegments(text: string): React.ReactNode {
         </strong>
       );
     }
-    return <React.Fragment key={idx}>{part}</React.Fragment>;
+    return <React.Fragment key={idx}>{part.replace(/`/g, '').replace(/\*\*/g, '')}</React.Fragment>;
   });
 }
 
@@ -440,12 +450,14 @@ export const QuestionMentorPanel: React.FC<QuestionMentorPanelProps> = ({
                 {lastAssistant?.isLiveGemini ? 'Live Gemini' : 'Context-Aware Ready'}
               </span>
             </div>
-            <p className="text-[11px] text-muted truncate max-w-[460px]">
+            <p className="text-[11px] text-muted truncate max-w-[520px]">
               Aware of: <strong className="text-primary">{context.title}</strong>
-              {context.tableSchemas ? ' · Table Schemas & Rows' : ''}
-              {context.userCodeOrQuery ? ' · Your Code/Query' : ''}
+              {context.domainLabel ? ` · ${context.domainLabel}` : ''}
+              {context.dataFormatLabel ? ` · ${context.dataFormatLabel}` : ''}
+              {context.tableSchemas ? ' · Schemas' : ''}
+              {context.userCodeOrQuery ? ' · Your Code' : ''}
               {context.selectedMcqOption ? ` · Choice ${context.selectedMcqOption}` : ''}
-              {context.executionErrorOrResult ? ' · Sandbox Run Output' : ''}
+              {context.executionErrorOrResult ? ' · Run Output' : ''}
             </p>
           </div>
         </div>

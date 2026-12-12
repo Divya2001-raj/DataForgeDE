@@ -232,6 +232,8 @@ export interface Question {
   approachType?: string;
   variantOfId?: string;
   sourceType?: ProvenanceTag;
+  industryDomain?: string;
+  dataFormat?: string;
   starterCode?: string;
   buggyCode?: string;
   solutionCode?: string;
@@ -654,6 +656,9 @@ export interface QuestionBankFilterState {
   selectedPattern: 'ALL' | DsaPattern;
   selectedSubCluster: string;
   selectedApproachType: string;
+  selectedDomain: string;
+  selectedDataFormat: string;
+  sortOrder: 'shuffled' | 'clustered';
   statusFilter: 'all' | 'solved' | 'unsolved';
   confidenceFilter: 'ALL' | StudyConfidenceTag;
   page: number;

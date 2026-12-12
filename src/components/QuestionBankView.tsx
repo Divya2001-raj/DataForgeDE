@@ -32,6 +32,11 @@ import { CarlStoryBank } from './CarlStoryBank';
 import { findQuestContextByLevelId } from '../data/questBriefings';
 import { QuestStudyBriefingView } from './QuestStudyBriefingView';
 import {
+  DATA_FORMAT_CATEGORIES,
+  INDUSTRY_DOMAINS,
+  resolveQuestionDomainAndFormat,
+} from '../data/industryDomainCatalog';
+import {
   BookOpen,
   Check,
   CheckCircle2,
@@ -41,6 +46,7 @@ import {
   Loader2,
   RefreshCw,
   Search,
+  Shuffle,
   SlidersHorizontal,
   Sparkles,
 } from 'lucide-react';
@@ -246,6 +252,8 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
     if (filters.selectedSubCluster !== 'ALL') count += 1;
     if (filters.selectedConcept !== 'ALL') count += 1;
     if (filters.selectedPattern !== 'ALL') count += 1;
+    if (filters.selectedDomain && filters.selectedDomain !== 'ALL') count += 1;
+    if (filters.selectedDataFormat && filters.selectedDataFormat !== 'ALL') count += 1;
     if (filters.selectedCompanies.length > 0) count += filters.selectedCompanies.length;
     return count;
   }, [filters]);
@@ -753,7 +761,8 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
         )}
 
         {!(effectiveTrackId === 'behavioral' && behavioralSubTab === 'storybank') && (
-          <div className="pt-3 border-t border-subtle flex flex-wrap items-center gap-2 relative">
+          <div className="pt-3 border-t border-subtle space-y-2.5">
+            <div className="flex flex-wrap items-center gap-2 relative">
             <div className="relative flex-1 min-w-[220px]">
               <Search className="w-3.5 h-3.5 text-muted absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -1142,6 +1151,112 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
               )}
             </div>
           </div>
+
+          {/* Instant Cross-Filter Bar: 18 Industry Domains, 9 Data Formats & Shuffled Mix Toggle */}
+          <div className="pt-2.5 border-t border-subtle/60 flex flex-wrap items-center gap-2 text-xs">
+            <select
+              aria-label="Filter by Industry Domain (18 Domains)"
+              value={filters.selectedDomain || 'ALL'}
+              onChange={(e) => {
+                const val = e.target.value;
+                onChangeFilters((prev) => ({ ...prev, selectedDomain: val, page: 1 }));
+              }}
+              className="clay-pill px-3 py-1.5 text-xs font-semibold text-primary focus:outline-none cursor-pointer max-w-[230px]"
+            >
+              <option value="ALL">All 18 Industry Domains</option>
+              {INDUSTRY_DOMAINS.map((dom) => (
+                <option key={dom.id} value={dom.id}>
+                  {dom.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              aria-label="Filter by Data Format & Workload (9 Types)"
+              value={filters.selectedDataFormat || 'ALL'}
+              onChange={(e) => {
+                const val = e.target.value;
+                onChangeFilters((prev) => ({ ...prev, selectedDataFormat: val, page: 1 }));
+              }}
+              className="clay-pill px-3 py-1.5 text-xs font-semibold text-primary focus:outline-none cursor-pointer max-w-[210px]"
+            >
+              <option value="ALL">All 9 Data Formats / Workloads</option>
+              {DATA_FORMAT_CATEGORIES.map((fmt) => (
+                <option key={fmt.id} value={fmt.id}>
+                  {fmt.label}
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={() =>
+                onChangeFilters((prev) => ({
+                  ...prev,
+                  sortOrder: prev.sortOrder === 'shuffled' ? 'clustered' : 'shuffled',
+                  page: 1,
+                }))
+              }
+              title="Toggle between randomized multi-difficulty mix and topic-clustered grouping"
+              className={`px-3 py-1.5 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                filters.sortOrder !== 'clustered'
+                  ? 'clay-btn-teal'
+                  : 'clay-pill text-primary hover:text-accent'
+              }`}
+            >
+              <Shuffle className="w-3.5 h-3.5" />
+              <span>{filters.sortOrder === 'clustered' ? 'Topic Clustered' : 'Shuffled Mix'}</span>
+            </button>
+
+            <div className="flex flex-wrap items-center gap-1">
+              {[
+                { id: 'mobility-spatial', label: 'S2/H3 Spatial' },
+                { id: 'retail-ecommerce', label: 'E-Commerce' },
+                { id: 'banking-fintech', label: 'FinTech' },
+                { id: 'movies-media', label: 'Streaming' },
+                { id: 'healthcare-genomics', label: 'Healthcare' },
+              ].map((pill) => {
+                const active = filters.selectedDomain === pill.id;
+                return (
+                  <button
+                    key={pill.id}
+                    type="button"
+                    onClick={() =>
+                      onChangeFilters((prev) => ({
+                        ...prev,
+                        selectedDomain: active ? 'ALL' : pill.id,
+                        page: 1,
+                      }))
+                    }
+                    className={`px-2.5 py-1 text-[11px] font-bold cursor-pointer whitespace-nowrap ${
+                      active ? 'clay-btn-coral' : 'clay-pill text-muted hover:text-primary'
+                    }`}
+                  >
+                    {pill.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {((filters.selectedDomain && filters.selectedDomain !== 'ALL') ||
+              (filters.selectedDataFormat && filters.selectedDataFormat !== 'ALL')) && (
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeFilters((prev) => ({
+                    ...prev,
+                    selectedDomain: 'ALL',
+                    selectedDataFormat: 'ALL',
+                    page: 1,
+                  }))
+                }
+                className="text-[11px] font-bold text-accent hover:underline cursor-pointer"
+              >
+                Clear Domain / Format
+              </button>
+            )}
+          </div>
+          </div>
         )}
       </div>
 
@@ -1291,8 +1406,10 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                     const isSolved = solvedSet.has(q.id);
                     const isHighlighted = highlightedQuestionId === q.id;
                     const pattern = q.dsaPattern || 'Arrays & Hashing';
+                    const { domain, dataFormat } = resolveQuestionDomainAndFormat(q);
                     const showClusterHeader =
-                      idx === 0 || pagedItems[idx - 1].subCluster !== entry.subCluster;
+                      filters.sortOrder === 'clustered' &&
+                      (idx === 0 || pagedItems[idx - 1].subCluster !== entry.subCluster);
                     return (
                       <React.Fragment key={q.id}>
                         {showClusterHeader && (
@@ -1396,6 +1513,14 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                                 </>
                               )}
                             </div>
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                              <span className="px-2 py-0.5 rounded-full bg-secondary border border-subtle text-[10px] font-bold text-primary whitespace-nowrap">
+                                {domain.shortLabel}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-canvas border border-subtle text-[10px] font-bold text-accent whitespace-nowrap">
+                                {dataFormat.shortLabel}
+                              </span>
+                            </div>
                           </td>
                           <td className="px-4 py-3 align-middle whitespace-nowrap">
                             <button
@@ -1446,8 +1571,10 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                 const q = entry.question;
                 const isSolved = solvedSet.has(q.id);
                 const isHighlighted = highlightedQuestionId === q.id;
+                const { domain, dataFormat } = resolveQuestionDomainAndFormat(q);
                 const showClusterHeader =
-                  idx === 0 || pagedItems[idx - 1].subCluster !== entry.subCluster;
+                  filters.sortOrder === 'clustered' &&
+                  (idx === 0 || pagedItems[idx - 1].subCluster !== entry.subCluster);
                 return (
                   <React.Fragment key={q.id}>
                     {showClusterHeader && (
@@ -1574,7 +1701,19 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                           </p>
                         )}
 
-                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          <span
+                            title={domain.datasetFlavor}
+                            className="px-2.5 py-0.5 rounded-full bg-secondary border border-subtle text-[10.5px] font-bold text-primary whitespace-nowrap"
+                          >
+                            {domain.label}
+                          </span>
+                          <span
+                            title={dataFormat.formatQuirks}
+                            className="px-2.5 py-0.5 rounded-full bg-canvas border border-subtle text-[10.5px] font-bold text-accent whitespace-nowrap"
+                          >
+                            {dataFormat.label}
+                          </span>
                           <button
                             type="button"
                             onClick={() => onOpenConcept(q.concept)}

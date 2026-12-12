@@ -27,11 +27,24 @@ export interface SqlExecutionResult {
   }>;
 }
 
+export type SqlDialectId = 'standard' | 'bigquery' | 'snowflake';
+
+function prepareSqlForSqlite(sqlQuery: string, _dialect: SqlDialectId): string {
+  // Normalize common BigQuery / Snowflake safe division & IFNULL helpers for SQLite WASM execution
+  let prepared = sqlQuery.replace(
+    /\bSAFE_DIVIDE\s*\(\s*([^,()]+(?:\([^()]*\)[^,()]*)?)\s*,\s*([^()]+(?:\([^()]*\)[^()]*)?)\s*\)/gi,
+    '(CASE WHEN ($2) = 0 THEN NULL ELSE 1.0 * ($1) / ($2) END)'
+  );
+  prepared = prepared.replace(/\bNVL\s*\(/gi, 'COALESCE(');
+  return prepared;
+}
+
 export async function runSqlInBrowser(
   sqlQuery: string,
   datasetId: string = 'ecommerce_orders',
   testCases: IdeTestCase[] = [],
-  customDataset?: DatasetSpec
+  customDataset?: DatasetSpec,
+  sqlDialect: SqlDialectId = 'standard'
 ): Promise<SqlExecutionResult> {
   const start = performance.now();
   try {
@@ -42,7 +55,8 @@ export async function runSqlInBrowser(
     db.run(dataset.ddl);
     db.run(dataset.seedSql);
 
-    let execResults = db.exec(sqlQuery);
+    const executableSql = prepareSqlForSqlite(sqlQuery, sqlDialect);
+    let execResults = db.exec(executableSql);
     const trimmedUpper = sqlQuery.trim().toUpperCase();
     if (
       execResults.length === 0 &&
@@ -104,12 +118,19 @@ export async function runSqlInBrowser(
     };
   } catch (err: unknown) {
     const executionMs = Math.max(1, Math.round(performance.now() - start));
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    let helpfulMsg = rawMsg;
+    if (/\bQUALIFY\b/i.test(sqlQuery) && /syntax/i.test(rawMsg)) {
+      helpfulMsg = `${rawMsg} — Tip: In-browser execution runs on SQLite WASM. BigQuery/Snowflake QUALIFY works in production, or wrap the window expression in a CTE + WHERE to execute live here.`;
+    } else if (/\b(DATE_TRUNC|UNNEST|FLATTEN)\b/i.test(sqlQuery) && /no such|syntax/i.test(rawMsg)) {
+      helpfulMsg = `${rawMsg} — Tip: Use SQLite strftime/substr or CTEs for live WASM execution; BigQuery/Snowflake dialect notes are shown above the editor.`;
+    }
     return {
       success: false,
       columns: [],
       rows: [],
       executionMs,
-      error: err instanceof Error ? err.message : String(err),
+      error: helpfulMsg,
       testResults: testCases.map((tc) => ({
         name: tc.name,
         description: tc.description,

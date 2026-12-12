@@ -136,6 +136,10 @@ import { ModelingWorkspace } from './components/workspaces/ModelingWorkspace';
 import { ConceptualWorkspace } from './components/workspaces/ConceptualWorkspace';
 import { AnimatedConceptDiagram } from './components/visuals/AnimatedConceptDiagram';
 import {
+  buildFivePartQuestionAnatomy,
+  resolveQuestionDomainAndFormat,
+} from './data/industryDomainCatalog';
+import {
   ArrowLeft,
   Bookmark,
   BookOpen,
@@ -145,7 +149,9 @@ import {
   Building2,
   CalendarClock,
   CalendarDays,
+  CalendarPlus,
   Check,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -174,6 +180,7 @@ import {
   Sparkles,
   Sun,
   Terminal,
+  Timer,
   Trophy,
   Type,
   Volume2,
@@ -525,6 +532,28 @@ export default function App() {
   const [lastIdeExecutionSummary, setLastIdeExecutionSummary] = useState('');
   const [voiceActive, setVoiceActive] = useState(false);
   const questionMentorSectionRef = useRef<HTMLDivElement | null>(null);
+  const [timedMockSession, setTimedMockSession] = useState<{
+    active: boolean;
+    finished: boolean;
+    startedAtMs: number;
+    remainingSec: number;
+    questionIds: [string, string];
+    activeSlotIdx: 0 | 1;
+    submittedIds: string[];
+    passedIds: string[];
+    revisionScheduled?: boolean;
+    scoreSummary?: {
+      completedCount: number;
+      passedCount: number;
+      elapsedSec: number;
+      missedEdgeCases: Array<{
+        questionId: string;
+        title: string;
+        trackId: TrackId;
+        edgeCase: string;
+      }>;
+    };
+  } | null>(null);
 
   const effectiveTheme = previewTheme || theme;
   const previewThemeMeta = useMemo(
@@ -770,10 +799,14 @@ export default function App() {
       plainTextDocMode?: boolean;
       questContext?: QuestLevelContext;
       preserveBankScroll?: boolean;
+      preserveTimedMock?: boolean;
       sourceTab?: WorkspaceReturnTab;
     }
   ) => {
     cancelStudyVoice();
+    if (!options?.preserveTimedMock) {
+      setTimedMockSession(null);
+    }
     const resolvedSourceTab: WorkspaceReturnTab =
       options?.sourceTab ||
       (activeTab === 'companywise'
@@ -965,6 +998,9 @@ export default function App() {
           next.selectedPattern !== prev.selectedPattern ||
           next.selectedSubCluster !== prev.selectedSubCluster ||
           next.selectedApproachType !== prev.selectedApproachType ||
+          next.selectedDomain !== prev.selectedDomain ||
+          next.selectedDataFormat !== prev.selectedDataFormat ||
+          next.sortOrder !== prev.sortOrder ||
           next.statusFilter !== prev.statusFilter ||
           next.confidenceFilter !== prev.confidenceFilter ||
           next.selectedDiffs.join('|') !== prev.selectedDiffs.join('|') ||
@@ -989,6 +1025,9 @@ export default function App() {
           next.selectedPattern !== prev.selectedPattern ||
           next.selectedSubCluster !== prev.selectedSubCluster ||
           next.selectedApproachType !== prev.selectedApproachType ||
+          next.selectedDomain !== prev.selectedDomain ||
+          next.selectedDataFormat !== prev.selectedDataFormat ||
+          next.sortOrder !== prev.sortOrder ||
           next.statusFilter !== prev.statusFilter ||
           next.confidenceFilter !== prev.confidenceFilter ||
           next.selectedDiffs.join('|') !== prev.selectedDiffs.join('|') ||
@@ -1101,6 +1140,138 @@ export default function App() {
         codeSnapshot: meta?.codeSnapshot,
       })
     );
+    setTimedMockSession((prev) => {
+      if (!prev || !prev.active || prev.finished || !prev.questionIds.includes(question.id)) {
+        return prev;
+      }
+      const nextSubmitted = prev.submittedIds.includes(question.id)
+        ? prev.submittedIds
+        : [...prev.submittedIds, question.id];
+      const nextPassed =
+        passed && !prev.passedIds.includes(question.id)
+          ? [...prev.passedIds, question.id]
+          : prev.passedIds;
+      return {
+        ...prev,
+        submittedIds: nextSubmitted,
+        passedIds: nextPassed,
+      };
+    });
+  };
+
+  const buildCompletedTimedMock = useCallback(
+    (session: NonNullable<typeof timedMockSession>) => {
+      const elapsedSec = Math.max(0, 45 * 60 - session.remainingSec);
+      const missedEdgeCases: Array<{
+        questionId: string;
+        title: string;
+        trackId: TrackId;
+        edgeCase: string;
+      }> = [];
+
+      session.questionIds.forEach((qid) => {
+        const q = ALL_QUESTIONS.find((item) => item.id === qid);
+        if (!q) return;
+        const anatomy = buildFivePartQuestionAnatomy(q);
+        const passed = session.passedIds.includes(qid);
+        const submitted = session.submittedIds.includes(qid);
+        const cases = anatomy.dataModellingBlueprint.edgeCases;
+        if (!passed) {
+          cases.slice(0, 2).forEach((edgeCase) => {
+            missedEdgeCases.push({
+              questionId: q.id,
+              title: q.title,
+              trackId: q.trackId,
+              edgeCase: submitted ? edgeCase : `[Not Submitted] ${edgeCase}`,
+            });
+          });
+        } else if (cases[0]) {
+          missedEdgeCases.push({
+            questionId: q.id,
+            title: q.title,
+            trackId: q.trackId,
+            edgeCase: `Double-check before interviews: ${cases[0]}`,
+          });
+        }
+      });
+
+      return {
+        ...session,
+        active: true,
+        finished: true,
+        scoreSummary: {
+          completedCount: session.submittedIds.length,
+          passedCount: session.passedIds.length,
+          elapsedSec,
+          missedEdgeCases,
+        },
+      };
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (!timedMockSession || !timedMockSession.active || timedMockSession.finished) return;
+    const timer = window.setInterval(() => {
+      setTimedMockSession((prev) => {
+        if (!prev || !prev.active || prev.finished) return prev;
+        if (prev.remainingSec <= 1) {
+          return buildCompletedTimedMock({ ...prev, remainingSec: 0 });
+        }
+        return { ...prev, remainingSec: prev.remainingSec - 1 };
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [timedMockSession?.active, timedMockSession?.finished, buildCompletedTimedMock]);
+
+  const startFortyFiveMinMock = () => {
+    const sqlPool = ALL_QUESTIONS.filter(
+      (q) =>
+        q.language === 'sql' ||
+        q.trackId === 'sql' ||
+        q.trackId === 'snowflake' ||
+        q.trackId === 'leetcode-sql' ||
+        q.trackId === 'neetcode-sql'
+    );
+    const pyOrModelingPool = ALL_QUESTIONS.filter(
+      (q) =>
+        q.language === 'python' ||
+        q.language === 'pyspark' ||
+        q.workspaceType === 'modeling' ||
+        q.trackId === 'python' ||
+        q.trackId === 'pyspark' ||
+        q.trackId === 'modeling'
+    );
+
+    const q1 =
+      sqlPool[Math.floor(Math.random() * Math.max(1, sqlPool.length))] || activeQuestion;
+    const filteredQ2Pool = pyOrModelingPool.filter((q) => q.id !== q1.id);
+    const q2 =
+      filteredQ2Pool[Math.floor(Math.random() * Math.max(1, filteredQ2Pool.length))] ||
+      ALL_QUESTIONS.find((q) => q.id !== q1.id) ||
+      q1;
+
+    setTimedMockSession({
+      active: true,
+      finished: false,
+      startedAtMs: Date.now(),
+      remainingSec: 45 * 60,
+      questionIds: [q1.id, q2.id],
+      activeSlotIdx: 0,
+      submittedIds: [],
+      passedIds: [],
+    });
+    setQuestionMentorOpen(false);
+    openQuestionInWorkspace(q1, { preserveBankScroll: true, preserveTimedMock: true });
+  };
+
+  const switchTimedMockSlot = (slotIdx: 0 | 1) => {
+    if (!timedMockSession) return;
+    const targetId = timedMockSession.questionIds[slotIdx];
+    const targetQ = ALL_QUESTIONS.find((q) => q.id === targetId);
+    if (!targetQ) return;
+    setTimedMockSession((prev) => (prev ? { ...prev, activeSlotIdx: slotIdx } : prev));
+    openQuestionInWorkspace(targetQ, { preserveBankScroll: true, preserveTimedMock: true });
   };
 
   const handleRecordMock = (record: MockAttemptRecord) => {
@@ -1403,6 +1574,8 @@ export default function App() {
 
     const studySession = getProblemStudySession(activeQuestion);
     const trackMeta = TRACKS.find((t) => t.id === activeQuestion.trackId);
+    const { domain, dataFormat } = resolveQuestionDomainAndFormat(activeQuestion);
+    const fivePart = buildFivePartQuestionAnatomy(activeQuestion);
 
     const userDraft =
       activeQuestion.workspaceType === 'ide'
@@ -1425,6 +1598,16 @@ export default function App() {
       concept: activeQuestion.concept,
       prompt: activeQuestion.prompt,
       activeWorkspaceTab: workspaceMode,
+      domainLabel: domain.label,
+      dataFormatLabel: dataFormat.label,
+      fivePartSummary: {
+        wordByWord: fivePart.wordByWordBreakdown.map(
+          (w) => `${w.phrase}: ${w.meaning} (${w.requirement})`
+        ),
+        grain: fivePart.dataModellingBlueprint.grain,
+        syntaxPattern: fivePart.conceptAndSyntaxGuide.syntaxPattern,
+        engineerSteps: fivePart.engineerApproach.stepByStepPlan,
+      },
       tableSchemas: dataset?.ddl,
       sampleRowsSummary: sampleRowsSummary || undefined,
       userCodeOrQuery: userDraft || undefined,
@@ -1551,6 +1734,7 @@ export default function App() {
 
   const handleReturnFromWorkspace = () => {
     cancelStudyVoice();
+    setTimedMockSession(null);
     setActiveTab(workspaceReturnTab);
   };
 
@@ -2944,18 +3128,28 @@ export default function App() {
                         (q.id === siblingBaseId || q.variantOfId === siblingBaseId)
                     );
 
+                    const isMockLocked = Boolean(
+                      timedMockSession?.active && !timedMockSession.finished
+                    );
+
                     const handleSwitchMode = (nextMode: WorkspaceViewMode) => {
+                      if (isMockLocked && nextMode !== 'solve') {
+                        return;
+                      }
                       if (nextMode !== 'learn') {
                         cancelStudyVoice();
                       }
                       setWorkspaceMode(nextMode);
                     };
 
-                    const switcherItems: Array<{ id: WorkspaceViewMode; label: string }> = [
-                      { id: 'solve', label: 'Solve' },
-                      { id: 'learn', label: 'Learn' },
-                      { id: 'solution', label: 'Solution' },
-                    ];
+                    const switcherItems: Array<{ id: WorkspaceViewMode; label: string }> =
+                      isMockLocked
+                        ? [{ id: 'solve', label: 'Solve' }]
+                        : [
+                            { id: 'solve', label: 'Solve' },
+                            { id: 'learn', label: 'Learn' },
+                            { id: 'solution', label: 'Solution' },
+                          ];
 
                     const backLabel =
                       workspaceReturnTab === 'companywise'
@@ -3073,6 +3267,18 @@ export default function App() {
                           </div>
 
                           <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                            {!isMockLocked && (
+                              <button
+                                type="button"
+                                onClick={startFortyFiveMinMock}
+                                title="Start a locked 45-minute 2-question timed mock (1 SQL + 1 Python/Modeling)"
+                                className="clay-btn-teal px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                              >
+                                <Timer className="w-3.5 h-3.5" />
+                                <span>45-Min Timed Mock</span>
+                              </button>
+                            )}
+
                             <button
                               type="button"
                               onClick={() => {
@@ -3151,7 +3357,7 @@ export default function App() {
                             <div className="flex items-center gap-1 text-[11px]">
                               <button
                                 type="button"
-                                disabled={activeIndex <= 0}
+                                disabled={isMockLocked || activeIndex <= 0}
                                 onClick={() => goNeighborQuestion(-1)}
                                 aria-label="Previous question"
                                 className="clay-pill p-1.5 font-semibold disabled:opacity-40 cursor-pointer"
@@ -3163,7 +3369,7 @@ export default function App() {
                               </span>
                               <button
                                 type="button"
-                                disabled={activeIndex >= trackQuestions.length - 1}
+                                disabled={isMockLocked || activeIndex >= trackQuestions.length - 1}
                                 onClick={() => goNeighborQuestion(1)}
                                 aria-label="Next question"
                                 className="clay-pill p-1.5 font-semibold disabled:opacity-40 cursor-pointer"
@@ -3173,6 +3379,240 @@ export default function App() {
                             </div>
                           </div>
                         </div>
+
+                        {/* 45-Min Timed Mock Live Control Bar / Post-Mock Scorecard */}
+                        {timedMockSession?.active && !timedMockSession.finished && (
+                          <div className="clay-card px-4 py-3 border border-accent/35 flex flex-wrap items-center justify-between gap-3">
+                            <div className="flex flex-wrap items-center gap-2.5">
+                              <span
+                                className={`px-3 py-1 rounded-full font-mono text-xs font-extrabold inline-flex items-center gap-1.5 ${
+                                  timedMockSession.remainingSec <= 180
+                                    ? 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/40'
+                                    : timedMockSession.remainingSec <= 600
+                                    ? 'bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/40'
+                                    : 'bg-accent/15 text-accent border border-accent/35'
+                                }`}
+                              >
+                                <Timer className="w-3.5 h-3.5" />
+                                <span>
+                                  {String(Math.floor(timedMockSession.remainingSec / 60)).padStart(
+                                    2,
+                                    '0'
+                                  )}
+                                  :
+                                  {String(timedMockSession.remainingSec % 60).padStart(2, '0')}
+                                </span>
+                              </span>
+
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {timedMockSession.questionIds.map((qid, slotIdx) => {
+                                  const qObj = ALL_QUESTIONS.find((item) => item.id === qid);
+                                  const isSlotActive = timedMockSession.activeSlotIdx === slotIdx;
+                                  const isSubmitted = timedMockSession.submittedIds.includes(qid);
+                                  const isPassed = timedMockSession.passedIds.includes(qid);
+                                  return (
+                                    <button
+                                      key={qid}
+                                      type="button"
+                                      onClick={() => switchTimedMockSlot(slotIdx as 0 | 1)}
+                                      className={`px-3 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                                        isSlotActive
+                                          ? 'clay-btn-coral'
+                                          : 'clay-pill text-primary hover:text-accent'
+                                      }`}
+                                    >
+                                      <span>
+                                        {slotIdx === 0 ? 'Q1 · SQL' : 'Q2 · Python / Modeling'}
+                                      </span>
+                                      {qObj && (
+                                        <span className="hidden md:inline opacity-80 truncate max-w-[140px]">
+                                          ({qObj.title})
+                                        </span>
+                                      )}
+                                      {isPassed ? (
+                                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                                      ) : isSubmitted ? (
+                                        <Check className="w-3.5 h-3.5 text-amber-500" />
+                                      ) : null}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              <span className="text-[11px] text-muted hidden xl:inline">
+                                Learn &amp; Solution tabs locked during timed round
+                              </span>
+                            </div>
+
+                            <div className="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setTimedMockSession((prev) =>
+                                    prev ? buildCompletedTimedMock(prev) : null
+                                  )
+                                }
+                                className="clay-btn-coral px-3 py-1 text-[11px] font-bold cursor-pointer"
+                              >
+                                Finish &amp; Grade Mock
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setTimedMockSession(null)}
+                                className="clay-pill px-2.5 py-1 text-[11px] font-bold text-muted hover:text-primary cursor-pointer"
+                              >
+                                Exit Mock
+                              </button>
+                            </div>
+                          </div>
+                        )}
+
+                        {timedMockSession?.active &&
+                          timedMockSession.finished &&
+                          timedMockSession.scoreSummary && (
+                            <section
+                              aria-label="Post-Mock Scorecard"
+                              className="clay-card p-5 border border-accent/35 space-y-4 text-xs"
+                            >
+                              <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-subtle">
+                                <div className="space-y-1">
+                                  <div className="flex items-center gap-2">
+                                    <span className="px-2.5 py-0.5 rounded-full bg-accent/15 text-accent text-[10px] font-extrabold uppercase tracking-wide">
+                                      45-Min Mock Complete
+                                    </span>
+                                    <span className="font-mono text-[11px] text-muted">
+                                      Time Used:{' '}
+                                      {String(
+                                        Math.floor(
+                                          timedMockSession.scoreSummary.elapsedSec / 60
+                                        )
+                                      ).padStart(2, '0')}
+                                      :
+                                      {String(
+                                        timedMockSession.scoreSummary.elapsedSec % 60
+                                      ).padStart(2, '0')}{' '}
+                                      / 45:00
+                                    </span>
+                                  </div>
+                                  <h3 className="font-display text-base font-extrabold text-primary">
+                                    Post-Mock Scorecard —{' '}
+                                    {timedMockSession.scoreSummary.passedCount}/2 Passed ·{' '}
+                                    {timedMockSession.scoreSummary.completedCount}/2 Submitted
+                                  </h3>
+                                </div>
+
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      timedMockSession.questionIds.forEach((qid) => {
+                                        const qObj = ALL_QUESTIONS.find((item) => item.id === qid);
+                                        if (!qObj) return;
+                                        const anatomy = buildFivePartQuestionAnatomy(qObj);
+                                        handleScheduleRevisionReminder({
+                                          questionId: qObj.id,
+                                          title: qObj.title,
+                                          trackId: qObj.trackId,
+                                          summary:
+                                            anatomy.dataModellingBlueprint.edgeCases[0] ||
+                                            'Mock edge-case revision',
+                                        });
+                                      });
+                                      setTimedMockSession((prev) =>
+                                        prev ? { ...prev, revisionScheduled: true } : prev
+                                      );
+                                    }}
+                                    className={`px-3.5 py-1.5 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                                      timedMockSession.revisionScheduled
+                                        ? 'clay-pill text-emerald-700 dark:text-emerald-400 border-emerald-500/40'
+                                        : 'clay-btn-teal'
+                                    }`}
+                                  >
+                                    {timedMockSession.revisionScheduled ? (
+                                      <CheckCircle2 className="w-3.5 h-3.5" />
+                                    ) : (
+                                      <CalendarPlus className="w-3.5 h-3.5" />
+                                    )}
+                                    <span>
+                                      {timedMockSession.revisionScheduled
+                                        ? 'Scheduled on Master Calendar ✓'
+                                        : 'Schedule Edge-Case Revision'}
+                                    </span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => setTimedMockSession(null)}
+                                    className="clay-pill px-3 py-1.5 text-[11px] font-bold text-primary cursor-pointer"
+                                  >
+                                    Close Scorecard
+                                  </button>
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                {timedMockSession.questionIds.map((qid, slotIdx) => {
+                                  const qObj = ALL_QUESTIONS.find((item) => item.id === qid);
+                                  if (!qObj) return null;
+                                  const passed = timedMockSession.passedIds.includes(qid);
+                                  const submitted = timedMockSession.submittedIds.includes(qid);
+                                  return (
+                                    <div
+                                      key={qid}
+                                      className="clay-inset p-3.5 flex flex-wrap items-center justify-between gap-2"
+                                    >
+                                      <div className="space-y-0.5">
+                                        <div className="font-bold text-primary">
+                                          {slotIdx === 0 ? 'Q1 (SQL)' : 'Q2 (Python / Modeling)'}:{' '}
+                                          {qObj.title}
+                                        </div>
+                                        <div
+                                          className={`text-[11px] font-bold ${
+                                            passed
+                                              ? 'text-emerald-700 dark:text-emerald-400'
+                                              : submitted
+                                              ? 'text-amber-700 dark:text-amber-400'
+                                              : 'text-rose-700 dark:text-rose-400'
+                                          }`}
+                                        >
+                                          {passed
+                                            ? 'Passed All Core Cases ✓'
+                                            : submitted
+                                            ? 'Submitted (Needs Edge-Case Review)'
+                                            : 'Not Submitted Before Finish'}
+                                        </div>
+                                      </div>
+
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          switchTimedMockSlot(slotIdx as 0 | 1);
+                                          setWorkspaceMode('solution');
+                                        }}
+                                        className="clay-pill px-3 py-1 text-[11px] font-bold text-accent cursor-pointer"
+                                      >
+                                        Review Solution
+                                      </button>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+
+                              <div className="clay-inset p-3.5 space-y-2">
+                                <div className="font-bold text-primary">
+                                  Highlighted Edge Cases &amp; Verification Checklist
+                                </div>
+                                <ul className="space-y-1.5 text-[11px] text-muted">
+                                  {timedMockSession.scoreSummary.missedEdgeCases.map((item, idx) => (
+                                    <li key={idx} className="leading-relaxed">
+                                      <strong className="text-primary">{item.title}:</strong>{' '}
+                                      {item.edgeCase}
+                                    </li>
+                                  ))}
+                                </ul>
+                              </div>
+                            </section>
+                          )}
 
                         <div className="space-y-4">
                           {workspaceMode === 'solve' && (
