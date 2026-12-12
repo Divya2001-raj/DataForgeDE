@@ -32,6 +32,7 @@ import {
   THEME_OPTIONS,
   ThemeOptionMeta,
 } from '../utils/storage';
+import { useAvatarAsset } from '../hooks/useAvatarAsset';
 
 interface ThemeStudioModalProps {
   isOpen: boolean;
@@ -98,6 +99,15 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
   const [backupError, setBackupError] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const avatarFileInputRef = useRef<HTMLInputElement | null>(null);
+  const {
+    avatarUrl,
+    isCustomAvatar,
+    mascotEnabled,
+    uploadAvatarFile,
+    resetToDefaultAvatar,
+    toggleMascotBadge,
+  } = useAvatarAsset();
 
   useEffect(() => {
     if (isOpen) {
@@ -773,6 +783,95 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
                     {backupError}
                   </div>
                 )}
+
+                {/* Profile Avatar & Brand Mascot Customization (persisted in dataforge_de_avatar_v1) */}
+                <div className="rounded-2xl border border-subtle bg-card p-5 flex flex-wrap items-center justify-between gap-4">
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div
+                      className="w-[56px] h-[56px] rounded-full overflow-hidden border border-[var(--rim-highlight)] shrink-0 bg-secondary"
+                      style={{ boxShadow: 'var(--clay-shadow-pill)' }}
+                    >
+                      <img
+                        src={avatarUrl}
+                        alt="Current Profile Avatar"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div
+                      className="w-[38px] h-[38px] rounded-[12px] overflow-hidden border border-[var(--rim-highlight)] shrink-0 bg-secondary"
+                      style={{ boxShadow: 'var(--clay-shadow-pill)' }}
+                      title="Sidebar Brand Badge Preview (38×38)"
+                    >
+                      <img
+                        src={avatarUrl}
+                        alt="Sidebar Mascot Preview"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <h3 className="text-sm font-bold text-primary">
+                        Profile Avatar &amp; Brand Mascot
+                      </h3>
+                      <p className="text-xs text-muted">
+                        Saved in browser localStorage (<span className="font-mono">dataforge_de_avatar_v1</span>) with Cozy Blue-Eyed Husky Puppy default.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <input
+                      ref={avatarFileInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        try {
+                          await uploadAvatarFile(file);
+                          setBackupError(null);
+                          setBackupMessage('Saved custom avatar & brand mascot to localStorage.');
+                        } catch (err) {
+                          setBackupMessage(null);
+                          setBackupError(
+                            err instanceof Error ? err.message : 'Unable to upload avatar image.'
+                          );
+                        } finally {
+                          if (avatarFileInputRef.current) avatarFileInputRef.current.value = '';
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => avatarFileInputRef.current?.click()}
+                      className="btn-tactile px-3.5 py-2 rounded-xl bg-accent text-accent-contrast text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>Upload Custom Image</span>
+                    </button>
+                    {isCustomAvatar && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          resetToDefaultAvatar();
+                          setBackupError(null);
+                          setBackupMessage('Restored default Cozy Blue-Eyed Husky Puppy mascot.');
+                        }}
+                        className="btn-tactile px-3.5 py-2 rounded-xl border border-subtle bg-secondary text-xs font-bold text-primary inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        <span>Reset Husky Default</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => toggleMascotBadge()}
+                      className="btn-tactile px-3 py-2 rounded-xl border border-subtle bg-secondary text-xs font-semibold text-primary cursor-pointer"
+                    >
+                      AI Header Mascot: {mascotEnabled ? 'On' : 'Off'}
+                    </button>
+                  </div>
+                </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div className="rounded-2xl border border-subtle bg-card p-5 flex flex-col justify-between gap-4">

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { ALL_QUESTIONS, QUESTIONS_BY_TRACK } from '../data/questions';
 import {
@@ -10,6 +10,7 @@ import { GOOGLE_DE_16_STAGES } from '../data/careerTracks';
 import { STUDY_PLAN_TASKS } from '../data/studyPlan';
 import { TRACKS } from '../data/tracks';
 import { getResolvedQuestionStatus } from '../utils/storage';
+import { useAvatarAsset } from '../hooks/useAvatarAsset';
 import {
   Question,
   Sm2ReviewItem,
@@ -21,6 +22,7 @@ import {
   Bookmark,
   CalendarClock,
   CalendarDays,
+  Camera,
   Check,
   ChevronDown,
   ChevronRight,
@@ -37,6 +39,7 @@ import {
   Target,
   Terminal,
   TrendingUp,
+  Upload,
 } from 'lucide-react';
 
 interface DashboardViewProps {
@@ -126,7 +129,17 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [selectedRoundId, setSelectedRoundId] = useState<string>('round-1');
   const [expandAllRounds, setExpandAllRounds] = useState(false);
   const [showRoundMenu, setShowRoundMenu] = useState(false);
-  const [avatarImgFailed, setAvatarImgFailed] = useState(false);
+  const [showAvatarMenu, setShowAvatarMenu] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const avatarInputRef = useRef<HTMLInputElement | null>(null);
+  const {
+    avatarUrl,
+    isCustomAvatar,
+    imgFailed: avatarImgFailed,
+    setImgFailed: setAvatarImgFailed,
+    uploadAvatarFile,
+    resetToDefaultAvatar,
+  } = useAvatarAsset();
 
   const solvedSet = useMemo(
     () => new Set(progress.solvedQuestionIds),
@@ -418,49 +431,118 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           className="clay-card p-5 flex flex-col justify-between gap-4"
         >
           {/* Top Profile Row */}
-          <div className="flex items-center gap-3.5">
-            <div className="relative shrink-0">
-              <div
-                className="w-[52px] h-[52px] rounded-full p-0.5 overflow-hidden border border-[var(--rim-highlight)]"
-                style={{
-                  backgroundColor: 'var(--bg-hero)',
-                  boxShadow: 'var(--clay-shadow-pill)',
-                }}
-              >
-                {!avatarImgFailed ? (
-                  <img
-                    src="/src/assets/images/avatar_divya_3d_1796571379183.jpg"
-                    alt="Divya profile avatar"
-                    referrerPolicy="no-referrer"
-                    onError={() => setAvatarImgFailed(true)}
-                    className="w-full h-full object-cover rounded-full"
-                  />
-                ) : (
-                  <div className="w-full h-full rounded-full flex items-center justify-center bg-accent text-accent-contrast font-display font-extrabold text-base">
-                    D
-                  </div>
-                )}
+          <div className="space-y-2.5">
+            <div className="flex items-center gap-3.5">
+              <div className="relative shrink-0 group">
+                <div
+                  className="w-[56px] h-[56px] rounded-full p-0.5 overflow-hidden border border-[var(--rim-highlight)]"
+                  style={{
+                    backgroundColor: 'var(--bg-hero)',
+                    boxShadow: 'var(--clay-shadow-pill)',
+                  }}
+                >
+                  {!avatarImgFailed ? (
+                    <img
+                      src={avatarUrl}
+                      alt="Divya profile avatar"
+                      onError={() => setAvatarImgFailed(true)}
+                      className="w-full h-full object-cover rounded-full"
+                    />
+                  ) : (
+                    <div className="w-full h-full rounded-full flex items-center justify-center bg-accent text-accent-contrast font-display font-extrabold text-base">
+                      D
+                    </div>
+                  )}
+                </div>
+                <span
+                  aria-hidden="true"
+                  title="Online · Local Synced"
+                  className="absolute bottom-0.5 right-0.5 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-[var(--bg-card)]"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAvatarError(null);
+                    setShowAvatarMenu((v) => !v);
+                  }}
+                  title="Customize Avatar / Brand Mascot"
+                  aria-label="Customize Profile Avatar"
+                  className="absolute -top-1 -right-1 w-5 h-5 rounded-full clay-pill flex items-center justify-center text-muted hover:text-accent cursor-pointer opacity-90 hover:opacity-100"
+                >
+                  <Camera className="w-2.5 h-2.5" />
+                </button>
               </div>
-              <span
-                aria-hidden="true"
-                className="absolute bottom-0.5 right-0.5 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-[var(--bg-card)]"
-              />
+
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 text-[10.5px] font-bold text-accent truncate">
+                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                  <span>Active Sprint</span>
+                  <span aria-hidden="true">·</span>
+                  <span>Local Synced</span>
+                </div>
+                <h2 className="font-display text-lg font-extrabold text-primary leading-tight truncate mt-0.5">
+                  Divya
+                </h2>
+                <p className="text-[11px] text-muted truncate">
+                  Data Engineer 360 Workspace
+                </p>
+              </div>
             </div>
 
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 text-[10.5px] font-bold text-accent truncate">
-                <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                <span>Active Sprint</span>
-                <span aria-hidden="true">·</span>
-                <span>Local Synced</span>
+            {showAvatarMenu && (
+              <div className="clay-inset px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <input
+                  ref={avatarInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={async (e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    try {
+                      setAvatarError(null);
+                      await uploadAvatarFile(file);
+                      setShowAvatarMenu(false);
+                    } catch (err) {
+                      setAvatarError(
+                        err instanceof Error ? err.message : 'Unable to save avatar image.'
+                      );
+                    } finally {
+                      if (avatarInputRef.current) avatarInputRef.current.value = '';
+                    }
+                  }}
+                />
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => avatarInputRef.current?.click()}
+                    className="clay-btn-teal px-2.5 py-1 font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Upload className="w-3 h-3" />
+                    <span>Upload Photo</span>
+                  </button>
+                  {isCustomAvatar && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetToDefaultAvatar();
+                        setAvatarError(null);
+                        setShowAvatarMenu(false);
+                      }}
+                      className="clay-pill px-2.5 py-1 font-bold text-muted hover:text-primary inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      <span>Reset Husky</span>
+                    </button>
+                  )}
+                </div>
+                {avatarError && (
+                  <span className="text-rose-600 dark:text-rose-400 font-semibold">
+                    {avatarError}
+                  </span>
+                )}
               </div>
-              <h2 className="font-display text-lg font-extrabold text-primary leading-tight truncate mt-0.5">
-                Divya
-              </h2>
-              <p className="text-[11px] text-muted truncate">
-                Data Engineer 360 Workspace
-              </p>
-            </div>
+            )}
           </div>
 
           {/* Two Side-by-Side Counter Sub-Tiles */}

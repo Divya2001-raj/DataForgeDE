@@ -5,6 +5,7 @@ import {
   QuestionMentorMode,
 } from '../services/aiAgentsService';
 import { StudyNote, TrackId } from '../types/platform';
+import { useAvatarAsset } from '../hooks/useAvatarAsset';
 import {
   BookmarkPlus,
   BookOpen,
@@ -353,6 +354,13 @@ export const QuestionMentorPanel: React.FC<QuestionMentorPanelProps> = ({
   const [activeChipMode, setActiveChipMode] = useState<QuestionMentorMode | null>(null);
   const [savedReplyIds, setSavedReplyIds] = useState<Record<string, boolean>>({});
   const [scheduledReplyIds, setScheduledReplyIds] = useState<Record<string, boolean>>({});
+  const {
+    avatarUrl,
+    mascotEnabled,
+    imgFailed: mascotImgFailed,
+    setImgFailed: setMascotImgFailed,
+    toggleMascotBadge,
+  } = useAvatarAsset();
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const lastConsumedSeqRef = useRef<number>(0);
@@ -437,10 +445,24 @@ export const QuestionMentorPanel: React.FC<QuestionMentorPanelProps> = ({
     >
       {/* Header & Live Question Context Awareness Pills */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-subtle">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <span className="w-7 h-7 rounded-xl bg-accent/15 text-accent flex items-center justify-center shrink-0">
-            <Bot className="w-4 h-4" />
-          </span>
+        <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+          {mascotEnabled && !mascotImgFailed ? (
+            <div
+              className="w-8 h-8 rounded-xl border border-[var(--rim-highlight)] overflow-hidden shrink-0 bg-card"
+              style={{ boxShadow: 'var(--clay-shadow-pill)' }}
+            >
+              <img
+                src={avatarUrl}
+                alt="DataForge AI Mentor Mascot"
+                onError={() => setMascotImgFailed(true)}
+                className="w-full h-full object-cover"
+              />
+            </div>
+          ) : (
+            <span className="w-8 h-8 rounded-xl bg-accent/15 text-accent flex items-center justify-center shrink-0">
+              <Bot className="w-4 h-4" />
+            </span>
+          )}
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
               <h3 className="font-display text-sm font-extrabold text-primary">
@@ -463,6 +485,15 @@ export const QuestionMentorPanel: React.FC<QuestionMentorPanelProps> = ({
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => toggleMascotBadge()}
+            title={mascotEnabled ? 'Switch to Bot icon badge' : 'Show Husky mascot badge'}
+            aria-pressed={mascotEnabled}
+            className="clay-pill px-2 py-1 text-[10.5px] font-bold text-muted hover:text-primary cursor-pointer"
+          >
+            {mascotEnabled ? 'Mascot On' : 'Mascot Off'}
+          </button>
           {messages.length > 0 && (
             <button
               type="button"

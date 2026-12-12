@@ -5,6 +5,7 @@ import {
   buildWorkspaceSnapshot,
 } from '../services/aiAgentsService';
 import { UserProgressState } from '../types/platform';
+import { useAvatarAsset } from '../hooks/useAvatarAsset';
 import {
   ArrowRight,
   BookmarkPlus,
@@ -237,6 +238,13 @@ export const WorkspaceAgentView: React.FC<WorkspaceAgentViewProps> = ({
   const [executedIds, setExecutedIds] = useState<Record<string, boolean>>({});
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const lastQueuedRef = useRef<string | null>(null);
+  const {
+    avatarUrl,
+    mascotEnabled,
+    imgFailed: mascotImgFailed,
+    setImgFailed: setMascotImgFailed,
+    toggleMascotBadge,
+  } = useAvatarAsset();
 
   const snapshot = useMemo(() => buildWorkspaceSnapshot(progress), [progress]);
 
@@ -326,9 +334,23 @@ export const WorkspaceAgentView: React.FC<WorkspaceAgentViewProps> = ({
       <section className={variant === 'page' ? 'clay-card p-5 space-y-4' : 'space-y-3'}>
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-9 h-9 rounded-2xl bg-accent/15 text-accent flex items-center justify-center shrink-0">
-              <Bot className="w-5 h-5" />
-            </span>
+            {mascotEnabled && !mascotImgFailed ? (
+              <div
+                className="w-9 h-9 rounded-2xl border border-[var(--rim-highlight)] overflow-hidden shrink-0 bg-card"
+                style={{ boxShadow: 'var(--clay-shadow-pill)' }}
+              >
+                <img
+                  src={avatarUrl}
+                  alt="DataForge Copilot Mascot"
+                  onError={() => setMascotImgFailed(true)}
+                  className="w-full h-full object-cover"
+                />
+              </div>
+            ) : (
+              <span className="w-9 h-9 rounded-2xl bg-accent/15 text-accent flex items-center justify-center shrink-0">
+                <Bot className="w-5 h-5" />
+              </span>
+            )}
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="font-display text-base sm:text-lg font-extrabold text-primary truncate">
@@ -345,6 +367,15 @@ export const WorkspaceAgentView: React.FC<WorkspaceAgentViewProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => toggleMascotBadge()}
+              title={mascotEnabled ? 'Switch to Bot icon badge' : 'Show Husky mascot badge'}
+              aria-pressed={mascotEnabled}
+              className="clay-pill px-2.5 py-1 text-[10.5px] font-bold text-muted hover:text-primary cursor-pointer"
+            >
+              {mascotEnabled ? 'Mascot On' : 'Mascot Off'}
+            </button>
             {messages.length > 0 && (
               <button
                 type="button"

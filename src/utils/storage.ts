@@ -1517,3 +1517,118 @@ export function sanitizeAiErrorMessage(raw: unknown, fallback = 'AI service is t
 
   return msg.trim();
 }
+
+export const DEFAULT_AVATAR_URL = '/assets/aistudio/Cozy_Blue-Eyed_Husky_Puppy_5ac7ba54.png';
+export const AVATAR_STORAGE_KEY = 'dataforge_de_avatar_v1';
+export const AVATAR_MASCOT_BADGE_KEY = 'dataforge_de_mascot_enabled_v1';
+export const AVATAR_CHANGED_EVENT = 'dataforge-avatar-updated';
+
+export function loadAvatarUrl(): string {
+  try {
+    const raw = localStorage.getItem(AVATAR_STORAGE_KEY);
+    if (raw && (raw.startsWith('data:image/') || raw.startsWith('/'))) {
+      return raw;
+    }
+    return DEFAULT_AVATAR_URL;
+  } catch {
+    return DEFAULT_AVATAR_URL;
+  }
+}
+
+export function saveAvatarUrl(url: string): string {
+  const trimmed = (url || '').trim();
+  const next =
+    trimmed.startsWith('data:image/') || trimmed.startsWith('/')
+      ? trimmed
+      : DEFAULT_AVATAR_URL;
+  try {
+    if (next === DEFAULT_AVATAR_URL) {
+      localStorage.removeItem(AVATAR_STORAGE_KEY);
+    } else {
+      localStorage.setItem(AVATAR_STORAGE_KEY, next);
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent(AVATAR_CHANGED_EVENT, { detail: { avatarUrl: next } }));
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+  return next;
+}
+
+export function resetAvatarUrl(): string {
+  try {
+    localStorage.removeItem(AVATAR_STORAGE_KEY);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent(AVATAR_CHANGED_EVENT, { detail: { avatarUrl: DEFAULT_AVATAR_URL } })
+      );
+    }
+  } catch {
+    // ignore
+  }
+  return DEFAULT_AVATAR_URL;
+}
+
+export function loadMascotEnabled(): boolean {
+  try {
+    const raw = localStorage.getItem(AVATAR_MASCOT_BADGE_KEY);
+    return raw === null ? true : raw === 'true';
+  } catch {
+    return true;
+  }
+}
+
+export function saveMascotEnabled(enabled: boolean): boolean {
+  try {
+    localStorage.setItem(AVATAR_MASCOT_BADGE_KEY, String(enabled));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent(AVATAR_CHANGED_EVENT, { detail: { mascotEnabled: enabled } })
+      );
+    }
+  } catch {
+    // ignore
+  }
+  return enabled;
+}
+
+export function processAvatarImageFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the selected image file.'));
+    reader.onload = () => {
+      const rawDataUrl = typeof reader.result === 'string' ? reader.result : '';
+      if (!rawDataUrl.startsWith('data:image/')) {
+        reject(new Error('Please choose a valid image file (PNG, JPG, WebP, or GIF).'));
+        return;
+      }
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 256;
+        const scale = Math.min(1, maxDim / Math.max(img.width || maxDim, img.height || maxDim));
+        const targetW = Math.max(1, Math.round((img.width || maxDim) * scale));
+        const targetH = Math.max(1, Math.round((img.height || maxDim) * scale));
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.drawImage(img, 0, 0, targetW, targetH);
+            const optimized = canvas.toDataURL('image/webp', 0.88);
+            resolve(optimized.startsWith('data:image/') ? optimized : rawDataUrl);
+            return;
+          }
+        } catch {
+          // fallback to raw data URL
+        }
+        resolve(rawDataUrl);
+      };
+      img.onerror = () => resolve(rawDataUrl);
+      img.src = rawDataUrl;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+

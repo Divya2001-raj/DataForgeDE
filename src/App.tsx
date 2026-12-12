@@ -139,6 +139,7 @@ import {
   buildFivePartQuestionAnatomy,
   resolveQuestionDomainAndFormat,
 } from './data/industryDomainCatalog';
+import { useAvatarAsset } from './hooks/useAvatarAsset';
 import {
   ArrowLeft,
   Bookmark,
@@ -457,7 +458,11 @@ export default function App() {
   const [trackerInitialSubTab, setTrackerInitialSubTab] = useState<
     'tracker' | 'jd-analyzer' | 'knowledge'
   >('tracker');
-  const [avatarImgFailed, setAvatarImgFailed] = useState(false);
+  const {
+    avatarUrl,
+    imgFailed: avatarImgFailed,
+    setImgFailed: setAvatarImgFailed,
+  } = useAvatarAsset();
   const [fontPreset, setFontPreset] = useState<FontPreset>(() => loadFontPreset());
 
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
@@ -1893,9 +1898,19 @@ export default function App() {
               type="button"
               onClick={() => navigateTab('dashboard')}
               title="DataForge DE — Data Engineer 360"
-              className="w-9 h-9 rounded-xl bg-accent text-accent-contrast flex items-center justify-center font-display font-extrabold text-sm shadow-xs cursor-pointer"
+              className="w-[38px] h-[38px] rounded-[12px] bg-card border border-[var(--rim-highlight)] flex items-center justify-center font-display font-extrabold text-sm overflow-hidden cursor-pointer"
+              style={{ boxShadow: 'var(--clay-shadow-pill)' }}
             >
-              DF
+              {!avatarImgFailed ? (
+                <img
+                  src={avatarUrl}
+                  alt="DataForge DE Mascot"
+                  onError={() => setAvatarImgFailed(true)}
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <span className="text-accent">DF</span>
+              )}
             </button>
 
             <div className="w-full space-y-1.5 flex flex-col items-center pt-1 border-t border-subtle/70">
@@ -1987,17 +2002,19 @@ export default function App() {
             onClick={() => navigateTab('dashboard')}
             className="w-full flex items-center gap-2.5 text-left px-1 pt-0.5 cursor-pointer"
           >
-            <div className="w-9 h-9 rounded-xl bg-accent text-accent-contrast flex items-center justify-center shrink-0 shadow-xs overflow-hidden">
+            <div
+              className="w-[38px] h-[38px] rounded-[12px] bg-card border border-[var(--rim-highlight)] flex items-center justify-center shrink-0 overflow-hidden"
+              style={{ boxShadow: 'var(--clay-shadow-pill)' }}
+            >
               {!avatarImgFailed ? (
                 <img
-                  src="/src/assets/images/avatar_divya_3d_1796571379183.jpg"
-                  alt="DataForge DE Logo"
-                  referrerPolicy="no-referrer"
+                  src={avatarUrl}
+                  alt="DataForge DE Husky Mascot"
                   onError={() => setAvatarImgFailed(true)}
                   className="w-full h-full object-cover"
                 />
               ) : (
-                <Database className="w-4 h-4" />
+                <Database className="w-4 h-4 text-accent" />
               )}
             </div>
             <div className="min-w-0">
