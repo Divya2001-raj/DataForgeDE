@@ -61,7 +61,7 @@ const HORIZON_META: Record<
 
 const CATEGORY_BADGE_COLORS: Record<StudyPlanCategory, string> = {
   sql: 'border-sky-500/35 bg-sky-500/12 text-sky-700 dark:text-sky-300',
-  'python-dsa': 'border-violet-500/35 bg-violet-500/12 text-violet-700 dark:text-violet-300',
+  'python-dsa': 'border-indigo-500/35 bg-indigo-500/12 text-indigo-700 dark:text-indigo-300',
   modeling: 'border-emerald-500/35 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
   sysdesign: 'border-amber-500/35 bg-amber-500/12 text-amber-700 dark:text-amber-300',
   'cloud-ai': 'border-pink-500/35 bg-pink-500/12 text-pink-700 dark:text-pink-300',

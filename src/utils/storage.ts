@@ -1429,9 +1429,11 @@ export interface PersistedThemeV2 {
 export interface PersistedThemeV3 extends PersistedThemeV2 {
   palette: string;
   mode: ColorMode;
+  backdrop: CanvasBackdropId;
 }
 
 export function loadThemeV3(): PersistedThemeV3 {
+  const fallbackBackdrop = loadCanvasBackdrop();
   try {
     const rawV3 = localStorage.getItem(THEME_V3_KEY);
     if (rawV3) {
@@ -1441,11 +1443,13 @@ export function loadThemeV3(): PersistedThemeV3 {
           parsed.selectedColorFamily ?? parsed.palette
         );
         const colorMode = resolveColorMode(parsed.colorMode ?? parsed.mode);
+        const backdrop = parsed.backdrop ? resolveCanvasBackdropId(parsed.backdrop) : fallbackBackdrop;
         return {
           selectedColorFamily,
           colorMode,
           palette: getPaletteSlugForFamily(selectedColorFamily),
           mode: colorMode,
+          backdrop,
         };
       }
     }
@@ -1460,6 +1464,7 @@ export function loadThemeV3(): PersistedThemeV3 {
           colorMode,
           palette: getPaletteSlugForFamily(selectedColorFamily),
           mode: colorMode,
+          backdrop: fallbackBackdrop,
         };
       }
     }
@@ -1472,6 +1477,7 @@ export function loadThemeV3(): PersistedThemeV3 {
         colorMode,
         palette: getPaletteSlugForFamily(selectedColorFamily),
         mode: colorMode,
+        backdrop: unified.canvasBackdrop ? resolveCanvasBackdropId(unified.canvasBackdrop) : fallbackBackdrop,
       };
     }
     if (unified?.theme) {
@@ -1481,6 +1487,7 @@ export function loadThemeV3(): PersistedThemeV3 {
         colorMode: parts.mode,
         palette: getPaletteSlugForFamily(parts.familyId),
         mode: parts.mode,
+        backdrop: unified.canvasBackdrop ? resolveCanvasBackdropId(unified.canvasBackdrop) : fallbackBackdrop,
       };
     }
     const legacy = localStorage.getItem(THEME_KEY);
@@ -1491,6 +1498,7 @@ export function loadThemeV3(): PersistedThemeV3 {
         colorMode: parts.mode,
         palette: getPaletteSlugForFamily(parts.familyId),
         mode: parts.mode,
+        backdrop: fallbackBackdrop,
       };
     }
     return {
@@ -1498,6 +1506,7 @@ export function loadThemeV3(): PersistedThemeV3 {
       colorMode: DEFAULT_COLOR_MODE,
       palette: getPaletteSlugForFamily(DEFAULT_COLOR_FAMILY),
       mode: DEFAULT_COLOR_MODE,
+      backdrop: fallbackBackdrop,
     };
   } catch {
     return {
@@ -1505,20 +1514,29 @@ export function loadThemeV3(): PersistedThemeV3 {
       colorMode: DEFAULT_COLOR_MODE,
       palette: getPaletteSlugForFamily(DEFAULT_COLOR_FAMILY),
       mode: DEFAULT_COLOR_MODE,
+      backdrop: fallbackBackdrop,
     };
   }
 }
 
 export function saveThemeV3(
   selectedColorFamily: ColorFamilyId,
-  colorMode: ColorMode
+  colorMode: ColorMode,
+  backdrop?: CanvasBackdropId
 ): void {
   try {
     const resolvedTheme = getThemeIdForFamilyAndMode(selectedColorFamily, colorMode);
     const palette = getPaletteSlugForFamily(selectedColorFamily);
+    const resolvedBackdrop = backdrop ? resolveCanvasBackdropId(backdrop) : loadCanvasBackdrop();
     localStorage.setItem(
       THEME_V3_KEY,
-      JSON.stringify({ selectedColorFamily, colorMode, palette, mode: colorMode })
+      JSON.stringify({
+        palette,
+        mode: colorMode,
+        backdrop: resolvedBackdrop,
+        selectedColorFamily,
+        colorMode,
+      })
     );
     localStorage.setItem(
       THEME_V2_KEY,
@@ -1529,6 +1547,7 @@ export function saveThemeV3(
       theme: resolvedTheme,
       selectedColorFamily,
       colorMode,
+      canvasBackdrop: resolvedBackdrop,
     });
   } catch {
     // ignore

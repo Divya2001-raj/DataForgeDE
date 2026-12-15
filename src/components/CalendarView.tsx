@@ -133,8 +133,8 @@ const KIND_STYLES: Record<
     label: 'SM-2 Review',
   },
   mock: {
-    dotColor: '#8B5CF6',
-    pillBg: 'bg-violet-500/15 text-violet-700 dark:text-violet-300 border-violet-500/30',
+    dotColor: 'var(--accent-primary)',
+    pillBg: 'bg-[var(--accent-soft-bg)] text-accent border-[var(--accent-soft-border)]',
     label: 'Mock Loop',
   },
   job: {
@@ -1235,7 +1235,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </div>
             <div className="clay-inset p-2">
               <div className="font-mono font-extrabold text-primary flex items-center justify-center gap-1">
-                <Trophy className="w-3 h-3 text-violet-600 dark:text-violet-400" />
+                <Trophy className="w-3 h-3 text-accent" />
                 {progress.mockHistory.length}
               </div>
               <div className="text-muted font-semibold mt-0.5">Mocks</div>

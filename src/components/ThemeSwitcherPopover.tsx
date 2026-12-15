@@ -193,8 +193,8 @@ export const ThemeSwitcherPopover: React.FC<ThemeSwitcherPopoverProps> = ({
                     onClick={() => onSelectCanvasBackdrop(opt.id)}
                     className={`px-2 py-1.5 rounded-xl text-[10.5px] font-bold border transition-all cursor-pointer truncate ${
                       active
-                        ? 'clay-pill-active border-accent/60 text-primary'
-                        : 'bg-secondary/65 border-subtle text-muted hover:text-primary hover:border-accent/50'
+                        ? 'clay-pill-active text-primary border-[var(--accent-primary)] bg-[var(--accent-soft-bg)]'
+                        : 'bg-[var(--bg-surface-muted)] border-[var(--border-hairline)] text-muted hover:text-primary hover:border-[var(--accent-primary)]'
                     }`}
                   >
                     {opt.shortLabel}
@@ -229,14 +229,15 @@ export const ThemeSwitcherPopover: React.FC<ThemeSwitcherPopoverProps> = ({
                   <button
                     key={fam.id}
                     type="button"
+                    data-palette-option={fam.paletteSlug}
+                    aria-pressed={isSelected}
                     onClick={() => {
                       onSelectColorFamily(fam.id);
-                      onClose();
                     }}
                     className={`w-full px-2.5 py-2 rounded-2xl text-left flex items-center justify-between gap-2 transition-all cursor-pointer border ${
                       isSelected
-                        ? 'clay-pill-active font-bold border-accent/50'
-                        : 'bg-secondary/65 border-subtle hover:border-accent/60 text-primary'
+                        ? 'clay-pill-active font-bold border-[var(--accent-primary)] bg-[var(--accent-soft-bg)] text-primary'
+                        : 'bg-[var(--bg-surface-muted)] border-[var(--border-hairline)] hover:border-[var(--accent-primary)] text-primary'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -274,7 +275,7 @@ export const ThemeSwitcherPopover: React.FC<ThemeSwitcherPopoverProps> = ({
                     </div>
 
                     <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-card border border-subtle text-muted">
+                      <span className="px-1.5 py-0.5 rounded-full text-[9px] font-bold bg-[var(--bg-surface)] border border-[var(--border-hairline)] text-muted">
                         {activeMeta.isDark ? 'Dark' : 'Light'}
                       </span>
                       {isSelected && <Check className="w-3.5 h-3.5 text-accent shrink-0" />}

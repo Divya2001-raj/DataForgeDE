@@ -104,19 +104,25 @@ export interface ThemeOptionMeta {
   frame: string;
   canvas: string;
   surface: string;
+  surfaceMuted: string;
   elevated: string;
   card: string;
   sidebar: string;
   secondary: string;
   border: string;
+  borderHairline: string;
   text: string;
   textSecondary: string;
   accent: string;
+  accentHover: string;
   accentInk: string;
   accentContrast: string;
+  accentSoftBg: string;
+  accentSoftBorder: string;
   secondaryAccent: string;
   exploreContrast: string;
   dotGridColor: string;
+  backdropTint: string;
   shellGrad: string;
   asideGrad: string;
   activePill: string;
@@ -184,7 +190,7 @@ function mixHex(hexA: string, hexB: string, weightB: number): string {
 
 function hexToRgba(hex: string, alpha: number): string {
   const clean = hex.replace('#', '');
-  if (clean.length !== 6) return `rgba(181, 126, 220, ${alpha})`;
+  if (clean.length !== 6) return `rgba(124, 77, 255, ${alpha})`;
   const r = parseInt(clean.slice(0, 2), 16);
   const g = parseInt(clean.slice(2, 4), 16);
   const b = parseInt(clean.slice(4, 6), 16);
@@ -258,15 +264,21 @@ interface ThemeSeed {
   secondary: string;
   text: string;
   accent: string;
+  surfaceOverride?: string;
+  surfaceMutedOverride?: string;
   cardOverride?: string;
   sidebarOverride?: string;
   borderOverride?: string;
   textSecondaryOverride?: string;
+  accentHoverOverride?: string;
   accentInkOverride?: string;
   accentContrastOverride?: string;
+  accentSoftBgOverride?: string;
+  accentSoftBorderOverride?: string;
   secondaryAccentOverride?: string;
   shadowOverride?: string;
   dotGridColorOverride?: string;
+  backdropTintOverride?: string;
 }
 
 function buildTheme(seed: ThemeSeed): ThemeOptionMeta {
@@ -286,41 +298,52 @@ function buildTheme(seed: ThemeSeed): ThemeOptionMeta {
     secondary,
     text,
     accent,
+    surfaceOverride,
+    surfaceMutedOverride,
     cardOverride,
     sidebarOverride,
     borderOverride,
     textSecondaryOverride,
+    accentHoverOverride,
     accentInkOverride,
     accentContrastOverride,
+    accentSoftBgOverride,
+    accentSoftBorderOverride,
     secondaryAccentOverride,
     shadowOverride,
     dotGridColorOverride,
+    backdropTintOverride,
   } = seed;
 
   const paletteSlug = getPaletteSlugForFamily(familyId);
 
   if (isDark) {
     const outerFrame = bg;
-    const surface = mixHex(bg, secondary, 0.32);
-    const card = cardOverride || mixHex(bg, secondary, 0.36);
-    const elevated = mixHex(card, secondary, 0.38);
-    const sidebar = sidebarOverride || mixHex(bg, card, 0.55);
+    const card = cardOverride || surfaceOverride || mixHex(bg, secondary, 0.36);
+    const surface = surfaceOverride || card;
+    const surfaceMuted = surfaceMutedOverride || secondary;
+    const elevated = mixHex(card, secondary, 0.45);
+    const sidebar = sidebarOverride || card;
     const border = borderOverride || mixHex(secondary, text, 0.14);
     const textSecondary = textSecondaryOverride || mixHex(text, bg, 0.36);
-    const heroBg = secondary;
+    const heroBg = surfaceMuted;
     const stripBg = mixHex(bg, secondary, 0.42);
-    const activePill = secondary;
-    const pillBg = elevated;
+    const activePill = surfaceMuted;
+    const pillBg = surface;
     const chartBg = card;
     const secondaryAccent = secondaryAccentOverride || primary;
+    const accentHover = accentHoverOverride || shiftHex(accent, 12);
     const accentInk =
-      accentInkOverride || ensureReadableAccentInk(accent, secondary, true);
+      accentInkOverride || ensureReadableAccentInk(accent, card, true);
     const accentContrast =
-      accentContrastOverride || computeContrastInk(accent, '#0E0E10');
-    const exploreContrast = computeContrastInk(secondaryAccent, '#0E0E10');
-    const dotGridColor = dotGridColorOverride || hexToRgba(accent, 0.08);
+      accentContrastOverride || computeContrastInk(accent, bg);
+    const accentSoftBg = accentSoftBgOverride || hexToRgba(accent, 0.14);
+    const accentSoftBorder = accentSoftBorderOverride || hexToRgba(accent, 0.34);
+    const exploreContrast = computeContrastInk(secondaryAccent, bg);
+    const dotGridColor = dotGridColorOverride || hexToRgba(accent, 0.1);
+    const backdropTint = backdropTintOverride || hexToRgba(accent, 0.045);
     const kpi1 = mixHex(card, secondary, 0.34);
-    const kpi2 = secondary;
+    const kpi2 = surfaceMuted;
     const kpi3 = mixHex(card, secondary, 0.24);
     const kpi4 = mixHex(card, secondary, 0.42);
     return {
@@ -336,25 +359,31 @@ function buildTheme(seed: ThemeSeed): ThemeOptionMeta {
       isDark: true,
       featuredClay,
       primaryColor: primary,
-      secondaryColor: secondary,
+      secondaryColor: surfaceMuted,
       outerFrame,
       stripBg,
       frame: bg,
       canvas: bg,
       surface,
+      surfaceMuted,
       elevated,
       card,
       sidebar,
-      secondary,
+      secondary: surfaceMuted,
       border,
+      borderHairline: border,
       text,
       textSecondary,
       accent,
+      accentHover,
       accentInk,
       accentContrast,
+      accentSoftBg,
+      accentSoftBorder,
       secondaryAccent,
       exploreContrast,
       dotGridColor,
+      backdropTint,
       shellGrad: bg,
       asideGrad: sidebar,
       activePill,
@@ -368,32 +397,38 @@ function buildTheme(seed: ThemeSeed): ThemeOptionMeta {
       kpi3,
       kpi4,
       shadow: shadowOverride || '0 1px 3px rgba(0, 0, 0, 0.28)',
-      palette: [bg, primary, secondary, text, accent],
+      palette: [bg, card, surfaceMuted, text, accent],
     };
   }
 
   const outerFrame = bg;
-  const surface = mixHex(bg, secondary, 0.35);
   const card = cardOverride || '#FFFFFF';
-  const elevated = '#FFFFFF';
-  const sidebar = sidebarOverride || mixHex(bg, '#FFFFFF', 0.55);
+  const surface = surfaceOverride || card;
+  const surfaceMuted = surfaceMutedOverride || secondary;
+  const elevated = surface;
+  const sidebar = sidebarOverride || surface;
   const border = borderOverride || mixHex(secondary, text, 0.14);
-  const textSecondary = textSecondaryOverride || mixHex(text, bg, 0.30);
-  const heroBg = secondary;
-  const stripBg = mixHex(secondary, bg, 0.38);
-  const activePill = '#FFFFFF';
-  const pillBg = elevated;
+  const textSecondary = textSecondaryOverride || mixHex(text, bg, 0.3);
+  const heroBg = surfaceMuted;
+  const stripBg = mixHex(surfaceMuted, bg, 0.38);
+  const activePill = surface;
+  const pillBg = surface;
   const chartBg = card;
   const secondaryAccent = secondaryAccentOverride || mixHex(accent, text, 0.14);
+  const accentHover = accentHoverOverride || shiftHex(accent, -14);
   const accentInk =
-    accentInkOverride || ensureReadableAccentInk(accent, secondary, false);
-  const accentContrast = accentContrastOverride || computeContrastInk(accent, '#141416');
+    accentInkOverride || ensureReadableAccentInk(accent, card, false);
+  const accentContrast =
+    accentContrastOverride || computeContrastInk(accent, '#141416');
+  const accentSoftBg = accentSoftBgOverride || surfaceMuted;
+  const accentSoftBorder = accentSoftBorderOverride || hexToRgba(accent, 0.32);
   const exploreContrast = computeContrastInk(secondaryAccent, '#141416');
-  const dotGridColor = dotGridColorOverride || hexToRgba(accent, 0.08);
-  const kpi1 = mixHex(bg, secondary, 0.52);
-  const kpi2 = secondary;
-  const kpi3 = mixHex(bg, '#EFEAD8', 0.35);
-  const kpi4 = mixHex(bg, '#E8EDF2', 0.38);
+  const dotGridColor = dotGridColorOverride || hexToRgba(accent, 0.11);
+  const backdropTint = backdropTintOverride || hexToRgba(accent, 0.04);
+  const kpi1 = mixHex(bg, surfaceMuted, 0.6);
+  const kpi2 = surfaceMuted;
+  const kpi3 = mixHex(bg, surfaceMuted, 0.4);
+  const kpi4 = mixHex(bg, surfaceMuted, 0.8);
 
   return {
     id,
@@ -408,25 +443,31 @@ function buildTheme(seed: ThemeSeed): ThemeOptionMeta {
     isDark: false,
     featuredClay,
     primaryColor: primary,
-    secondaryColor: secondary,
+    secondaryColor: surfaceMuted,
     outerFrame,
     stripBg,
     frame: bg,
     canvas: bg,
     surface,
+    surfaceMuted,
     elevated,
     card,
     sidebar,
-    secondary,
+    secondary: surfaceMuted,
     border,
+    borderHairline: border,
     text,
     textSecondary,
     accent,
+    accentHover,
     accentInk,
     accentContrast,
+    accentSoftBg,
+    accentSoftBorder,
     secondaryAccent,
     exploreContrast,
     dotGridColor,
+    backdropTint,
     shellGrad: bg,
     asideGrad: sidebar,
     activePill,
@@ -440,7 +481,7 @@ function buildTheme(seed: ThemeSeed): ThemeOptionMeta {
     kpi3,
     kpi4,
     shadow: shadowOverride || '0 1px 3px rgba(15, 23, 42, 0.04)',
-    palette: [bg, primary, secondary, text, accent],
+    palette: [bg, card, surfaceMuted, text, accent],
   };
 }
 
@@ -453,15 +494,21 @@ interface ColorFamilySeed {
   featuredClay?: boolean;
   light: {
     bg: string;
+    surfaceOverride?: string;
+    surfaceMutedOverride?: string;
     cardOverride?: string;
     sidebarOverride?: string;
     borderOverride?: string;
     textSecondaryOverride?: string;
+    accentHoverOverride?: string;
     accentInkOverride?: string;
     accentContrastOverride?: string;
+    accentSoftBgOverride?: string;
+    accentSoftBorderOverride?: string;
     secondaryAccentOverride?: string;
     shadowOverride?: string;
     dotGridColorOverride?: string;
+    backdropTintOverride?: string;
     primary: string;
     secondary: string;
     text: string;
@@ -470,15 +517,21 @@ interface ColorFamilySeed {
   };
   dark: {
     bg: string;
+    surfaceOverride?: string;
+    surfaceMutedOverride?: string;
     cardOverride?: string;
     sidebarOverride?: string;
     borderOverride?: string;
     textSecondaryOverride?: string;
+    accentHoverOverride?: string;
     accentInkOverride?: string;
     accentContrastOverride?: string;
+    accentSoftBgOverride?: string;
+    accentSoftBorderOverride?: string;
     secondaryAccentOverride?: string;
     shadowOverride?: string;
     dotGridColorOverride?: string;
+    backdropTintOverride?: string;
     primary: string;
     secondary: string;
     text: string;
@@ -493,39 +546,52 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     name: 'Lavender',
     collection: 'violet',
     collectionLabel: 'Matte Lavender',
-    tagline: 'Soft pale lavender canvas (#F7F4FC), crisp white cards & matte #B57EDC accent (Default)',
+    tagline: 'Soft pale lavender canvas (#F6F3FB), white Bento cards & matte #7C4DFF accent (Default)',
     featuredClay: true,
     light: {
-      bg: '#F7F4FC',
+      bg: '#F6F3FB',
+      surfaceOverride: '#FFFFFF',
+      surfaceMutedOverride: '#EFEAF8',
       cardOverride: '#FFFFFF',
-      sidebarOverride: '#FCFAFF',
-      borderOverride: '#E5D9F2',
+      sidebarOverride: '#FFFFFF',
+      borderOverride: '#E4DCF3',
       textSecondaryOverride: '#5B5670',
-      accentInkOverride: '#7E44AD',
-      accentContrastOverride: '#1B1226',
-      secondaryAccentOverride: '#7E44AD',
+      accentHoverOverride: '#6A3CEB',
+      accentInkOverride: '#683CE0',
+      accentContrastOverride: '#FFFFFF',
+      accentSoftBgOverride: '#EFEAF8',
+      accentSoftBorderOverride: '#D8CBEF',
+      secondaryAccentOverride: '#683CE0',
       shadowOverride: '0 1px 3px rgba(30, 20, 45, 0.05)',
-      dotGridColorOverride: 'rgba(181, 126, 220, 0.14)',
-      primary: '#8E5BB8',
-      secondary: '#F1E9F9',
+      dotGridColorOverride: 'rgba(124, 77, 255, 0.13)',
+      backdropTintOverride: 'rgba(124, 77, 255, 0.04)',
+      primary: '#7C4DFF',
+      secondary: '#EFEAF8',
       text: '#1E1B2E',
-      accent: '#B57EDC',
-      tag: 'Default Light Lavender (#F7F4FC), white cards, #E5D9F2 hairlines & #B57EDC accent',
+      accent: '#7C4DFF',
+      tag: 'Default Light Lavender (#F6F3FB), white cards & matte #7C4DFF accent',
     },
     dark: {
-      bg: '#12101B',
-      cardOverride: '#191724',
-      sidebarOverride: '#151320',
-      borderOverride: '#2D2842',
+      bg: '#110E1A',
+      surfaceOverride: '#191526',
+      surfaceMutedOverride: '#231E35',
+      cardOverride: '#191526',
+      sidebarOverride: '#191526',
+      borderOverride: '#2E2745',
       textSecondaryOverride: '#A7A0C2',
+      accentHoverOverride: '#C18EE6',
       accentInkOverride: '#C99EEB',
       accentContrastOverride: '#14101D',
+      accentSoftBgOverride: 'rgba(181, 126, 220, 0.16)',
+      accentSoftBorderOverride: 'rgba(181, 126, 220, 0.36)',
       secondaryAccentOverride: '#9B76C9',
-      primary: '#B59CE0',
-      secondary: '#221F2E',
+      dotGridColorOverride: 'rgba(181, 126, 220, 0.10)',
+      backdropTintOverride: 'rgba(181, 126, 220, 0.045)',
+      primary: '#B57EDC',
+      secondary: '#231E35',
       text: '#ECEAF4',
       accent: '#B57EDC',
-      tag: 'Deep matte plum-slate canvas (#12101B) & muted lavender (#B57EDC)',
+      tag: 'Deep matte plum-slate canvas (#110E1A), #191526 cards & #B57EDC accent',
     },
   },
   {
@@ -533,38 +599,52 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     name: 'Noir Monochrome',
     collection: 'monochrome',
     collectionLabel: 'Black & White',
-    tagline: 'Crisp Swiss monochrome light (#F6F6F7) & matte charcoal-black (#0E0E10) dark UI',
+    tagline: 'Crisp Swiss Black & White (#F4F4F5 light / #0D0D0F dark)',
     featuredClay: true,
     light: {
-      bg: '#F6F6F7',
+      bg: '#F4F4F5',
+      surfaceOverride: '#FFFFFF',
+      surfaceMutedOverride: '#ECECEF',
       cardOverride: '#FFFFFF',
-      sidebarOverride: '#FAFAFB',
+      sidebarOverride: '#FFFFFF',
       borderOverride: '#E4E4E7',
       textSecondaryOverride: '#52525B',
-      accentInkOverride: '#111111',
+      accentHoverOverride: '#27272A',
+      accentInkOverride: '#18181B',
       accentContrastOverride: '#FFFFFF',
+      accentSoftBgOverride: '#ECECEF',
+      accentSoftBorderOverride: '#D4D4D8',
       secondaryAccentOverride: '#27272A',
       shadowOverride: '0 1px 3px rgba(17, 17, 17, 0.05)',
-      primary: '#52525B',
-      secondary: '#ECECEE',
-      text: '#111111',
-      accent: '#111111',
-      tag: 'Crisp Black & White (#F6F6F7 canvas, #FFFFFF cards, #111111 ink & buttons)',
+      dotGridColorOverride: 'rgba(24, 24, 27, 0.10)',
+      backdropTintOverride: 'rgba(24, 24, 27, 0.04)',
+      primary: '#18181B',
+      secondary: '#ECECEF',
+      text: '#18181B',
+      accent: '#18181B',
+      tag: 'Black & White (#F4F4F5 canvas, #FFFFFF cards, #18181B buttons & pills)',
     },
     dark: {
-      bg: '#0E0E10',
-      cardOverride: '#17171A',
-      sidebarOverride: '#121215',
-      borderOverride: '#27272A',
+      bg: '#0D0D0F',
+      surfaceOverride: '#16161A',
+      surfaceMutedOverride: '#202026',
+      cardOverride: '#16161A',
+      sidebarOverride: '#16161A',
+      borderOverride: '#2A2A32',
       textSecondaryOverride: '#A1A1AA',
-      accentInkOverride: '#FAFAFA',
-      accentContrastOverride: '#0E0E10',
+      accentHoverOverride: '#FFFFFF',
+      accentInkOverride: '#F4F4F5',
+      accentContrastOverride: '#0D0D0F',
+      accentSoftBgOverride: 'rgba(244, 244, 245, 0.12)',
+      accentSoftBorderOverride: 'rgba(244, 244, 245, 0.28)',
       secondaryAccentOverride: '#E4E4E7',
-      primary: '#D4D4D8',
-      secondary: '#202024',
-      text: '#FAFAFA',
-      accent: '#FAFAFA',
-      tag: 'Matte charcoal-black (#0E0E10 canvas, #17171A cards, #FAFAFA ink & buttons)',
+      dotGridColorOverride: 'rgba(244, 244, 245, 0.08)',
+      backdropTintOverride: 'rgba(244, 244, 245, 0.04)',
+      primary: '#F4F4F5',
+      secondary: '#202026',
+      text: '#F4F4F5',
+      accent: '#F4F4F5',
+      tag: 'Matte Noir (#0D0D0F canvas, #16161A cards, #F4F4F5 buttons & #0D0D0F text)',
     },
   },
   {
@@ -572,238 +652,332 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     name: 'Soft Blush Pink',
     collection: 'pink',
     collectionLabel: 'Matte Blush',
-    tagline: 'Calm rose-blush paper daylight & muted dusty-mauve dark mode',
+    tagline: 'Calm blush paper (#FAF3F5) & matte rose-plum dark mode (#171014)',
     featuredClay: true,
     light: {
-      bg: '#FBF7F8',
+      bg: '#FAF3F5',
+      surfaceOverride: '#FFFFFF',
+      surfaceMutedOverride: '#F6E6EB',
       cardOverride: '#FFFFFF',
-      sidebarOverride: '#FDFBFC',
-      borderOverride: '#EEDCE2',
-      primary: '#C97B8F',
-      secondary: '#F7EBEE',
-      text: '#3A282E',
-      accent: '#AE526B',
-      tag: 'Matte blush paper (#FBF7F8), soft rose tint & dusty berry (#AE526B)',
+      sidebarOverride: '#FFFFFF',
+      borderOverride: '#EDD8DF',
+      textSecondaryOverride: '#745F66',
+      accentContrastOverride: '#FFFFFF',
+      accentSoftBgOverride: '#F6E6EB',
+      accentSoftBorderOverride: '#E7C7D2',
+      primary: '#B55D79',
+      secondary: '#F6E6EB',
+      text: '#3A232B',
+      accent: '#B55D79',
+      tag: 'Blush paper (#FAF3F5), #F6E6EB soft tint & matte rose (#B55D79)',
     },
     dark: {
-      bg: '#181215',
-      cardOverride: '#20181C',
-      sidebarOverride: '#1C1518',
-      borderOverride: '#36272E',
-      primary: '#DF9EAE',
-      secondary: '#281D21',
-      text: '#F4EAEF',
-      accent: '#D48A9E',
-      tag: 'Pink & Midnight: deep cocoa-plum canvas with muted rose (#D48A9E)',
+      bg: '#171014',
+      surfaceOverride: '#21171C',
+      surfaceMutedOverride: '#2B1E25',
+      cardOverride: '#21171C',
+      sidebarOverride: '#21171C',
+      borderOverride: '#3A2932',
+      textSecondaryOverride: '#B09BA4',
+      accentContrastOverride: '#171014',
+      accentSoftBgOverride: 'rgba(226, 141, 168, 0.14)',
+      accentSoftBorderOverride: 'rgba(226, 141, 168, 0.34)',
+      primary: '#E28DA8',
+      secondary: '#2B1E25',
+      text: '#F5EAF0',
+      accent: '#E28DA8',
+      tag: 'Matte rose-plum night (#171014), #21171C cards & #E28DA8 accent',
     },
   },
   {
     id: 'crimson-obsidian',
     name: 'Crimson & Obsidian',
     collection: 'red',
-    collectionLabel: 'Matte Brick',
-    tagline: 'Editorial porcelain brick-rose & matte obsidian crimson',
+    collectionLabel: 'Matte Crimson',
+    tagline: 'Editorial porcelain crimson (#F9F3F4) & matte obsidian (#140D0E)',
     featuredClay: true,
     light: {
-      bg: '#FBF7F7',
+      bg: '#F9F3F4',
+      surfaceOverride: '#FFFFFF',
+      surfaceMutedOverride: '#F5E5E7',
       cardOverride: '#FFFFFF',
-      sidebarOverride: '#FDFBFB',
-      borderOverride: '#EEDADA',
-      primary: '#BA5661',
-      secondary: '#F6E9EB',
-      text: '#361A1E',
-      accent: '#A63A46',
-      tag: 'Warm porcelain canvas (#FBF7F7) with muted brick-crimson (#A63A46)',
+      sidebarOverride: '#FFFFFF',
+      borderOverride: '#ECD6D9',
+      textSecondaryOverride: '#70585B',
+      accentContrastOverride: '#FFFFFF',
+      accentSoftBgOverride: '#F5E5E7',
+      accentSoftBorderOverride: '#E5C3C7',
+      primary: '#A8323D',
+      secondary: '#F5E5E7',
+      text: '#36171B',
+      accent: '#A8323D',
+      tag: 'Porcelain canvas (#F9F3F4) with matte crimson (#A8323D)',
     },
     dark: {
-      bg: '#161011',
-      cardOverride: '#201719',
-      sidebarOverride: '#1B1315',
-      borderOverride: '#382528',
-      primary: '#DBA0A7',
-      secondary: '#2B1B1E',
-      text: '#F5EAEC',
-      accent: '#CF6A75',
-      tag: 'Matte obsidian espresso (#161011) with calm dusty crimson (#CF6A75)',
+      bg: '#140D0E',
+      surfaceOverride: '#1E1416',
+      surfaceMutedOverride: '#291B1E',
+      cardOverride: '#1E1416',
+      sidebarOverride: '#1E1416',
+      borderOverride: '#392529',
+      textSecondaryOverride: '#A99B9D',
+      accentContrastOverride: '#140D0E',
+      accentSoftBgOverride: 'rgba(224, 108, 117, 0.15)',
+      accentSoftBorderOverride: 'rgba(224, 108, 117, 0.34)',
+      primary: '#E06C75',
+      secondary: '#291B1E',
+      text: '#F6EAEB',
+      accent: '#E06C75',
+      tag: 'Matte obsidian (#140D0E), #1E1416 cards & calm crimson (#E06C75)',
     },
   },
   {
     id: 'coquette-rose',
     name: 'Coquette Rose',
     collection: 'pink',
-    collectionLabel: 'Matte Rose',
-    tagline: 'Muted peony paper & dusty rosewood midnight',
+    collectionLabel: 'Matte Rose-Berry',
+    tagline: 'Muted peony paper (#FBF4F7) & dusty rosewood midnight (#181015)',
     featuredClay: true,
     light: {
-      bg: '#FAF5F7',
+      bg: '#FBF4F7',
+      surfaceOverride: '#FFFFFF',
+      surfaceMutedOverride: '#F6E6ED',
       cardOverride: '#FFFFFF',
-      sidebarOverride: '#FDFBFC',
-      borderOverride: '#EBD7DF',
-      primary: '#C77E9B',
-      secondary: '#F5E8EE',
-      text: '#3E2430',
-      accent: '#A85376',
-      tag: 'Muted peony paper (#FAF5F7) & calm dusty rose (#A85376)',
+      sidebarOverride: '#FFFFFF',
+      borderOverride: '#EDD7E1',
+      textSecondaryOverride: '#755E68',
+      accentSoftBgOverride: '#F6E6ED',
+      accentSoftBorderOverride: '#E6C6D5',
+      primary: '#C2648A',
+      secondary: '#F6E6ED',
+      text: '#3D222E',
+      accent: '#C2648A',
+      tag: 'Peony paper (#FBF4F7) & matte rose-berry (#C2648A)',
     },
     dark: {
-      bg: '#171115',
-      cardOverride: '#21181E',
-      sidebarOverride: '#1C1419',
-      borderOverride: '#382832',
-      primary: '#DDA2B9',
-      secondary: '#2B1E26',
-      text: '#F5EBF0',
-      accent: '#CE8BA5',
-      tag: 'Matte rosewood night (#171115) with soft muted mauve (#CE8BA5)',
+      bg: '#181015',
+      surfaceOverride: '#23171F',
+      surfaceMutedOverride: '#2E1F29',
+      cardOverride: '#23171F',
+      sidebarOverride: '#23171F',
+      borderOverride: '#3D2936',
+      textSecondaryOverride: '#AC9BA5',
+      accentContrastOverride: '#181015',
+      accentSoftBgOverride: 'rgba(232, 146, 181, 0.14)',
+      accentSoftBorderOverride: 'rgba(232, 146, 181, 0.34)',
+      primary: '#E892B5',
+      secondary: '#2E1F29',
+      text: '#F6EBF0',
+      accent: '#E892B5',
+      tag: 'Rosewood night (#181015), #23171F cards & soft rose (#E892B5)',
     },
   },
   {
     id: 'emerald-mint',
     name: 'Emerald Mint',
     collection: 'palette',
-    collectionLabel: 'Matte Sage',
-    tagline: 'Botanical sage-mint paper & calm pine slate night',
+    collectionLabel: 'Matte Sage-Emerald',
+    tagline: 'Botanical sage paper (#F2F7F4) & calm forest slate night (#0D1612)',
     featuredClay: true,
     light: {
-      bg: '#F4F8F6',
+      bg: '#F2F7F4',
+      surfaceOverride: '#FFFFFF',
+      surfaceMutedOverride: '#E4F0EA',
       cardOverride: '#FFFFFF',
-      sidebarOverride: '#FAFDFB',
-      borderOverride: '#D6E7DF',
-      primary: '#4B967C',
-      secondary: '#E7F1EC',
-      text: '#162D25',
-      accent: '#2E7D62',
-      tag: 'Calm botanical sage (#F4F8F6) with matte pine-emerald (#2E7D62)',
+      sidebarOverride: '#FFFFFF',
+      borderOverride: '#D3E5DB',
+      textSecondaryOverride: '#52685E',
+      accentContrastOverride: '#FFFFFF',
+      accentSoftBgOverride: '#E4F0EA',
+      accentSoftBorderOverride: '#BFE0CE',
+      primary: '#2F7D5B',
+      secondary: '#E4F0EA',
+      text: '#142C22',
+      accent: '#2F7D5B',
+      tag: 'Botanical sage (#F2F7F4) with matte sage-emerald (#2F7D5B)',
     },
     dark: {
-      bg: '#101815',
-      cardOverride: '#16211D',
-      sidebarOverride: '#131C19',
-      borderOverride: '#253730',
-      primary: '#8AC2AE',
-      secondary: '#1D2B26',
-      text: '#EAF3EF',
-      accent: '#6BB39B',
-      tag: 'Matte pine forest night (#101815) with soft muted jade (#6BB39B)',
+      bg: '#0D1612',
+      surfaceOverride: '#15221C',
+      surfaceMutedOverride: '#1E2F27',
+      cardOverride: '#15221C',
+      sidebarOverride: '#15221C',
+      borderOverride: '#273E34',
+      textSecondaryOverride: '#98A8A0',
+      accentContrastOverride: '#0D1612',
+      accentSoftBgOverride: 'rgba(107, 196, 155, 0.14)',
+      accentSoftBorderOverride: 'rgba(107, 196, 155, 0.34)',
+      primary: '#6BC49B',
+      secondary: '#1E2F27',
+      text: '#EAF4EF',
+      accent: '#6BC49B',
+      tag: 'Matte pine night (#0D1612), #15221C cards & muted mint (#6BC49B)',
     },
   },
   {
     id: 'ocean-sapphire',
     name: 'Ocean Sapphire',
     collection: 'palette',
-    collectionLabel: 'Matte Slate Blue',
-    tagline: 'Crisp glacier-slate daylight & calm midnight navy',
+    collectionLabel: 'Matte Sapphire',
+    tagline: 'Glacier daylight (#F2F5F9) & calm midnight navy (#0D131A)',
     featuredClay: true,
     light: {
-      bg: '#F4F7FA',
+      bg: '#F2F5F9',
+      surfaceOverride: '#FFFFFF',
+      surfaceMutedOverride: '#E6EDF6',
       cardOverride: '#FFFFFF',
-      sidebarOverride: '#FAFCFE',
-      borderOverride: '#D8E3EE',
-      primary: '#5782B2',
-      secondary: '#E8EFF7',
-      text: '#162538',
-      accent: '#3D6A9E',
-      tag: 'Calm glacier paper (#F4F7FA) with muted denim-sapphire (#3D6A9E)',
+      sidebarOverride: '#FFFFFF',
+      borderOverride: '#D4E0EE',
+      textSecondaryOverride: '#556272',
+      accentContrastOverride: '#FFFFFF',
+      accentSoftBgOverride: '#E6EDF6',
+      accentSoftBorderOverride: '#C2D4EA',
+      primary: '#2B5B84',
+      secondary: '#E6EDF6',
+      text: '#142336',
+      accent: '#2B5B84',
+      tag: 'Glacier paper (#F2F5F9) with matte slate-sapphire (#2B5B84)',
     },
     dark: {
-      bg: '#10151E',
-      cardOverride: '#161D29',
-      sidebarOverride: '#131924',
-      borderOverride: '#263144',
-      primary: '#98B8DA',
-      secondary: '#1D2636',
+      bg: '#0D131A',
+      surfaceOverride: '#151E29',
+      surfaceMutedOverride: '#1E2A39',
+      cardOverride: '#151E29',
+      sidebarOverride: '#151E29',
+      borderOverride: '#28384B',
+      textSecondaryOverride: '#99A3B0',
+      accentContrastOverride: '#0D131A',
+      accentSoftBgOverride: 'rgba(111, 163, 210, 0.14)',
+      accentSoftBorderOverride: 'rgba(111, 163, 210, 0.34)',
+      primary: '#6FA3D2',
+      secondary: '#1E2A39',
       text: '#EAF0F8',
-      accent: '#7CA4CE',
-      tag: 'Matte midnight navy (#10151E) with dusty slate-blue (#7CA4CE)',
+      accent: '#6FA3D2',
+      tag: 'Midnight navy (#0D131A), #151E29 cards & matte sapphire (#6FA3D2)',
     },
   },
   {
     id: 'sunset-coral',
     name: 'Sunset Coral',
     collection: 'palette',
-    collectionLabel: 'Matte Terracotta',
-    tagline: 'Warm linen daylight & matte burnt terracotta dusk',
+    collectionLabel: 'Matte Coral',
+    tagline: 'Warm linen daylight (#FBF5F2) & burnt terracotta dusk (#18110E)',
     featuredClay: true,
     light: {
-      bg: '#FAF6F3',
+      bg: '#FBF5F2',
+      surfaceOverride: '#FFFFFF',
+      surfaceMutedOverride: '#F6E8E2',
       cardOverride: '#FFFFFF',
-      sidebarOverride: '#FDFBFA',
-      borderOverride: '#ECE0D8',
-      primary: '#CE8163',
-      secondary: '#F6ECE6',
-      text: '#38231B',
-      accent: '#AC5A3B',
-      tag: 'Warm oat-apricot paper (#FAF6F3) with matte terracotta (#AC5A3B)',
+      sidebarOverride: '#FFFFFF',
+      borderOverride: '#ECDAD1',
+      textSecondaryOverride: '#725E55',
+      accentSoftBgOverride: '#F6E8E2',
+      accentSoftBorderOverride: '#E7C8BA',
+      primary: '#C45D3B',
+      secondary: '#F6E8E2',
+      text: '#362018',
+      accent: '#C45D3B',
+      tag: 'Warm linen paper (#FBF5F2) with matte coral-terracotta (#C45D3B)',
     },
     dark: {
-      bg: '#181210',
-      cardOverride: '#221A17',
-      sidebarOverride: '#1D1613',
-      borderOverride: '#392B26',
-      primary: '#E0A892',
-      secondary: '#2B201C',
+      bg: '#18110E',
+      surfaceOverride: '#241915',
+      surfaceMutedOverride: '#2F211C',
+      cardOverride: '#241915',
+      sidebarOverride: '#241915',
+      borderOverride: '#3E2D26',
+      textSecondaryOverride: '#AA9C96',
+      accentContrastOverride: '#18110E',
+      accentSoftBgOverride: 'rgba(232, 139, 106, 0.14)',
+      accentSoftBorderOverride: 'rgba(232, 139, 106, 0.34)',
+      primary: '#E88B6A',
+      secondary: '#2F211C',
       text: '#F6EDE9',
-      accent: '#D49177',
-      tag: 'Matte espresso dusk (#181210) with calm warm clay (#D49177)',
+      accent: '#E88B6A',
+      tag: 'Espresso dusk (#18110E), #241915 cards & matte coral (#E88B6A)',
     },
   },
   {
     id: 'cyber-cyan',
     name: 'Cyber Cyan',
     collection: 'palette',
-    collectionLabel: 'Matte Teal',
-    tagline: 'Soft mineral-aqua paper & calm slate-teal console',
+    collectionLabel: 'Matte Teal-Cyan',
+    tagline: 'Mineral-aqua daylight (#F1F7F8) & deep slate-teal (#0C1517)',
     featuredClay: true,
     light: {
-      bg: '#F3F8F9',
+      bg: '#F1F7F8',
+      surfaceOverride: '#FFFFFF',
+      surfaceMutedOverride: '#E4F0F2',
       cardOverride: '#FFFFFF',
-      sidebarOverride: '#FAFDFE',
-      borderOverride: '#D5E7EB',
-      primary: '#4B97A4',
-      secondary: '#E6F1F3',
-      text: '#14292E',
-      accent: '#2D7E8B',
-      tag: 'Muted mineral-aqua (#F3F8F9) with calm lagoon teal (#2D7E8B)',
+      sidebarOverride: '#FFFFFF',
+      borderOverride: '#D1E4E8',
+      textSecondaryOverride: '#53676B',
+      accentContrastOverride: '#FFFFFF',
+      accentSoftBgOverride: '#E4F0F2',
+      accentSoftBorderOverride: '#BCD9DE',
+      primary: '#1F6F78',
+      secondary: '#E4F0F2',
+      text: '#12292E',
+      accent: '#1F6F78',
+      tag: 'Mineral aqua (#F1F7F8) with matte teal-cyan (#1F6F78)',
     },
     dark: {
-      bg: '#0F171A',
-      cardOverride: '#152024',
-      sidebarOverride: '#121C20',
-      borderOverride: '#23353B',
-      primary: '#8DC6D0',
-      secondary: '#1B2A2F',
+      bg: '#0C1517',
+      surfaceOverride: '#132024',
+      surfaceMutedOverride: '#1B2D33',
+      cardOverride: '#132024',
+      sidebarOverride: '#132024',
+      borderOverride: '#243B42',
+      textSecondaryOverride: '#97A5A8',
+      accentContrastOverride: '#0C1517',
+      accentSoftBgOverride: 'rgba(91, 182, 194, 0.14)',
+      accentSoftBorderOverride: 'rgba(91, 182, 194, 0.34)',
+      primary: '#5BB6C2',
+      secondary: '#1B2D33',
       text: '#E9F4F6',
-      accent: '#6DB3BF',
-      tag: 'Matte nocturnal slate (#0F171A) with muted mineral-cyan (#6DB3BF)',
+      accent: '#5BB6C2',
+      tag: 'Nocturnal slate (#0C1517), #132024 cards & matte cyan (#5BB6C2)',
     },
   },
   {
     id: 'amber-gold',
     name: 'Amber Gold',
     collection: 'palette',
-    collectionLabel: 'Matte Ochre',
-    tagline: 'Warm honey parchment & matte bronze ochre',
+    collectionLabel: 'Matte Amber-Ochre',
+    tagline: 'Warm honey parchment (#FAF6EE) & obsidian bronze (#17130C)',
     light: {
-      bg: '#FAF7F0',
+      bg: '#FAF6EE',
+      surfaceOverride: '#FFFFFF',
+      surfaceMutedOverride: '#F4EBD9',
       cardOverride: '#FFFFFF',
-      sidebarOverride: '#FDFBF7',
-      borderOverride: '#EAE1CC',
-      primary: '#BA8E45',
-      secondary: '#F4EDDB',
-      text: '#332813',
-      accent: '#996E24',
-      tag: 'Calm parchment linen (#FAF7F0) with matte burnished ochre (#996E24)',
+      sidebarOverride: '#FFFFFF',
+      borderOverride: '#E8DCC3',
+      textSecondaryOverride: '#6D624F',
+      accentContrastOverride: '#FFFFFF',
+      accentSoftBgOverride: '#F4EBD9',
+      accentSoftBorderOverride: '#E1CEAA',
+      primary: '#9E6B1B',
+      secondary: '#F4EBD9',
+      text: '#332612',
+      accent: '#9E6B1B',
+      tag: 'Parchment linen (#FAF6EE) with matte amber-ochre (#9E6B1B)',
     },
     dark: {
-      bg: '#16130D',
-      cardOverride: '#201B12',
-      sidebarOverride: '#1B1710',
-      borderOverride: '#362D1E',
-      primary: '#D9BA7C',
-      secondary: '#2A2317',
+      bg: '#17130C',
+      surfaceOverride: '#221C12',
+      surfaceMutedOverride: '#2D2518',
+      cardOverride: '#221C12',
+      sidebarOverride: '#221C12',
+      borderOverride: '#3B301F',
+      textSecondaryOverride: '#A89F92',
+      accentContrastOverride: '#17130C',
+      accentSoftBgOverride: 'rgba(217, 162, 70, 0.14)',
+      accentSoftBorderOverride: 'rgba(217, 162, 70, 0.34)',
+      primary: '#D9A246',
+      secondary: '#2D2518',
       text: '#F5EFE2',
-      accent: '#C9A55C',
-      tag: 'Matte obsidian bronze (#16130D) with muted warm ochre (#C9A55C)',
+      accent: '#D9A246',
+      tag: 'Obsidian bronze (#17130C), #221C12 cards & matte gold (#D9A246)',
     },
   },
   {
@@ -811,28 +985,40 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     name: 'Periwinkle Sky',
     collection: 'violet',
     collectionLabel: 'Matte Periwinkle',
-    tagline: 'Airy dusty-cobalt daylight & calm twilight indigo',
+    tagline: 'Periwinkle mist (#F3F5FC) & calm twilight indigo (#0F121E)',
     light: {
-      bg: '#F4F6FB',
+      bg: '#F3F5FC',
+      surfaceOverride: '#FFFFFF',
+      surfaceMutedOverride: '#E7ECFA',
       cardOverride: '#FFFFFF',
-      sidebarOverride: '#FAFBFE',
-      borderOverride: '#DBE0F0',
-      primary: '#7279B8',
-      secondary: '#EAEDF8',
-      text: '#1C203B',
-      accent: '#5A61A3',
-      tag: 'Calm periwinkle mist (#F4F6FB) with matte iris-indigo (#5A61A3)',
+      sidebarOverride: '#FFFFFF',
+      borderOverride: '#D7DFF5',
+      textSecondaryOverride: '#5A5F78',
+      accentContrastOverride: '#FFFFFF',
+      accentSoftBgOverride: '#E7ECFA',
+      accentSoftBorderOverride: '#C4D0F0',
+      primary: '#4B5FC7',
+      secondary: '#E7ECFA',
+      text: '#1A1F3B',
+      accent: '#4B5FC7',
+      tag: 'Periwinkle mist (#F3F5FC) with matte periwinkle (#4B5FC7)',
     },
     dark: {
-      bg: '#11131F',
-      cardOverride: '#171B2B',
-      sidebarOverride: '#141725',
-      borderOverride: '#282E47',
-      primary: '#A8AED9',
-      secondary: '#1F2438',
+      bg: '#0F121E',
+      surfaceOverride: '#171B2E',
+      surfaceMutedOverride: '#202640',
+      cardOverride: '#171B2E',
+      sidebarOverride: '#171B2E',
+      borderOverride: '#2B3252',
+      textSecondaryOverride: '#9C9FB0',
+      accentContrastOverride: '#0F121E',
+      accentSoftBgOverride: 'rgba(137, 155, 242, 0.14)',
+      accentSoftBorderOverride: 'rgba(137, 155, 242, 0.34)',
+      primary: '#899BF2',
+      secondary: '#202640',
       text: '#ECEEF8',
-      accent: '#8E95C8',
-      tag: 'Matte twilight indigo (#11131F) with muted periwinkle (#8E95C8)',
+      accent: '#899BF2',
+      tag: 'Twilight indigo (#0F121E), #171B2E cards & matte periwinkle (#899BF2)',
     },
   },
   {
@@ -840,28 +1026,40 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     name: 'Plum Berry',
     collection: 'pink',
     collectionLabel: 'Matte Plum',
-    tagline: 'Muted orchid cream daylight & calm aubergine night',
+    tagline: 'Orchid cream daylight (#F8F2F8) & aubergine night (#160E16)',
     light: {
-      bg: '#F9F4F8',
+      bg: '#F8F2F8',
+      surfaceOverride: '#FFFFFF',
+      surfaceMutedOverride: '#EFE2EF',
       cardOverride: '#FFFFFF',
-      sidebarOverride: '#FCFAFC',
-      borderOverride: '#E7D7E5',
-      primary: '#A36B9F',
-      secondary: '#F2E8F1',
-      text: '#331D32',
-      accent: '#8D4E89',
-      tag: 'Soft orchid paper (#F9F4F8) with muted berry-plum (#8D4E89)',
+      sidebarOverride: '#FFFFFF',
+      borderOverride: '#E4D1E4',
+      textSecondaryOverride: '#6C596C',
+      accentContrastOverride: '#FFFFFF',
+      accentSoftBgOverride: '#EFE2EF',
+      accentSoftBorderOverride: '#D8BBD8',
+      primary: '#7E3F75',
+      secondary: '#EFE2EF',
+      text: '#311A2E',
+      accent: '#7E3F75',
+      tag: 'Orchid cream (#F8F2F8) with matte plum (#7E3F75)',
     },
     dark: {
-      bg: '#171017',
-      cardOverride: '#211721',
-      sidebarOverride: '#1C141C',
-      borderOverride: '#372637',
-      primary: '#C99DC6',
-      secondary: '#2A1E2A',
+      bg: '#160E16',
+      surfaceOverride: '#221622',
+      surfaceMutedOverride: '#2D1D2D',
+      cardOverride: '#221622',
+      sidebarOverride: '#221622',
+      borderOverride: '#3B273B',
+      textSecondaryOverride: '#A89AA8',
+      accentContrastOverride: '#160E16',
+      accentSoftBgOverride: 'rgba(196, 123, 189, 0.14)',
+      accentSoftBorderOverride: 'rgba(196, 123, 189, 0.34)',
+      primary: '#C47BBD',
+      secondary: '#2D1D2D',
       text: '#F4EAF3',
-      accent: '#B884B5',
-      tag: 'Matte aubergine night (#171017) with calm dusty orchid (#B884B5)',
+      accent: '#C47BBD',
+      tag: 'Aubergine night (#160E16), #221622 cards & matte plum (#C47BBD)',
     },
   },
 ];
@@ -894,15 +1092,21 @@ export const THEME_OPTIONS: ThemeOptionMeta[] = COLOR_FAMILY_SEEDS.flatMap((fam)
     isDark: false,
     featuredClay: fam.featuredClay,
     bg: fam.light.bg,
+    surfaceOverride: fam.light.surfaceOverride,
+    surfaceMutedOverride: fam.light.surfaceMutedOverride,
     cardOverride: fam.light.cardOverride,
     sidebarOverride: fam.light.sidebarOverride,
     borderOverride: fam.light.borderOverride,
     textSecondaryOverride: fam.light.textSecondaryOverride,
+    accentHoverOverride: fam.light.accentHoverOverride,
     accentInkOverride: fam.light.accentInkOverride,
     accentContrastOverride: fam.light.accentContrastOverride,
+    accentSoftBgOverride: fam.light.accentSoftBgOverride,
+    accentSoftBorderOverride: fam.light.accentSoftBorderOverride,
     secondaryAccentOverride: fam.light.secondaryAccentOverride,
     shadowOverride: fam.light.shadowOverride,
     dotGridColorOverride: fam.light.dotGridColorOverride,
+    backdropTintOverride: fam.light.backdropTintOverride,
     primary: fam.light.primary,
     secondary: fam.light.secondary,
     text: fam.light.text,
@@ -920,15 +1124,21 @@ export const THEME_OPTIONS: ThemeOptionMeta[] = COLOR_FAMILY_SEEDS.flatMap((fam)
     isDark: true,
     featuredClay: fam.featuredClay,
     bg: fam.dark.bg,
+    surfaceOverride: fam.dark.surfaceOverride,
+    surfaceMutedOverride: fam.dark.surfaceMutedOverride,
     cardOverride: fam.dark.cardOverride,
     sidebarOverride: fam.dark.sidebarOverride,
     borderOverride: fam.dark.borderOverride,
     textSecondaryOverride: fam.dark.textSecondaryOverride,
+    accentHoverOverride: fam.dark.accentHoverOverride,
     accentInkOverride: fam.dark.accentInkOverride,
     accentContrastOverride: fam.dark.accentContrastOverride,
+    accentSoftBgOverride: fam.dark.accentSoftBgOverride,
+    accentSoftBorderOverride: fam.dark.accentSoftBorderOverride,
     secondaryAccentOverride: fam.dark.secondaryAccentOverride,
     shadowOverride: fam.dark.shadowOverride,
     dotGridColorOverride: fam.dark.dotGridColorOverride,
+    backdropTintOverride: fam.dark.backdropTintOverride,
     primary: fam.dark.primary,
     secondary: fam.dark.secondary,
     text: fam.dark.text,

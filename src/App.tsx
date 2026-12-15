@@ -283,7 +283,7 @@ const SIDEBAR_CORE_MODULES: SidebarModuleItem[] = [
     trackId: 'leetneet',
     title: 'DSA',
     subtitle: 'Problems & Patterns',
-    color: '#7D6BB3',
+    color: 'var(--accent-primary)',
     icon: Code2,
   },
   {
@@ -307,7 +307,7 @@ const SIDEBAR_CORE_MODULES: SidebarModuleItem[] = [
     trackId: 'concepts',
     title: 'DE Concepts',
     subtitle: 'Core Concepts',
-    color: '#6D5BA6',
+    color: 'var(--accent-primary)',
     icon: Lightbulb,
   },
   {
@@ -404,6 +404,91 @@ const GoldCrown3DSvg: React.FC = () => (
   </svg>
 );
 
+function applyThemeToDom(themeId: ThemeId, backdrop?: CanvasBackdropId): void {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  const meta = THEME_OPTIONS.find((t) => t.id === themeId) || THEME_OPTIONS[0];
+  const modeAttr = meta.isDark ? 'dark' : 'light';
+  root.classList.toggle('dark', meta.isDark);
+  root.dataset.themeMode = modeAttr;
+  root.dataset.palette = meta.paletteSlug;
+  root.dataset.theme = themeId;
+  if (backdrop) {
+    root.dataset.canvasBg = backdrop;
+  }
+
+  const accentRgb = hexToRgbString(meta.accent);
+  const rimHighlight = meta.borderHairline || meta.border;
+  const rimOuter = meta.isDark ? 'rgba(0, 0, 0, 0.25)' : 'rgba(15, 23, 42, 0.06)';
+  const outerFrame = meta.outerFrame || meta.canvas;
+  const stripBg = meta.stripBg || meta.sidebar;
+
+  // Core Spec Tokens
+  root.style.setProperty('--bg-canvas', meta.canvas);
+  root.style.setProperty('--bg-surface', meta.surface);
+  root.style.setProperty('--bg-surface-muted', meta.surfaceMuted);
+  root.style.setProperty('--border-hairline', meta.borderHairline);
+  root.style.setProperty('--accent-primary', meta.accent);
+  root.style.setProperty('--accent-primary-hover', meta.accentHover);
+  root.style.setProperty('--accent-text-on-primary', meta.accentContrast);
+  root.style.setProperty('--accent-soft-bg', meta.accentSoftBg);
+  root.style.setProperty('--accent-soft-border', meta.accentSoftBorder);
+  root.style.setProperty('--accent-ink', meta.accentInk);
+  root.style.setProperty('--text-primary', meta.text);
+  root.style.setProperty('--text-secondary', meta.textSecondary);
+  root.style.setProperty('--dot-grid-color', meta.dotGridColor);
+  root.style.setProperty('--backdrop-tint', meta.backdropTint);
+
+  // Compatibility & Legacy Alias Tokens
+  root.style.setProperty('--color-primary', meta.primaryColor);
+  root.style.setProperty('--color-secondary', meta.secondaryColor);
+  root.style.setProperty('--color-text', meta.text);
+  root.style.setProperty('--color-accent', meta.accent);
+  root.style.setProperty('--bg-outer-frame', outerFrame);
+  root.style.setProperty('--bg-strip', stripBg);
+  root.style.setProperty('--bg-shell', meta.frame);
+  root.style.setProperty('--bg-shell-grad', meta.shellGrad);
+  root.style.setProperty('--bg-aside-grad', meta.asideGrad);
+  root.style.setProperty('--bg-active-pill', meta.activePill);
+  root.style.setProperty('--bg-hero-grad', meta.heroGrad);
+  root.style.setProperty('--bg-banner-grad', meta.bannerGrad);
+  root.style.setProperty('--bg-card', meta.card);
+  root.style.setProperty('--bg-card-1', meta.kpi1);
+  root.style.setProperty('--bg-card-2', meta.kpi2);
+  root.style.setProperty('--bg-card-3', meta.kpi3);
+  root.style.setProperty('--bg-card-4', meta.kpi4);
+  root.style.setProperty('--bg-chart', meta.chartBg);
+  root.style.setProperty('--bg-pill', meta.pillBg);
+  root.style.setProperty('--bg-btn', meta.accent);
+  root.style.setProperty('--bg-btn-explore', meta.secondaryAccent);
+  root.style.setProperty('--explore-contrast', meta.exploreContrast);
+  root.style.setProperty('--ink', meta.text);
+  root.style.setProperty('--muted', meta.textSecondary);
+  root.style.setProperty('--shadow', meta.shadow);
+  root.style.setProperty('--rim-highlight', rimHighlight);
+  root.style.setProperty('--rim-outer', rimOuter);
+  root.style.setProperty('--bg-frame', meta.frame);
+  root.style.setProperty('--bg-elevated', meta.elevated);
+  root.style.setProperty('--bg-sidebar', meta.sidebar);
+  root.style.setProperty('--bg-secondary', meta.secondary);
+  root.style.setProperty('--bg-editor', meta.card);
+  root.style.setProperty('--bg-hero', meta.heroBg);
+  root.style.setProperty('--bg-kpi-1', meta.kpi1);
+  root.style.setProperty('--bg-kpi-2', meta.kpi2);
+  root.style.setProperty('--bg-kpi-3', meta.kpi3);
+  root.style.setProperty('--bg-kpi-4', meta.kpi4);
+  root.style.setProperty('--border-subtle', meta.borderHairline);
+  root.style.setProperty('--text-muted', meta.textSecondary);
+  root.style.setProperty('--accent-hover', meta.accentHover);
+  root.style.setProperty('--accent-secondary', meta.secondaryAccent);
+  root.style.setProperty('--accent-contrast', meta.accentContrast);
+  root.style.setProperty('--accent-rgb', accentRgb);
+  root.style.setProperty(
+    '--accent-glow',
+    meta.isDark ? 'rgba(0, 0, 0, 0.25)' : 'rgba(15, 23, 42, 0.06)'
+  );
+}
+
 export default function App() {
   const [schedulerConfig, setSchedulerConfig] = useState<ThemeSchedulerConfig>(() =>
     loadThemeScheduler()
@@ -426,6 +511,10 @@ export default function App() {
     () => getThemeIdForFamilyAndMode(selectedColorFamily, colorMode),
     [selectedColorFamily, colorMode]
   );
+  const [previewTheme, setPreviewTheme] = useState<ThemeId | null>(null);
+  const [canvasBackdrop, setCanvasBackdrop] = useState<CanvasBackdropId>(() =>
+    loadCanvasBackdrop()
+  );
   const disableSchedulerIfManual = useCallback(() => {
     setSchedulerConfig((prev) => (prev.enabled ? { ...prev, enabled: false } : prev));
   }, []);
@@ -438,34 +527,50 @@ export default function App() {
       }
       setSelectedColorFamily(parts.familyId);
       setColorMode(parts.mode);
+      applyThemeToDom(nextId, canvasBackdrop);
+      saveThemeV3(parts.familyId, parts.mode, canvasBackdrop);
     },
-    [disableSchedulerIfManual]
+    [canvasBackdrop, disableSchedulerIfManual]
   );
   const handleSelectColorFamily = useCallback(
     (familyId: ColorFamilyId) => {
+      const nextThemeId = getThemeIdForFamilyAndMode(familyId, colorMode);
       setPreviewTheme(null);
       disableSchedulerIfManual();
       setSelectedColorFamily(familyId);
+      applyThemeToDom(nextThemeId, canvasBackdrop);
+      saveThemeV3(familyId, colorMode, canvasBackdrop);
     },
-    [disableSchedulerIfManual]
+    [canvasBackdrop, colorMode, disableSchedulerIfManual]
   );
   const handleSetColorMode = useCallback(
     (mode: ColorMode) => {
+      const nextThemeId = getThemeIdForFamilyAndMode(selectedColorFamily, mode);
       setPreviewTheme(null);
       disableSchedulerIfManual();
       setColorMode(mode);
+      applyThemeToDom(nextThemeId, canvasBackdrop);
+      saveThemeV3(selectedColorFamily, mode, canvasBackdrop);
     },
-    [disableSchedulerIfManual]
+    [canvasBackdrop, disableSchedulerIfManual, selectedColorFamily]
   );
   const toggleColorMode = useCallback(() => {
+    const nextMode: ColorMode = colorMode === 'dark' ? 'light' : 'dark';
+    const nextThemeId = getThemeIdForFamilyAndMode(selectedColorFamily, nextMode);
     setPreviewTheme(null);
     disableSchedulerIfManual();
-    setColorMode((prev) => (prev === 'dark' ? 'light' : 'dark'));
-  }, [disableSchedulerIfManual]);
-
-  const [previewTheme, setPreviewTheme] = useState<ThemeId | null>(null);
-  const [canvasBackdrop, setCanvasBackdrop] = useState<CanvasBackdropId>(() =>
-    loadCanvasBackdrop()
+    setColorMode(nextMode);
+    applyThemeToDom(nextThemeId, canvasBackdrop);
+    saveThemeV3(selectedColorFamily, nextMode, canvasBackdrop);
+  }, [canvasBackdrop, colorMode, disableSchedulerIfManual, selectedColorFamily]);
+  const handleSelectCanvasBackdrop = useCallback(
+    (nextBackdrop: CanvasBackdropId) => {
+      setCanvasBackdrop(nextBackdrop);
+      document.documentElement.dataset.canvasBg = nextBackdrop;
+      saveCanvasBackdrop(nextBackdrop);
+      saveThemeV3(selectedColorFamily, colorMode, nextBackdrop);
+    },
+    [colorMode, selectedColorFamily]
   );
   const [showThemeMenu, setShowThemeMenu] = useState(false);
   const [showThemePopover, setShowThemePopover] = useState(false);
@@ -618,87 +723,12 @@ export default function App() {
 
   // Sync active theme live into root HTML attributes + CSS custom properties + html.dark
   useEffect(() => {
-    const root = document.documentElement;
-    const meta = THEME_OPTIONS.find((t) => t.id === effectiveTheme) || THEME_OPTIONS[0];
-    const modeAttr = meta.isDark ? 'dark' : 'light';
-    root.classList.toggle('dark', meta.isDark);
-    root.setAttribute('data-theme-mode', modeAttr);
-    root.setAttribute('data-palette', meta.paletteSlug);
-    root.setAttribute('data-theme', effectiveTheme);
-
-    const accentRgb = hexToRgbString(meta.accent);
-    const rimHighlight = meta.border;
-    const rimOuter = meta.isDark ? 'rgba(0, 0, 0, 0.25)' : 'rgba(15, 23, 42, 0.06)';
-    const outerFrame = meta.outerFrame || meta.canvas;
-    const stripBg = meta.stripBg || meta.sidebar;
-
-    // Core Theme Tokens
-    root.style.setProperty('--bg-canvas', meta.canvas);
-    root.style.setProperty('--color-primary', meta.primaryColor);
-    root.style.setProperty('--color-secondary', meta.secondaryColor);
-    root.style.setProperty('--color-text', meta.text);
-    root.style.setProperty('--color-accent', meta.accent);
-
-    // Flat Matte Editorial Custom Properties (zero gradients, zero colored glow)
-    root.style.setProperty('--bg-outer-frame', outerFrame);
-    root.style.setProperty('--bg-strip', stripBg);
-    root.style.setProperty('--bg-shell', meta.frame);
-    root.style.setProperty('--bg-shell-grad', meta.shellGrad);
-    root.style.setProperty('--bg-aside-grad', meta.asideGrad);
-    root.style.setProperty('--bg-active-pill', meta.activePill);
-    root.style.setProperty('--bg-hero-grad', meta.heroGrad);
-    root.style.setProperty('--bg-banner-grad', meta.bannerGrad);
-    root.style.setProperty('--bg-card', meta.card);
-    root.style.setProperty('--bg-card-1', meta.kpi1);
-    root.style.setProperty('--bg-card-2', meta.kpi2);
-    root.style.setProperty('--bg-card-3', meta.kpi3);
-    root.style.setProperty('--bg-card-4', meta.kpi4);
-    root.style.setProperty('--bg-chart', meta.chartBg);
-    root.style.setProperty('--bg-pill', meta.pillBg);
-    root.style.setProperty('--bg-btn', meta.accent);
-    root.style.setProperty('--bg-btn-explore', meta.secondaryAccent);
-    root.style.setProperty('--explore-contrast', meta.exploreContrast);
-    root.style.setProperty('--ink', meta.text);
-    root.style.setProperty('--muted', meta.textSecondary);
-    root.style.setProperty('--shadow', meta.shadow);
-    root.style.setProperty('--rim-highlight', rimHighlight);
-    root.style.setProperty('--rim-outer', rimOuter);
-
-    // Semantic Mirror Tokens for Shared Sub-Components
-    root.style.setProperty('--bg-frame', meta.frame);
-    root.style.setProperty('--bg-surface', meta.surface);
-    root.style.setProperty('--bg-elevated', meta.elevated);
-    root.style.setProperty('--bg-sidebar', meta.sidebar);
-    root.style.setProperty('--bg-secondary', meta.secondary);
-    root.style.setProperty('--bg-editor', meta.card);
-    root.style.setProperty('--bg-hero', meta.heroBg);
-    root.style.setProperty('--bg-kpi-1', meta.kpi1);
-    root.style.setProperty('--bg-kpi-2', meta.kpi2);
-    root.style.setProperty('--bg-kpi-3', meta.kpi3);
-    root.style.setProperty('--bg-kpi-4', meta.kpi4);
-    root.style.setProperty('--border-subtle', meta.border);
-    root.style.setProperty('--text-primary', meta.text);
-    root.style.setProperty('--text-secondary', meta.textSecondary);
-    root.style.setProperty('--text-muted', meta.textSecondary);
-    root.style.setProperty('--accent-primary', meta.accent);
-    root.style.setProperty(
-      '--accent-hover',
-      shiftHexBrightness(meta.accent, meta.isDark ? 10 : -12)
-    );
-    root.style.setProperty('--accent-ink', meta.accentInk);
-    root.style.setProperty('--accent-secondary', meta.secondaryAccent);
-    root.style.setProperty('--accent-contrast', meta.accentContrast);
-    root.style.setProperty('--accent-rgb', accentRgb);
-    root.style.setProperty('--dot-grid-color', meta.dotGridColor);
-    root.style.setProperty(
-      '--accent-glow',
-      meta.isDark ? 'rgba(0, 0, 0, 0.25)' : 'rgba(15, 23, 42, 0.06)'
-    );
-  }, [effectiveTheme]);
+    applyThemeToDom(effectiveTheme, canvasBackdrop);
+  }, [effectiveTheme, canvasBackdrop]);
 
   useEffect(() => {
-    saveThemeV3(selectedColorFamily, colorMode);
-  }, [selectedColorFamily, colorMode]);
+    saveThemeV3(selectedColorFamily, colorMode, canvasBackdrop);
+  }, [selectedColorFamily, colorMode, canvasBackdrop]);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-canvas-bg', canvasBackdrop);
@@ -2456,7 +2486,7 @@ export default function App() {
         {/* Right Main Column */}
         <div className="app-main">
           {/* Top Header Bar: Left Route Title | Center Wide Search Pill (⌘K) | Right 3 Action Pills */}
-          <header className="px-0.5 py-0.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-3 z-30">
+          <header className="relative px-0.5 py-0.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-3 z-30">
             <div className="flex items-center gap-2.5 min-w-0 shrink-0">
               <button
                 type="button"
@@ -2657,7 +2687,7 @@ export default function App() {
                 onSelectColorFamily={handleSelectColorFamily}
                 onSetColorMode={handleSetColorMode}
                 onToggleColorMode={toggleColorMode}
-                onSelectCanvasBackdrop={setCanvasBackdrop}
+                onSelectCanvasBackdrop={handleSelectCanvasBackdrop}
                 onOpenStudio={openAppearanceStudio}
               />
 
@@ -2860,7 +2890,7 @@ export default function App() {
           </header>
 
           {/* Main Content Container */}
-          <main className="flex-1 w-full pb-24">
+          <main className="relative z-[1] flex-1 w-full pb-24">
             <AnimatePresence mode="wait">
               <motion.div
                 key={activeTab}
@@ -4302,7 +4332,7 @@ export default function App() {
           setPreviewTheme(null);
         }}
         activeBackdrop={canvasBackdrop}
-        onApplyBackdrop={setCanvasBackdrop}
+        onApplyBackdrop={handleSelectCanvasBackdrop}
         activeFont={fontPreset}
         onApplyFont={setFontPreset}
         schedulerConfig={schedulerConfig}
@@ -4312,7 +4342,7 @@ export default function App() {
           setProgress(nextProgress);
           if (nextTheme) setTheme(nextTheme);
           if (nextFont) setFontPreset(nextFont);
-          if (nextBackdrop) setCanvasBackdrop(nextBackdrop);
+          if (nextBackdrop) handleSelectCanvasBackdrop(nextBackdrop);
         }}
         onResetProgress={() => {
           setProgress(resetAllProgress());

@@ -12,10 +12,12 @@
           var rawFam = (parsed && (parsed.palette || parsed.selectedColorFamily)) || 'lavender';
           var palette = rawFam === 'noir-monochrome' ? 'noir' : rawFam;
           var familyId = palette === 'noir' ? 'noir-monochrome' : palette;
+          var backdrop = (parsed && parsed.backdrop) || localStorage.getItem('dataforge_de_canvas_bg_v1') || 'code-dag-blueprint';
           var root = document.documentElement;
           root.setAttribute('data-theme-mode', mode);
           root.setAttribute('data-palette', palette);
           root.setAttribute('data-theme', familyId + '-' + mode);
+          root.setAttribute('data-canvas-bg', backdrop);
           if (mode === 'dark') {
             root.classList.add('dark');
           } else {
