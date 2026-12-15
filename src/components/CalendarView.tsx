@@ -872,14 +872,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       key={cell.iso}
                       type="button"
                       onClick={() => setSelectedDate(cell.iso)}
-                      style={
-                        isToday
-                          ? { boxShadow: '0 0 0 3px var(--accent-glow)' }
-                          : undefined
-                      }
                       className={`min-h-[76px] sm:min-h-[86px] rounded-2xl p-1.5 sm:p-2 text-left flex flex-col justify-between transition-all cursor-pointer border ${
                         isSelected
-                          ? 'bg-elevated border-accent shadow-sm scale-[1.01]'
+                          ? 'bg-elevated border-accent ring-1 ring-accent shadow-xs'
                           : isToday
                           ? 'bg-card border-accent ring-1 ring-accent'
                           : cell.inMonth
@@ -964,14 +959,11 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                     <div
                       key={day.iso}
                       onClick={() => setSelectedDate(day.iso)}
-                      style={
-                        isToday
-                          ? { boxShadow: '0 0 0 3px var(--accent-glow)' }
-                          : undefined
-                      }
                       className={`rounded-2xl p-3.5 border transition-all cursor-pointer ${
                         isSelected
-                          ? 'bg-elevated border-accent'
+                          ? 'bg-elevated border-accent ring-1 ring-accent'
+                          : isToday
+                          ? 'bg-card border-accent'
                           : 'clay-inset border-subtle hover:border-accent/50'
                       }`}
                     >

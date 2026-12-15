@@ -52,7 +52,12 @@ interface ThemeStudioModalProps {
 }
 
 type StudioTab = 'themes' | 'fonts' | 'backup';
-type CollectionFilter = 'all' | 'featured' | 'dark-mode' | ThemeCollection;
+type CollectionFilter =
+  | 'all'
+  | 'light-mode'
+  | 'dark-mode'
+  | 'featured'
+  | ThemeCollection;
 type FontFilter = 'all' | 'Sans' | 'Serif' | 'Monospace';
 
 function srgbChannelToLinear(c: number): number {
@@ -71,9 +76,9 @@ function getRelativeLuminance(hex: string): number {
 
 function getReadableTextOnHex(hex: string): string {
   const lum = getRelativeLuminance(hex);
-  const contrastWithWhite = (1.0 + 0.05) / (lum + 0.05);
-  const contrastWithDark = (lum + 0.05) / (0.015 + 0.05);
-  return contrastWithDark > contrastWithWhite ? '#1E1216' : '#FFFFFF';
+  const contrastWithWhite = 1.05 / (lum + 0.05);
+  const contrastWithDark = (lum + 0.05) / 0.057;
+  return contrastWithDark > contrastWithWhite ? '#141416' : '#FFFFFF';
 }
 
 export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
@@ -118,23 +123,14 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
     }
   }, [isOpen, initialTab]);
 
-  const pinkCount = useMemo(
-    () => THEME_OPTIONS.filter((t) => t.collection === 'pink').length,
-    []
-  );
-  const redCount = useMemo(
-    () => THEME_OPTIONS.filter((t) => t.collection === 'red').length,
-    []
-  );
-  const paletteCount = useMemo(
-    () => THEME_OPTIONS.filter((t) => t.collection === 'palette').length,
+  const lightModeCount = useMemo(
+    () => THEME_OPTIONS.filter((t) => !t.isDark).length,
     []
   );
   const darkModeCount = useMemo(
     () => THEME_OPTIONS.filter((t) => t.isDark).length,
     []
   );
-
   const featuredCount = useMemo(
     () => THEME_OPTIONS.filter((t) => t.featuredClay).length,
     []
@@ -142,8 +138,9 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
 
   const filteredThemes = useMemo(() => {
     if (themeFilter === 'all') return THEME_OPTIONS;
-    if (themeFilter === 'featured') return THEME_OPTIONS.filter((t) => t.featuredClay);
+    if (themeFilter === 'light-mode') return THEME_OPTIONS.filter((t) => !t.isDark);
     if (themeFilter === 'dark-mode') return THEME_OPTIONS.filter((t) => t.isDark);
+    if (themeFilter === 'featured') return THEME_OPTIONS.filter((t) => t.featuredClay);
     return THEME_OPTIONS.filter((t) => t.collection === themeFilter);
   }, [themeFilter]);
 
@@ -320,7 +317,7 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
               </span>
             </div>
 
-            {/* TAB 1: THEMES (22) */}
+            {/* TAB 1: 12 COLOR FAMILIES × LIGHT/DARK (24 STATES) */}
             {studioTab === 'themes' && (
               <>
                 <div className="px-5 sm:px-6 py-3 border-b border-subtle bg-secondary/50 space-y-3 shrink-0">
@@ -329,11 +326,12 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
                       {(
                         [
                           { id: 'all', label: `All (${THEME_OPTIONS.length})` },
-                          { id: 'pink', label: `Pink (${pinkCount})` },
-                          { id: 'red', label: `Red UI (${redCount})` },
-                          { id: 'palette', label: `Color Palettes (${paletteCount})` },
-                          { id: 'featured', label: `Featured (${featuredCount})` },
+                          { id: 'light-mode', label: `Light (${lightModeCount})` },
                           { id: 'dark-mode', label: `Dark (${darkModeCount})` },
+                          { id: 'featured', label: `Featured (${featuredCount})` },
+                          { id: 'violet', label: 'Violet & Iris' },
+                          { id: 'pink', label: 'Pink & Berry' },
+                          { id: 'palette', label: 'Nature & Tech' },
                         ] as const
                       ).map((tab) => {
                         const active = themeFilter === tab.id;

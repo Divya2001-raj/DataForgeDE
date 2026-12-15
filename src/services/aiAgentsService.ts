@@ -20,6 +20,7 @@ export type QuestionMentorMode =
   | 'concept-syntax'
   | 'data-model'
   | 'approach'
+  | 'next-step'
   | 'from-scratch'
   | 'debug'
   | 'hint'
@@ -57,6 +58,15 @@ export interface QuestionMentorContext {
   hintText?: string;
   followUpQuestion?: string;
   optimalComplexity?: string;
+  arcContext?: {
+    arcTitle: string;
+    domainLabel: string;
+    stepNumber: number;
+    currentDiscipline: string;
+    nextDiscipline?: string;
+    nextQuestionTitle?: string;
+    bridgeExplanation: string;
+  };
 }
 
 export interface AgentActionButton {
@@ -299,6 +309,8 @@ function buildLocalQuestionMentorReply(
       ? 'concept-syntax'
       : lower.includes('data model') || lower.includes('grain') || lower.includes('schema')
       ? 'data-model'
+      : lower.includes('connect') || lower.includes('next step') || lower.includes('project arc')
+      ? 'next-step'
       : lower.includes('approach') || lower.includes('clarify')
       ? 'approach'
       : lower.includes('hint') || lower.includes('no spoiler')
@@ -501,6 +513,25 @@ function buildLocalQuestionMentorReply(
       .join('\n\n');
   }
 
+  if (effectiveMode === 'next-step') {
+    const arc = ctx.arcContext;
+    return [
+      `### How This Connects Next — **${arc?.arcTitle || ctx.domainLabel || ctx.title}**`,
+      arc
+        ? `**Current Arc Position:** Step ${arc.stepNumber} of 4 (**${arc.currentDiscipline}**) in **${arc.domainLabel}**.`
+        : `**Current Pipeline Stage:** **${ctx.concept}** inside **${ctx.domainLabel || ctx.trackLabel}**.`,
+      `**Direct Pipeline Bridge:** ${
+        arc?.bridgeExplanation ||
+        `The exact output grain, keys, and invariants established in "${ctx.title}" prevent fan-out and skew in downstream Data Modeling and PySpark/Streaming pipelines.`
+      }`,
+      arc?.nextQuestionTitle
+        ? `**Up Next (Step ${Math.min(4, arc.stepNumber + 1)} · ${arc.nextDiscipline}):** Open **${arc.nextQuestionTitle}** using the Connected Chain bar at the top of the workspace or inside Learn.`
+        : `**Capstone Complete:** You are at Step 4 of this Project Arc—double-check how upstream SQL grain and Python validation feed your architecture.`,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+  }
+
   // 'from-scratch' or general
   const primaryTerm = ctx.learnTerms?.[0];
   const secondaryTerm = ctx.learnTerms?.[1];
@@ -549,6 +580,7 @@ export async function askQuestionMentor(params: {
       userCodeOrQuery: params.context.userCodeOrQuery,
       selectedMcqOption: params.context.selectedMcqOption,
       executionErrorOrResult: params.context.executionErrorOrResult,
+      arcContext: params.context.arcContext,
       learnTermsSummary: params.context.learnTerms
         ?.map((t) => `${t.term}: ${t.what}`)
         .join(' | '),

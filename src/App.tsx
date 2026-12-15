@@ -10,6 +10,7 @@ import {
   TIER1_COMPANIES,
 } from './data/careerTracks';
 import { STUDY_PLAN_TASKS, StudyPlanTask } from './data/studyPlan';
+import { resolveQuestionProjectArc } from './data/projectArcs';
 import {
   COMPANY_WISE_PAGE_SIZE,
   CompanyRoleId,
@@ -28,6 +29,8 @@ import {
 import {
   ArchEdge,
   ArchNode,
+  ColorFamilyId,
+  ColorMode,
   DsaPattern,
   FontPreset,
   McqQuestion,
@@ -53,8 +56,7 @@ import {
   addGeneratedDsaQuestion,
   addMistakeLog,
   addStudyNote,
-  DEFAULT_DARK_THEME_ID,
-  DEFAULT_THEME_ID,
+  COLOR_FAMILIES,
   deleteCarlStory,
   deleteCustomCalendarEvent,
   deleteJobApplication,
@@ -66,11 +68,12 @@ import {
   getDefaultTargetInterviewDate,
   getResolvedQuestionStatus,
   getScheduledThemeForHour,
+  getThemeIdForFamilyAndMode,
   getTodayIso,
   loadFontPreset,
   loadProgress,
-  loadTheme,
   loadThemeScheduler,
+  loadThemeV2,
   markMcqBriefingRead,
   markProblemGuideRead,
   markQuestBriefingRead,
@@ -85,11 +88,12 @@ import {
   saveCloudStagesConfig,
   saveFontPreset,
   saveLastActiveContext,
-  saveTheme,
   saveThemeScheduler,
+  saveThemeV2,
   setQuestionConfidence,
   setQuestionStatus,
   setStudyPlanHorizon,
+  splitThemeId,
   THEME_OPTIONS,
   toggleCareerStage,
   toggleCustomCalendarEvent,
@@ -143,7 +147,6 @@ import { useAvatarAsset } from './hooks/useAvatarAsset';
 import {
   ArrowLeft,
   Bookmark,
-  BookOpen,
   Bot,
   Boxes,
   Briefcase,
@@ -259,7 +262,7 @@ const SIDEBAR_CORE_MODULES: SidebarModuleItem[] = [
     trackId: 'sql',
     title: 'SQL',
     subtitle: 'Practice & Notes',
-    color: '#38BDF8',
+    color: '#4B89A8',
     icon: Database,
   },
   {
@@ -267,7 +270,7 @@ const SIDEBAR_CORE_MODULES: SidebarModuleItem[] = [
     trackId: 'python',
     title: 'Python',
     subtitle: 'Coding Practice',
-    color: '#34D399',
+    color: '#3D8B6E',
     icon: Terminal,
   },
   {
@@ -275,7 +278,7 @@ const SIDEBAR_CORE_MODULES: SidebarModuleItem[] = [
     trackId: 'leetneet',
     title: 'DSA',
     subtitle: 'Problems & Patterns',
-    color: '#A78BFA',
+    color: '#7D6BB3',
     icon: Code2,
   },
   {
@@ -283,7 +286,7 @@ const SIDEBAR_CORE_MODULES: SidebarModuleItem[] = [
     trackId: 'modeling',
     title: 'Data Modelling',
     subtitle: 'Design & Model',
-    color: '#EC4899',
+    color: '#B85D75',
     icon: Boxes,
   },
   {
@@ -291,7 +294,7 @@ const SIDEBAR_CORE_MODULES: SidebarModuleItem[] = [
     trackId: 'sysdesign',
     title: 'System Design',
     subtitle: 'Build Big',
-    color: '#F59E0B',
+    color: '#B5843A',
     icon: Layers,
   },
   {
@@ -299,7 +302,7 @@ const SIDEBAR_CORE_MODULES: SidebarModuleItem[] = [
     trackId: 'concepts',
     title: 'DE Concepts',
     subtitle: 'Core Concepts',
-    color: '#8B5CF6',
+    color: '#6D5BA6',
     icon: Lightbulb,
   },
   {
@@ -307,7 +310,7 @@ const SIDEBAR_CORE_MODULES: SidebarModuleItem[] = [
     trackId: 'cloud',
     title: 'Cloud',
     subtitle: 'AWS · GCP · Azure',
-    color: '#22D3EE',
+    color: '#3F8B99',
     icon: Cloud,
   },
   {
@@ -315,7 +318,7 @@ const SIDEBAR_CORE_MODULES: SidebarModuleItem[] = [
     trackId: 'snowflake',
     title: 'Snowflake',
     subtitle: 'Hands-on & Concepts',
-    color: '#60A5FA',
+    color: '#4F7AA8',
     icon: Snowflake,
   },
   {
@@ -323,7 +326,7 @@ const SIDEBAR_CORE_MODULES: SidebarModuleItem[] = [
     trackId: 'databricks',
     title: 'Databricks',
     subtitle: 'Spark & Lakehouse',
-    color: '#FB923C',
+    color: '#BC6C49',
     icon: Cpu,
   },
   {
@@ -331,7 +334,7 @@ const SIDEBAR_CORE_MODULES: SidebarModuleItem[] = [
     trackId: 'dataops',
     title: 'More Topics',
     subtitle: '(Airflow, dbt, etc.)',
-    color: '#F472B6',
+    color: '#B25E80',
     icon: Workflow,
     isMoreTopics: true,
   },
@@ -375,8 +378,8 @@ function getRelativeLum(hex: string): number {
 function getAccentContrast(hex: string): string {
   const lum = getRelativeLum(hex);
   const whiteContrast = 1.05 / (lum + 0.05);
-  const darkContrast = (lum + 0.05) / 0.065;
-  return darkContrast > whiteContrast ? '#1E1216' : '#FFFFFF';
+  const darkContrast = (lum + 0.05) / 0.057;
+  return darkContrast > whiteContrast ? '#141416' : '#FFFFFF';
 }
 
 function shiftHexBrightness(hex: string, delta: number): string {
@@ -421,13 +424,34 @@ export default function App() {
   const [schedulerConfig, setSchedulerConfig] = useState<ThemeSchedulerConfig>(() =>
     loadThemeScheduler()
   );
-  const [theme, setTheme] = useState<ThemeId>(() => {
+  const [selectedColorFamily, setSelectedColorFamily] = useState<ColorFamilyId>(() => {
     const cfg = loadThemeScheduler();
     if (cfg.enabled) {
-      return getScheduledThemeForHour(new Date().getHours(), cfg);
+      return splitThemeId(getScheduledThemeForHour(new Date().getHours(), cfg)).familyId;
     }
-    return loadTheme();
+    return loadThemeV2().selectedColorFamily;
   });
+  const [colorMode, setColorMode] = useState<ColorMode>(() => {
+    const cfg = loadThemeScheduler();
+    if (cfg.enabled) {
+      return splitThemeId(getScheduledThemeForHour(new Date().getHours(), cfg)).mode;
+    }
+    return loadThemeV2().colorMode;
+  });
+  const theme = useMemo<ThemeId>(
+    () => getThemeIdForFamilyAndMode(selectedColorFamily, colorMode),
+    [selectedColorFamily, colorMode]
+  );
+  const setTheme = useCallback((nextId: ThemeId) => {
+    const parts = splitThemeId(nextId);
+    setSelectedColorFamily(parts.familyId);
+    setColorMode(parts.mode);
+  }, []);
+  const toggleColorMode = useCallback(() => {
+    setPreviewTheme(null);
+    setColorMode((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
+
   const [previewTheme, setPreviewTheme] = useState<ThemeId | null>(null);
   const [showThemeMenu, setShowThemeMenu] = useState(false);
   const [showThemePopover, setShowThemePopover] = useState(false);
@@ -446,6 +470,13 @@ export default function App() {
   const [studyFocusMode, setStudyFocusMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem('dataforge_focus_mode_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [freeRoamMode, setFreeRoamMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('dataforge_free_roam_v1') === 'true';
     } catch {
       return false;
     }
@@ -579,14 +610,9 @@ export default function App() {
     root.setAttribute('data-theme', effectiveTheme);
 
     const accentRgb = hexToRgbString(meta.accent);
-    const rimHighlight = meta.isDark
-      ? 'rgba(255, 255, 255, 0.08)'
-      : 'rgba(255, 255, 255, 0.78)';
-    const rimOuter = meta.isDark
-      ? 'rgba(0, 0, 0, 0.38)'
-      : 'rgba(155, 132, 106, 0.12)';
-    const outerFrame =
-      meta.outerFrame || shiftHexBrightness(meta.surface, meta.isDark ? -6 : -8);
+    const rimHighlight = meta.border;
+    const rimOuter = meta.isDark ? 'rgba(0, 0, 0, 0.25)' : 'rgba(15, 23, 42, 0.06)';
+    const outerFrame = meta.outerFrame || meta.canvas;
     const stripBg = meta.stripBg || meta.sidebar;
 
     // Core 5 Theme Tokens Requested (--bg-canvas, --color-primary, --color-secondary, --color-text, --color-accent)
@@ -596,7 +622,7 @@ export default function App() {
     root.style.setProperty('--color-text', meta.text);
     root.style.setProperty('--color-accent', meta.accent);
 
-    // Exact Reference & Clay Custom Properties
+    // Flat Matte Editorial Custom Properties (zero gradients, zero colored glow)
     root.style.setProperty('--bg-outer-frame', outerFrame);
     root.style.setProperty('--bg-strip', stripBg);
     root.style.setProperty('--bg-shell', meta.frame);
@@ -627,12 +653,7 @@ export default function App() {
     root.style.setProperty('--bg-elevated', meta.elevated);
     root.style.setProperty('--bg-sidebar', meta.sidebar);
     root.style.setProperty('--bg-secondary', meta.secondary);
-    root.style.setProperty(
-      '--bg-editor',
-      meta.isDark
-        ? shiftHexBrightness(meta.frame, -4)
-        : shiftHexBrightness(meta.chartBg, 2)
-    );
+    root.style.setProperty('--bg-editor', meta.card);
     root.style.setProperty('--bg-hero', meta.heroBg);
     root.style.setProperty('--bg-kpi-1', meta.kpi1);
     root.style.setProperty('--bg-kpi-2', meta.kpi2);
@@ -645,15 +666,15 @@ export default function App() {
     root.style.setProperty('--accent-primary', meta.accent);
     root.style.setProperty(
       '--accent-hover',
-      shiftHexBrightness(meta.accent, meta.isDark ? 12 : -14)
+      shiftHexBrightness(meta.accent, meta.isDark ? 10 : -12)
     );
     const accentLum = getRelativeLum(meta.accent);
     const accentInk = meta.isDark
       ? accentLum < 0.25
-        ? shiftHexBrightness(meta.accent, 34)
+        ? shiftHexBrightness(meta.accent, 28)
         : meta.accent
       : accentLum > 0.26
-      ? shiftHexBrightness(meta.accent, -52)
+      ? shiftHexBrightness(meta.accent, -46)
       : meta.accent;
     root.style.setProperty('--accent-ink', accentInk);
     root.style.setProperty('--accent-secondary', meta.secondaryAccent);
@@ -661,13 +682,13 @@ export default function App() {
     root.style.setProperty('--accent-rgb', accentRgb);
     root.style.setProperty(
       '--accent-glow',
-      `rgba(${accentRgb}, ${meta.isDark ? 0.34 : 0.26})`
+      meta.isDark ? 'rgba(0, 0, 0, 0.25)' : 'rgba(15, 23, 42, 0.06)'
     );
   }, [effectiveTheme]);
 
   useEffect(() => {
-    saveTheme(theme);
-  }, [theme]);
+    saveThemeV2(selectedColorFamily, colorMode);
+  }, [selectedColorFamily, colorMode]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -686,11 +707,11 @@ export default function App() {
     if (!schedulerConfig.enabled) return;
     const checkSchedule = () => {
       const target = getScheduledThemeForHour(new Date().getHours(), schedulerConfig);
-      setTheme((prev) => (prev === target ? prev : target));
+      setTheme(target);
     };
     const timer = window.setInterval(checkSchedule, 60000);
     return () => window.clearInterval(timer);
-  }, [schedulerConfig]);
+  }, [schedulerConfig, setTheme]);
 
   useEffect(() => {
     try {
@@ -707,6 +728,14 @@ export default function App() {
       // ignore storage quota errors
     }
   }, [studyFocusMode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('dataforge_free_roam_v1', String(freeRoamMode));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [freeRoamMode]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -1581,6 +1610,7 @@ export default function App() {
     const trackMeta = TRACKS.find((t) => t.id === activeQuestion.trackId);
     const { domain, dataFormat } = resolveQuestionDomainAndFormat(activeQuestion);
     const fivePart = buildFivePartQuestionAnatomy(activeQuestion);
+    const arcResolved = resolveQuestionProjectArc(activeQuestion);
 
     const userDraft =
       activeQuestion.workspaceType === 'ide'
@@ -1633,6 +1663,15 @@ export default function App() {
         studySession.guide.bigPicture.coreMentalModel,
       followUpQuestion: activeQuestion.followUps?.[0]?.question,
       optimalComplexity: activeQuestion.approaches?.[0]?.complexity,
+      arcContext: {
+        arcTitle: arcResolved.arc.title,
+        domainLabel: arcResolved.arc.domain.shortLabel,
+        stepNumber: arcResolved.activeStep.stepNumber,
+        currentDiscipline: arcResolved.activeStep.discipline,
+        nextDiscipline: arcResolved.nextStep?.discipline,
+        nextQuestionTitle: arcResolved.nextStep?.question.title,
+        bridgeExplanation: arcResolved.bridgeExplanation,
+      },
     };
   }, [
     activeQuestion,
@@ -1759,6 +1798,12 @@ export default function App() {
     [effectiveTheme]
   );
 
+  const activeFamilyMeta = useMemo(
+    () =>
+      COLOR_FAMILIES.find((f) => f.id === activeThemeMeta.familyId) || COLOR_FAMILIES[0],
+    [activeThemeMeta.familyId]
+  );
+
   const renderSidebarBody = (collapsed = false) => {
     const interviewRoundsNav = [
       {
@@ -1769,6 +1814,42 @@ export default function App() {
         onClick: () => navigateTab('dashboard'),
       },
       {
+        id: 'round-eight',
+        label: '8 Interview Rounds',
+        icon: Compass,
+        active: activeTab === 'career-tracks',
+        onClick: () => {
+          setCareerSubTab('google-de');
+          navigateTab('career-tracks');
+        },
+      },
+      {
+        id: 'round-concepts-mcqs',
+        label: 'DE Concepts & MCQs',
+        icon: Sparkles,
+        active: activeTab === 'role-mcqs' || activeTab === 'mcq',
+        onClick: () => {
+          setRoleMcqInitialMode('de-100');
+          navigateTab('role-mcqs');
+        },
+      },
+      {
+        id: 'round-company',
+        label: 'Company Portals',
+        icon: Building2,
+        active:
+          activeTab === 'companywise' ||
+          (activeTab === 'workspace' && workspaceReturnTab === 'companywise'),
+        onClick: () => navigateTab('companywise'),
+      },
+      {
+        id: 'round-mocks',
+        label: 'Live AI Interview',
+        icon: Trophy,
+        active: activeTab === 'assessments',
+        onClick: () => navigateTab('assessments'),
+      },
+      {
         id: 'round-calendar',
         label: 'Master Calendar',
         icon: CalendarDays,
@@ -1776,71 +1857,56 @@ export default function App() {
         badge: dueSm2Items.length > 0 ? String(dueSm2Items.length) : undefined,
         onClick: () => navigateTab('calendar'),
       },
-      {
-        id: 'round-career',
-        label: 'Career Tracks',
-        icon: Compass,
-        active: activeTab === 'career-tracks' || activeTab === 'quests',
-        onClick: () => {
-          setCareerSubTab('google-de');
-          navigateTab('career-tracks');
-        },
-      },
-      {
-        id: 'round-company',
-        label: 'CompanyWise & 100 Role MCQs',
-        icon: Building2,
-        active:
-          activeTab === 'companywise' ||
-          activeTab === 'role-mcqs' ||
-          activeTab === 'mcq' ||
-          (activeTab === 'workspace' && workspaceReturnTab === 'companywise'),
-        onClick: () => navigateTab('companywise'),
-      },
-      {
-        id: 'round-mocks',
-        label: 'Mock Simulator & Live AI',
-        icon: Trophy,
-        active: activeTab === 'assessments',
-        onClick: () => navigateTab('assessments'),
-      },
     ];
 
-    const practiceLabsNav = [
+    const practiceLabsNav: Array<{
+      id: string;
+      label: string;
+      icon: React.ComponentType<{ className?: string }>;
+      trackId?: TrackId;
+      isQuestLab?: boolean;
+      expandable?: boolean;
+    }> = [
+      {
+        id: 'lab-practical',
+        label: 'Practical Lab',
+        icon: Terminal,
+        isQuestLab: true,
+      },
       {
         id: 'lab-sql',
-        label: 'SQL (200+)',
-        trackId: 'sql' as TrackId,
+        label: 'SQL Arena',
+        trackId: 'sql',
         icon: Database,
       },
       {
-        id: 'lab-python',
-        label: 'Python (200+)',
-        trackId: 'python' as TrackId,
-        icon: Terminal,
-      },
-      {
-        id: 'lab-leetneet',
-        label: 'DSA & LeetNeet',
-        trackId: 'leetneet' as TrackId,
+        id: 'lab-python-dsa',
+        label: 'Python & DSA',
+        trackId: 'leetneet',
         icon: Code2,
       },
       {
+        id: 'lab-pyspark',
+        label: 'PySpark & Labs',
+        trackId: 'pyspark',
+        icon: Cpu,
+      },
+      {
         id: 'lab-modeling',
-        label: 'Data Modelling',
-        trackId: 'modeling' as TrackId,
+        label: 'Data Modeling',
+        trackId: 'modeling',
         icon: Boxes,
       },
       {
         id: 'lab-sysdesign',
         label: 'System Design',
-        trackId: 'sysdesign' as TrackId,
+        trackId: 'sysdesign',
         icon: Layers,
       },
       {
-        id: 'lab-cloud',
-        label: 'Cloud & Tech Stack',
-        trackId: 'cloud' as TrackId,
+        id: 'lab-incidents',
+        label: 'Incident Labs',
+        trackId: 'dataops',
         icon: Cloud,
         expandable: true,
       },
@@ -1849,35 +1915,25 @@ export default function App() {
     const careerToolsNav = [
       {
         id: 'tool-plan',
-        label: '30/60/90-Day Study Plan',
+        label: 'Study Plan',
         icon: CalendarClock,
         active: activeTab === 'study-plan',
         onClick: () => navigateTab('study-plan'),
       },
       {
         id: 'tool-vault',
-        label: 'Spaced Revision & Mistake Vault',
+        label: 'Mistake Vault',
         icon: ShieldAlert,
-        active: false,
+        active: activeTab === 'assessments',
         onClick: () => navigateTab('assessments'),
       },
       {
         id: 'tool-jobs',
-        label: 'Job Tracker & JD Gap Analyzer',
+        label: 'Job Radar',
         icon: Briefcase,
-        active: activeTab === 'tracker-notes' && trackerInitialSubTab !== 'knowledge',
+        active: activeTab === 'tracker-notes',
         onClick: () => {
           setTrackerInitialSubTab('tracker');
-          navigateTab('tracker-notes');
-        },
-      },
-      {
-        id: 'tool-kb',
-        label: 'Personal Knowledge Base',
-        icon: BookOpen,
-        active: activeTab === 'tracker-notes' && trackerInitialSubTab === 'knowledge',
-        onClick: () => {
-          setTrackerInitialSubTab('knowledge');
           navigateTab('tracker-notes');
         },
       },
@@ -1938,14 +1994,21 @@ export default function App() {
             <div className="w-full space-y-1.5 flex flex-col items-center pt-1 border-t border-subtle/70">
               {practiceLabsNav.map((lab) => {
                 const Icon = lab.icon;
-                const isSelected =
-                  (lab.trackId === 'leetneet' && activeTab === 'leetneet') ||
-                  (activeTab === 'bank' && selectedTrackId === lab.trackId);
+                const isSelected = lab.isQuestLab
+                  ? activeTab === 'quests'
+                  : (lab.trackId === 'leetneet' && activeTab === 'leetneet') ||
+                    (activeTab === 'bank' && selectedTrackId === lab.trackId);
                 return (
                   <button
                     key={lab.id}
                     type="button"
-                    onClick={() => handleSelectTrack(lab.trackId)}
+                    onClick={() => {
+                      if (lab.isQuestLab) {
+                        navigateTab('quests');
+                      } else if (lab.trackId) {
+                        handleSelectTrack(lab.trackId);
+                      }
+                    }}
                     title={lab.label}
                     aria-label={lab.label}
                     className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
@@ -1964,12 +2027,9 @@ export default function App() {
           <div className="w-full space-y-2 flex flex-col items-center pt-2 border-t border-subtle/70">
             <button
               type="button"
-              onClick={() => {
-                setPreviewTheme(null);
-                setTheme(activeThemeMeta.isDark ? DEFAULT_THEME_ID : DEFAULT_DARK_THEME_ID);
-              }}
-              title="Toggle Soft Blush Pink / Pink & Midnight"
-              aria-label="Toggle Light/Dark Theme"
+              onClick={toggleColorMode}
+              title={`Toggle ${activeFamilyMeta.name} Light/Dark`}
+              aria-label={`Toggle ${activeFamilyMeta.name} Light or Dark mode`}
               className="w-10 h-10 rounded-xl clay-pill flex items-center justify-center text-primary cursor-pointer"
             >
               {activeThemeMeta.isDark ? (
@@ -1996,7 +2056,7 @@ export default function App() {
     return (
       <div className="flex flex-col h-full justify-between gap-3">
         <div className="space-y-3.5">
-          {/* Brand Header: 36px Rounded Square Badge + Title + Tracked Subtitle */}
+          {/* Brand Header: 38px Rounded Square Badge + Title + Tracked Subtitle */}
           <button
             type="button"
             onClick={() => navigateTab('dashboard')}
@@ -2046,44 +2106,30 @@ export default function App() {
                 {interviewRoundsNav.map((item) => {
                   const Icon = item.icon;
                   return (
-                    <div key={item.id} className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={item.onClick}
-                        className={`flex-1 min-w-0 px-2.5 py-1.5 text-left text-[12px] flex items-center justify-between gap-2 transition-all cursor-pointer ${
-                          item.active
-                            ? 'clay-nav-active font-bold text-primary border border-accent/35'
-                            : 'rounded-xl border border-transparent text-muted hover:bg-elevated/55 hover:text-primary font-semibold'
-                        }`}
-                      >
-                        <span className="flex items-center gap-2 min-w-0">
-                          <Icon
-                            className={`w-3.5 h-3.5 shrink-0 ${
-                              item.active ? 'text-accent' : 'text-muted'
-                            }`}
-                          />
-                          <span className="truncate">{item.label}</span>
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={item.onClick}
+                      className={`w-full min-w-0 px-2.5 py-1.5 text-left text-[12px] flex items-center justify-between gap-2 transition-all cursor-pointer ${
+                        item.active
+                          ? 'clay-nav-active font-bold text-primary border border-accent/35'
+                          : 'rounded-xl border border-transparent text-muted hover:bg-elevated/55 hover:text-primary font-semibold'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <Icon
+                          className={`w-3.5 h-3.5 shrink-0 ${
+                            item.active ? 'text-accent' : 'text-muted'
+                          }`}
+                        />
+                        <span className="truncate">{item.label}</span>
+                      </span>
+                      {item.badge && (
+                        <span className="px-1.5 py-0.5 rounded-full bg-accent text-accent-contrast text-[9.5px] font-mono font-bold tabular-nums shrink-0">
+                          {item.badge}
                         </span>
-                        {item.badge && (
-                          <span className="px-1.5 py-0.5 rounded-full bg-accent text-accent-contrast text-[9.5px] font-mono font-bold tabular-nums shrink-0">
-                            {item.badge}
-                          </span>
-                        )}
-                      </button>
-                      {item.id === 'round-company' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRoleMcqInitialMode('de-100');
-                            navigateTab('role-mcqs');
-                          }}
-                          title="Jump straight to 100 Role MCQs"
-                          className="px-1.5 py-1 rounded-lg text-[9.5px] font-bold bg-elevated/70 hover:bg-accent hover:text-accent-contrast text-accent transition-colors shrink-0 cursor-pointer"
-                        >
-                          MCQs
-                        </button>
                       )}
-                    </div>
+                    </button>
                   );
                 })}
               </nav>
@@ -2113,22 +2159,29 @@ export default function App() {
                     isCloudGroup &&
                     activeTab === 'bank' &&
                     MORE_TOPIC_ITEMS.some((m) => m.trackId === selectedTrackId);
-                  const isSelected =
-                    (lab.trackId === 'leetneet' &&
-                      (activeTab === 'leetneet' ||
-                        (activeTab === 'workspace' && workspaceReturnTab === 'leetneet'))) ||
-                    (activeTab === 'bank' && selectedTrackId === lab.trackId) ||
-                    (activeTab === 'workspace' &&
-                      workspaceReturnTab === 'bank' &&
-                      activeQuestion.trackId === lab.trackId) ||
-                    isCloudSubActive;
+                  const isSelected = lab.isQuestLab
+                    ? activeTab === 'quests'
+                    : (lab.trackId === 'leetneet' &&
+                        (activeTab === 'leetneet' ||
+                          (activeTab === 'workspace' && workspaceReturnTab === 'leetneet'))) ||
+                      (activeTab === 'bank' && selectedTrackId === lab.trackId) ||
+                      (activeTab === 'workspace' &&
+                        workspaceReturnTab === 'bank' &&
+                        activeQuestion.trackId === lab.trackId) ||
+                      isCloudSubActive;
 
                   return (
                     <div key={lab.id}>
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={() => handleSelectTrack(lab.trackId)}
+                          onClick={() => {
+                            if (lab.isQuestLab) {
+                              navigateTab('quests');
+                            } else if (lab.trackId) {
+                              handleSelectTrack(lab.trackId);
+                            }
+                          }}
                           className={`flex-1 min-w-0 px-2.5 py-1.5 text-left text-[12px] flex items-center gap-2 transition-all cursor-pointer ${
                             isSelected
                               ? 'clay-nav-active font-bold text-primary border border-accent/35'
@@ -2146,7 +2199,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => setShowMoreTopics((v) => !v)}
-                            aria-label="Toggle Spark, Snowflake, Databricks and more tracks"
+                            aria-label="Toggle Snowflake, Databricks, Cloud, GenAI and extra labs"
                             className="p-1 rounded-lg text-muted hover:text-primary hover:bg-elevated/60 cursor-pointer shrink-0"
                           >
                             {showMoreTopics ? (
@@ -2161,10 +2214,10 @@ export default function App() {
                       {isCloudGroup && showMoreTopics && (
                         <div className="mt-1 ml-3 pl-2 border-l border-subtle space-y-0.5">
                           {[
-                            { trackId: 'pyspark' as TrackId, label: 'PySpark & Streaming' },
+                            { trackId: 'python' as TrackId, label: 'Python Pipelines (200+)' },
+                            { trackId: 'cloud' as TrackId, label: 'Cloud Architecture' },
                             { trackId: 'snowflake' as TrackId, label: 'Snowflake Warehouse' },
                             { trackId: 'databricks' as TrackId, label: 'Databricks Lakehouse' },
-                            { trackId: 'dataops' as TrackId, label: 'dbt, Airflow & DataOps' },
                             { trackId: 'concepts' as TrackId, label: 'DE Core Concepts' },
                             { trackId: 'genai' as TrackId, label: 'GenAI, RAG & Vertex AI' },
                             { trackId: 'geospatial' as TrackId, label: 'Geospatial & H3/S2' },
@@ -2196,14 +2249,14 @@ export default function App() {
             )}
           </div>
 
-          {/* Group 3: CAREER & TOOLS */}
+          {/* Group 3: CAREER */}
           <div className="space-y-1 pt-1.5 border-t border-subtle/60">
             <button
               type="button"
               onClick={() => setNavGroups((g) => ({ ...g, tools: !g.tools }))}
               className="w-full px-2 py-1 flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-muted hover:text-primary cursor-pointer"
             >
-              <span>CAREER &amp; TOOLS</span>
+              <span>CAREER</span>
               {navGroups.tools ? (
                 <ChevronDown className="w-3 h-3" />
               ) : (
@@ -2239,51 +2292,68 @@ export default function App() {
           </div>
         </div>
 
-        {/* Sidebar Footer Controls */}
+        {/* Sidebar Footer Controls: Orthogonal Color Family + Light/Dark + Free Roam + Collapse Menu */}
         <div className="pt-2.5 border-t border-subtle/60 space-y-2">
-          {/* Quick Light/Dark Switch + 22 Themes */}
-          <div className="clay-inset px-2.5 py-2 flex items-center justify-between gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                setPreviewTheme(null);
-                setTheme(activeThemeMeta.isDark ? DEFAULT_THEME_ID : DEFAULT_DARK_THEME_ID);
-              }}
-              className="flex items-center gap-1.5 text-[11px] font-bold text-primary hover:text-accent min-w-0 cursor-pointer"
-              title="Toggle Soft Blush Pink (Light) / Pink & Midnight (Dark)"
-            >
-              {activeThemeMeta.isDark ? (
-                <Moon className="w-3.5 h-3.5 text-accent shrink-0" />
-              ) : (
-                <Sun className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-              )}
-              <span className="truncate">
-                {activeThemeMeta.isDark ? 'Pink & Midnight' : 'Soft Blush Pink'}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={() => openAppearanceStudio('themes')}
-              className="px-2 py-0.5 rounded-full bg-card border border-subtle text-[10px] font-bold text-accent hover:border-accent cursor-pointer shrink-0"
-            >
-              22
-            </button>
+          <div className="clay-inset px-2.5 py-2 space-y-1.5">
+            <div className="flex items-center justify-between gap-1.5">
+              <select
+                aria-label="Select Color Family"
+                value={selectedColorFamily}
+                onChange={(e) => {
+                  setPreviewTheme(null);
+                  setSelectedColorFamily(e.target.value as ColorFamilyId);
+                }}
+                className="flex-1 min-w-0 bg-transparent text-[11px] font-bold text-primary focus:outline-none cursor-pointer truncate"
+              >
+                {COLOR_FAMILIES.map((fam) => (
+                  <option key={fam.id} value={fam.id}>
+                    {fam.name}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                onClick={toggleColorMode}
+                title={
+                  activeThemeMeta.isDark
+                    ? `Switch ${activeFamilyMeta.name} to Light Mode`
+                    : `Switch ${activeFamilyMeta.name} to Dark Mode`
+                }
+                className="px-2 py-0.5 rounded-full bg-card border border-subtle text-[10px] font-bold text-primary hover:border-accent flex items-center gap-1 cursor-pointer shrink-0"
+              >
+                {activeThemeMeta.isDark ? (
+                  <>
+                    <Moon className="w-3 h-3 text-accent" />
+                    <span>Dark</span>
+                  </>
+                ) : (
+                  <>
+                    <Sun className="w-3 h-3 text-amber-500" />
+                    <span>Light</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
-          {/* Study Mode / Focus Toggle Row */}
+          {/* Free Roam Toggle Row */}
           <button
             type="button"
-            onClick={() => setStudyFocusMode((v) => !v)}
-            aria-pressed={studyFocusMode}
+            onClick={() => {
+              setFreeRoamMode((v) => !v);
+              setStudyFocusMode((v) => !v);
+            }}
+            aria-pressed={freeRoamMode}
             className="w-full clay-inset px-2.5 py-2 flex items-center justify-between gap-2 text-[11px] font-bold text-primary cursor-pointer"
           >
             <span className="flex items-center gap-1.5 truncate">
               <Focus className="w-3.5 h-3.5 text-accent shrink-0" />
-              <span>Study Focus</span>
+              <span>Free Roam</span>
             </span>
             <span
               className={`w-8 h-4 rounded-full p-0.5 transition-colors flex items-center ${
-                studyFocusMode ? 'bg-accent justify-end' : 'bg-card border border-subtle justify-start'
+                freeRoamMode ? 'bg-accent justify-end' : 'bg-card border border-subtle justify-start'
               }`}
             >
               <span className="w-3 h-3 rounded-full bg-white shadow-xs" />
@@ -2393,7 +2463,7 @@ export default function App() {
                   onFocus={() => setSearchFocused(true)}
                   onBlur={() => window.setTimeout(() => setSearchFocused(false), 180)}
                   onChange={(e) => setGlobalSearchQuery(e.target.value)}
-                  placeholder="Search 400+ questions across SQL, Python, Tracks, MCQs..."
+                  placeholder="Search 150+ questions across 8 Rounds, Vault, MCQs..."
                   className="w-full bg-transparent text-xs text-primary placeholder:text-muted focus:outline-none"
                 />
                 {globalSearchQuery ? (
@@ -2561,12 +2631,18 @@ export default function App() {
                   setShowProgressPopover(false);
                 }}
                 onClose={() => setShowThemePopover(false)}
-                activeTheme={theme}
+                selectedColorFamily={selectedColorFamily}
+                colorMode={colorMode}
                 previewTheme={previewTheme}
-                onSelectTheme={(tid) => {
+                onSelectColorFamily={(familyId) => {
                   setPreviewTheme(null);
-                  setTheme(tid);
+                  setSelectedColorFamily(familyId);
                 }}
+                onSetColorMode={(mode) => {
+                  setPreviewTheme(null);
+                  setColorMode(mode);
+                }}
+                onToggleColorMode={toggleColorMode}
                 onOpenStudio={openAppearanceStudio}
               />
 
@@ -2577,12 +2653,23 @@ export default function App() {
                     setShowProgressPopover((v) => !v);
                     setShowThemePopover(false);
                   }}
-                  aria-label="Progress & Local JSON Backup"
+                  aria-label="Local Backup & Profile"
                   aria-expanded={showProgressPopover}
-                  className="clay-pill h-[38px] px-3 text-xs font-bold text-primary inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                  className="clay-pill h-[38px] pl-2 pr-3 text-xs font-bold text-primary inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <HardDrive className="w-3.5 h-3.5 text-accent shrink-0" />
-                  <span className="hidden sm:inline">Progress / Backup</span>
+                  <span className="w-[22px] h-[22px] rounded-full overflow-hidden border border-subtle bg-secondary flex items-center justify-center shrink-0">
+                    {!avatarImgFailed ? (
+                      <img
+                        src={avatarUrl}
+                        alt="Divya profile"
+                        onError={() => setAvatarImgFailed(true)}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <HardDrive className="w-3 h-3 text-accent" />
+                    )}
+                  </span>
+                  <span className="hidden sm:inline">Local Backup</span>
                   {dueSm2Items.length > 0 && (
                     <span className="px-1.5 py-0.5 rounded-full bg-accent text-accent-contrast text-[9.5px] font-mono font-bold leading-none tabular-nums">
                       {dueSm2Items.length}
@@ -2595,23 +2682,15 @@ export default function App() {
                     <div className="flex items-center justify-between gap-2 pb-2 border-b border-subtle">
                       <div>
                         <div className="font-display font-extrabold text-sm text-primary">
-                          Divya · Progress &amp; Backup
+                          Divya · Local Backup &amp; Profile
                         </div>
                         <div className="text-[10.5px] text-muted tabular-nums">
-                          {progress.streakDays}d streak ·{' '}
-                          {activeThemeMeta.name
-                            .replace(' (Default Light)', '')
-                            .replace(' (Default Dark)', '')}
+                          {progress.streakDays}d streak · {activeThemeMeta.name}
                         </div>
                       </div>
                       <button
                         type="button"
-                        onClick={() => {
-                          setPreviewTheme(null);
-                          setTheme(
-                            activeThemeMeta.isDark ? DEFAULT_THEME_ID : DEFAULT_DARK_THEME_ID
-                          );
-                        }}
+                        onClick={toggleColorMode}
                         className="clay-pill px-2.5 py-1 text-[10.5px] font-bold text-primary inline-flex items-center gap-1 cursor-pointer"
                       >
                         {activeThemeMeta.isDark ? (
@@ -2700,7 +2779,7 @@ export default function App() {
                                   : 'border-black/15 hover:scale-110'
                               }`}
                               style={{
-                                background: `linear-gradient(135deg, ${meta.sidebar} 0%, ${meta.heroBg} 55%, ${meta.accent} 100%)`,
+                                backgroundColor: meta.accent,
                               }}
                             />
                           );
@@ -2766,7 +2845,7 @@ export default function App() {
           </header>
 
           {/* Main Content Container */}
-          <main className="flex-1 w-full pb-16">
+          <main className="flex-1 w-full pb-24">
             <AnimatePresence mode="wait">
               <motion.div
                 key={activeTab}
@@ -2817,6 +2896,7 @@ export default function App() {
                       setTrackerInitialSubTab('tracker');
                       navigateTab('tracker-notes');
                     }}
+                    onOpenQuests={() => navigateTab('quests')}
                   />
                 )}
 
@@ -2872,6 +2952,10 @@ export default function App() {
                       setProgress((prev) => updateDailyTarget(prev, target))
                     }
                     onLaunchTask={handleLaunchStudyPlanTask}
+                    onOpenQuestion={(q) =>
+                      openQuestionInWorkspace(q, { sourceTab: 'study-plan' })
+                    }
+                    freeRoamMode={freeRoamMode}
                   />
                 )}
 
@@ -3144,6 +3228,7 @@ export default function App() {
                         q.id !== activeQuestion.id &&
                         (q.id === siblingBaseId || q.variantOfId === siblingBaseId)
                     );
+                    const activeArcResolution = resolveQuestionProjectArc(activeQuestion);
 
                     const isMockLocked = Boolean(
                       timedMockSession?.active && !timedMockSession.finished
@@ -3395,6 +3480,66 @@ export default function App() {
                               </button>
                             </div>
                           </div>
+                        </div>
+
+                        {/* Connected Domain Project Arc Stepper Bar */}
+                        <div className="clay-card px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                            <span className="font-extrabold text-accent whitespace-nowrap">
+                              Connected Chain · {activeArcResolution.arc.domain.shortLabel}:
+                            </span>
+                            {activeArcResolution.steps.map((step, sIdx) => {
+                              const isCurrent = sIdx === activeArcResolution.activeStepIndex;
+                              const isStepSolved = solvedSet.has(step.question.id);
+                              return (
+                                <React.Fragment key={`ws-arc-step-${step.stepNumber}`}>
+                                  {sIdx > 0 && (
+                                    <span className="text-muted font-bold" aria-hidden="true">
+                                      →
+                                    </span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    disabled={isMockLocked || isCurrent}
+                                    onClick={() =>
+                                      openQuestionInWorkspace(step.question, {
+                                        preserveBankScroll: true,
+                                        sourceTab: workspaceReturnTab,
+                                      })
+                                    }
+                                    title={`${step.discipline}: ${step.question.title}`}
+                                    className={`px-2.5 py-1 rounded-full font-bold inline-flex items-center gap-1 transition-all whitespace-nowrap ${
+                                      isCurrent
+                                        ? 'clay-btn-coral cursor-default'
+                                        : 'clay-pill text-primary hover:text-accent cursor-pointer disabled:opacity-50'
+                                    }`}
+                                  >
+                                    <span>
+                                      Step {step.stepNumber} ({step.shortTag})
+                                    </span>
+                                    {isStepSolved && !isCurrent && (
+                                      <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                                    )}
+                                  </button>
+                                </React.Fragment>
+                              );
+                            })}
+                          </div>
+                          {activeArcResolution.nextStep && !isMockLocked && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openQuestionInWorkspace(activeArcResolution.nextStep!.question, {
+                                  preserveBankScroll: true,
+                                  sourceTab: workspaceReturnTab,
+                                })
+                              }
+                              className="clay-pill px-2.5 py-1 text-[10.5px] font-bold text-accent hover:text-primary inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                            >
+                              <span>Next in Chain</span>
+                              <ChevronRight className="w-3 h-3" />
+                            </button>
+                          )}
                         </div>
 
                         {/* 45-Min Timed Mock Live Control Bar / Post-Mock Scorecard */}
@@ -4309,7 +4454,7 @@ export default function App() {
           >
             <Sparkles className="w-3.5 h-3.5" />
             <span>AI Copilot</span>
-            <span className="px-1.5 py-0.5 rounded bg-white/20 font-mono text-[10px] leading-none">
+            <span className="px-1.5 py-0.5 rounded border border-current/25 bg-black/10 font-mono text-[10px] leading-none">
               ⌘J
             </span>
           </button>

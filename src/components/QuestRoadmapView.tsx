@@ -156,15 +156,9 @@ export const QuestRoadmapView: React.FC<QuestRoadmapViewProps> = ({
     const IconComp = QUEST_ICONS[quest.icon] || Code2;
     return (
       <div
-        className={`relative shrink-0 flex items-center justify-center rounded-2xl border ${
+        className={`relative shrink-0 flex items-center justify-center rounded-2xl border bg-secondary border-subtle text-accent ${
           size === 'lg' ? 'w-14 h-14' : 'w-11 h-11'
         }`}
-        style={{
-          background: `radial-gradient(circle at 30% 30%, ${quest.glowColor}28, ${quest.glowColor}08 70%)`,
-          borderColor: `${quest.glowColor}45`,
-          boxShadow: `0 0 24px -6px ${quest.glowColor}55`,
-          color: quest.glowColor,
-        }}
       >
         <IconComp className={size === 'lg' ? 'w-6 h-6' : 'w-5 h-5'} />
       </div>
@@ -178,12 +172,6 @@ export const QuestRoadmapView: React.FC<QuestRoadmapViewProps> = ({
     <div className="space-y-6">
       {/* 1. Hero Banner (Top Center) */}
       <section className="relative overflow-hidden rounded-[24px] border border-subtle bg-secondary text-primary px-6 py-8 sm:px-10 sm:py-11 shadow-soft">
-        {/* Subtle Ambient Glow */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[520px] h-[260px] rounded-full blur-[90px] opacity-25"
-          style={{ background: 'var(--accent-primary)' }}
-        />
 
         {/* Subtle Mountain-Peak Silhouette Backdrop */}
         <svg

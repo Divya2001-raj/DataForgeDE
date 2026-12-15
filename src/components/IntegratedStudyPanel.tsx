@@ -33,6 +33,7 @@ import {
   resolveQuestionDomainAndFormat,
   stripRawMarkdown,
 } from '../data/industryDomainCatalog';
+import { resolveQuestionProjectArc } from '../data/projectArcs';
 import { pickNaturalEnglishVoice } from '../utils/speechVoice';
 
 function renderCleanLearnText(raw: string): React.ReactNode {
@@ -104,6 +105,10 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
   );
   const fivePartAnatomy = useMemo(
     () => buildFivePartQuestionAnatomy(question),
+    [question]
+  );
+  const arcContext = useMemo(
+    () => resolveQuestionProjectArc(question),
     [question]
   );
   const siblingApproaches = useMemo(() => {
@@ -675,6 +680,34 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
                   </ol>
                 </div>
               </div>
+            </div>
+
+            {/* Connected Project Arc Bridge: How This Connects Next */}
+            <div className="clay-inset rounded-2xl p-4 border border-accent/25 flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                <div className="flex flex-wrap items-center gap-2 text-[11px] font-extrabold uppercase tracking-wider text-accent">
+                  <span>How This Connects Next · {arcContext.arc.title}</span>
+                  <span className="px-2 py-0.5 rounded-full bg-card border border-subtle text-[10px] font-mono text-primary normal-case">
+                    {stripRawMarkdown(fivePartAnatomy.howThisConnectsNext.currentStepLabel)} →{' '}
+                    {stripRawMarkdown(fivePartAnatomy.howThisConnectsNext.nextStepLabel)}
+                  </span>
+                </div>
+                <p className="text-xs text-primary/90 leading-relaxed">
+                  {stripRawMarkdown(arcContext.bridgeExplanation)}
+                </p>
+              </div>
+              {arcContext.nextStep && onSelectSiblingQuestion && (
+                <button
+                  type="button"
+                  onClick={() => onSelectSiblingQuestion(arcContext.nextStep!.question)}
+                  className="clay-btn-teal px-3.5 py-2 text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <span>
+                    Step {arcContext.nextStep.stepNumber}: {arcContext.nextStep.shortTag}
+                  </span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                </button>
+              )}
             </div>
           </div>
         )}

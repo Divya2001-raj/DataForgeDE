@@ -133,9 +133,6 @@ export const AnimeCharacterAvatar: React.FC<AnimeCharacterAvatarProps> = ({
               width: `${132 + Math.round(audioLevel * 38)}px`,
               height: `${132 + Math.round(audioLevel * 38)}px`,
               opacity: 0.25 + audioLevel * 0.65,
-              boxShadow: isSpeaking
-                ? `0 0 ${12 + Math.round(audioLevel * 22)}px rgba(var(--accent-rgb), 0.55)`
-                : `0 0 ${10 + Math.round(audioLevel * 18)}px rgba(16, 185, 129, 0.45)`,
             }}
           />
           <motion.div

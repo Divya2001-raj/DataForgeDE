@@ -7,6 +7,7 @@ import {
 import { StudyNote, TrackId } from '../types/platform';
 import { useAvatarAsset } from '../hooks/useAvatarAsset';
 import {
+  ArrowRight,
   BookmarkPlus,
   BookOpen,
   Bot,
@@ -74,6 +75,13 @@ export const QUESTION_MENTOR_CHIPS: QuestionMentorQuickChip[] = [
     prompt:
       'Walk through clarifying questions, edge cases, step-by-step DE approach, and target complexity.',
     icon: Compass,
+  },
+  {
+    mode: 'next-step',
+    label: 'How this connects to next step',
+    prompt:
+      'Explain how my solution, grain, or algorithm here feeds directly into the next step of this domain Project Arc.',
+    icon: ArrowRight,
   },
 ];
 

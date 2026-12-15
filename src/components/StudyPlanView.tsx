@@ -1,23 +1,29 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Anchor,
+  ArrowRight,
   CalendarClock,
   CheckCircle2,
   Circle,
   Compass,
   Flame,
+  Layers,
   Play,
   SlidersHorizontal,
   Sparkles,
   Target,
+  Unlock,
 } from 'lucide-react';
+import { PROJECT_ARCS, ProjectArc } from '../data/projectArcs';
 import {
   STUDY_PLAN_CATEGORIES,
   STUDY_PLAN_TASKS,
   StudyPlanCategory,
   StudyPlanHorizon,
   StudyPlanTask,
+  UNIFIED_STUDY_PHASES,
 } from '../data/studyPlan';
-import { UserProgressState } from '../types/platform';
+import { Question, UserProgressState } from '../types/platform';
 
 interface StudyPlanViewProps {
   progress: UserProgressState;
@@ -25,6 +31,8 @@ interface StudyPlanViewProps {
   onToggleTask: (taskId: string) => void;
   onUpdateDailyTarget: (dailyTarget: number) => void;
   onLaunchTask: (task: StudyPlanTask) => void;
+  onOpenQuestion: (q: Question) => void;
+  freeRoamMode?: boolean;
 }
 
 const HORIZON_META: Record<
@@ -32,18 +40,21 @@ const HORIZON_META: Record<
   { label: string; subtitle: string; badge: string }
 > = {
   30: {
-    label: '30-Day Sprint',
-    subtitle: 'High-intensity final loop prep across SQL, Python, LeetNeet, Modeling, System Design & Google mocks',
+    label: '30-Day Pace · Unified 18-Domain Project Arcs',
+    subtitle:
+      'Same unified 5-Phase end-to-end roadmap compressing all 18 domain Project Arcs (SQL → Python/DSA → Data Modeling → PySpark/SysDesign) into a focused 30-day sprint.',
     badge: 'Fast Track',
   },
   60: {
-    label: '60-Day Build',
-    subtitle: 'Balanced 8-week schedule pairing SQL/Python depth with Lakehouse, DataOps, 200 Role MCQs & 16 Google DE stages',
+    label: '60-Day Pace · Unified 18-Domain Project Arcs',
+    subtitle:
+      'Same unified 5-Phase end-to-end roadmap at balanced cadence across all 18 industry domains, 200 Role MCQs, and 16 Google DE stages.',
     badge: 'Recommended',
   },
   90: {
-    label: '90-Day Mastery',
-    subtitle: 'Comprehensive 12-week path across all 200 SQL, 200 Python, 53 LeetNeet, Multi-Cloud AI & Tier-1 Company loops',
+    label: '90-Day Pace · Unified 18-Domain Project Arcs',
+    subtitle:
+      'Same unified 5-Phase end-to-end roadmap expanded to deep mastery across 200 SQL, 200 Python, 53 LeetNeet, Multi-Cloud AI & Tier-1 loops.',
     badge: 'Full Depth',
   },
 };
@@ -64,12 +75,19 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
   onToggleTask,
   onUpdateDailyTarget,
   onLaunchTask,
+  onOpenQuestion,
+  freeRoamMode = true,
 }) => {
   const activeHorizon: StudyPlanHorizon =
     progress.studyPlanHorizon === 60 || progress.studyPlanHorizon === 90
       ? progress.studyPlanHorizon
       : 30;
   const [categoryFilter, setCategoryFilter] = useState<'ALL' | StudyPlanCategory>('ALL');
+
+  const solvedSet = useMemo(
+    () => new Set(progress.solvedQuestionIds || []),
+    [progress.solvedQuestionIds]
+  );
 
   const completedSet = useMemo(
     () => new Set(progress.studyPlanCompletedTaskIds || []),
@@ -79,14 +97,6 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
   const horizonTasks = useMemo(
     () => STUDY_PLAN_TASKS.filter((t) => t.horizon === activeHorizon),
     [activeHorizon]
-  );
-
-  const visibleTasks = useMemo(
-    () =>
-      categoryFilter === 'ALL'
-        ? horizonTasks
-        : horizonTasks.filter((t) => t.category === categoryFilter),
-    [horizonTasks, categoryFilter]
   );
 
   const completedInHorizon = horizonTasks.filter((t) => completedSet.has(t.id)).length;
@@ -105,24 +115,43 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
     Math.ceil(totalRecommendedDrills / dailyTarget)
   );
 
-  const groupedByPhase = useMemo(() => {
-    const groups: Array<{ phase: string; tasks: StudyPlanTask[] }> = [];
-    for (const task of visibleTasks) {
-      const existing = groups.find((g) => g.phase === task.phase);
-      if (existing) existing.tasks.push(task);
-      else groups.push({ phase: task.phase, tasks: [task] });
-    }
-    return groups;
-  }, [visibleTasks]);
+  const totalArcSteps = PROJECT_ARCS.length * 4;
+  const completedArcSteps = PROJECT_ARCS.reduce(
+    (acc, arc) => acc + arc.steps.filter((s) => solvedSet.has(s.question.id)).length,
+    0
+  );
+
+  const phaseSections = useMemo(() => {
+    return UNIFIED_STUDY_PHASES.map((phase) => {
+      const phaseTasks = horizonTasks.filter((t) => {
+        if (t.phaseId !== phase.id) return false;
+        return categoryFilter === 'ALL' ? true : t.category === categoryFilter;
+      });
+      const phaseArcs: ProjectArc[] = PROJECT_ARCS.filter((a) => a.phaseId === phase.id);
+      return {
+        phase,
+        tasks: phaseTasks,
+        arcs: phaseArcs,
+      };
+    }).filter((entry) => categoryFilter === 'ALL' || entry.tasks.length > 0);
+  }, [horizonTasks, categoryFilter]);
 
   return (
     <div className="space-y-6">
-      {/* Header Banner + Horizon Selector */}
+      {/* Unified Header Banner + Pace Selector */}
       <div className="clay-card p-6 flex flex-col xl:flex-row xl:items-center justify-between gap-5">
         <div className="space-y-2 max-w-2xl">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-secondary border border-subtle text-[11px] font-bold text-accent">
-            <CalendarClock className="w-3.5 h-3.5" />
-            <span>Dedicated Study Roadmap · Persisted in localStorage</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-secondary border border-subtle text-[11px] font-bold text-accent">
+              <CalendarClock className="w-3.5 h-3.5" />
+              <span>Unified Multi-Phase Project Arcs · {completedArcSteps}/{totalArcSteps} Arc Steps Solved</span>
+            </div>
+            {freeRoamMode && (
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/35 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                <Unlock className="w-3 h-3" />
+                <span>Free Roam · Any Phase Open</span>
+              </div>
+            )}
           </div>
           <h2 className="font-display text-2xl font-extrabold text-primary">
             {HORIZON_META[activeHorizon].label}
@@ -141,12 +170,10 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                 type="button"
                 onClick={() => onSelectHorizon(horizon)}
                 className={`px-4 py-2.5 rounded-full text-xs font-bold flex items-center gap-2 cursor-pointer transition-all ${
-                  active
-                    ? 'clay-btn-coral'
-                    : 'clay-pill hover:text-primary'
+                  active ? 'clay-btn-coral' : 'clay-pill hover:text-primary'
                 }`}
               >
-                <span>{horizon}-Day Plan</span>
+                <span>{horizon}-Day Pace</span>
                 <span
                   className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
                     active ? 'bg-black/15 text-accent-contrast' : 'bg-card text-muted'
@@ -167,7 +194,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
             <div className="flex items-center gap-2">
               <Target className="w-4 h-4 text-accent" />
               <span className="font-display text-base font-bold text-primary">
-                Milestone Completion ({completedInHorizon}/{horizonTasks.length} checkpoints)
+                Unified Roadmap Checkpoints ({completedInHorizon}/{horizonTasks.length} checkpoints)
               </span>
             </div>
             <span className="text-sm font-mono font-extrabold text-accent tabular-nums">
@@ -179,18 +206,17 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
               className="h-full rounded-full transition-all duration-300"
               style={{
                 width: `${Math.max(pct, 3)}%`,
-                background:
-                  'linear-gradient(90deg, var(--accent-primary), var(--accent-secondary))',
+                backgroundColor: 'var(--accent-primary)',
               }}
             />
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
             <span>
-              Total curated drills across this plan:{' '}
-              <strong className="text-primary">{totalRecommendedDrills}</strong>
+              Curated drills at {activeHorizon}-day pace:{' '}
+              <strong className="text-primary">{totalRecommendedDrills}</strong> across all 18 domain arcs
             </span>
             <span>
-              Estimated completion at {dailyTarget}/day:{' '}
+              At {dailyTarget}/day:{' '}
               <strong className="text-primary">~{estimatedDaysAtPace} active days</strong>
             </span>
           </div>
@@ -239,7 +265,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
           </div>
 
           <p className="text-[11px] text-muted">
-            Adjusting your daily goal updates dashboard target pacing and estimated sprint timeline.
+            Switching between 30 / 60 / 90 updates calendar sprint pace while keeping all 5 Phases &amp; 18 Project Arcs unified.
           </p>
         </div>
       </div>
@@ -253,7 +279,7 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
             categoryFilter === 'ALL' ? 'clay-btn-teal' : 'clay-pill'
           }`}
         >
-          All Focus Areas ({horizonTasks.length})
+          All 5 Phases ({horizonTasks.length} Checkpoints · 18 Arcs)
         </button>
         {STUDY_PLAN_CATEGORIES.map((cat) => {
           const count = horizonTasks.filter((t) => t.category === cat.id).length;
@@ -274,26 +300,165 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
         })}
       </div>
 
-      {/* Phase Milestone Groups */}
-      <div className="space-y-5">
-        {groupedByPhase.map((group) => {
-          const phaseDone = group.tasks.filter((t) => completedSet.has(t.id)).length;
+      {/* Unified Multi-Phase Sections with Phase Foundation Banner & Connected Project Arcs */}
+      <div className="space-y-6">
+        {phaseSections.map(({ phase, tasks, arcs }) => {
+          const phaseDone = tasks.filter((t) => completedSet.has(t.id)).length;
+          const arcSolvedCount = arcs.reduce(
+            (sum, arc) => sum + arc.steps.filter((s) => solvedSet.has(s.question.id)).length,
+            0
+          );
+
           return (
-            <div key={group.phase} className="clay-card p-5 space-y-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-subtle">
-                <div className="flex items-center gap-2">
-                  <Compass className="w-4 h-4 text-accent" />
-                  <h3 className="font-display text-base font-extrabold text-primary">
-                    {group.phase}
-                  </h3>
+            <section key={phase.id} className="clay-card p-5 sm:p-6 space-y-5">
+              {/* Phase Header */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-subtle">
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono font-bold text-accent">
+                    <span>{phase.weekLabelByHorizon[activeHorizon]}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>{phase.paceWindowByHorizon[activeHorizon]}</span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Compass className="w-4 h-4 text-accent shrink-0" />
+                    <h3 className="font-display text-base sm:text-lg font-extrabold text-primary">
+                      {phase.title}
+                    </h3>
+                  </div>
                 </div>
-                <span className="px-2.5 py-1 rounded-full bg-secondary border border-subtle text-[11px] font-mono font-bold text-primary tabular-nums">
-                  {phaseDone}/{group.tasks.length} done
-                </span>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="px-2.5 py-1 rounded-full bg-secondary border border-subtle text-[11px] font-mono font-bold text-primary tabular-nums">
+                    {arcSolvedCount}/{arcs.length * 4} arc steps solved
+                  </span>
+                  <span className="px-2.5 py-1 rounded-full bg-secondary border border-subtle text-[11px] font-mono font-bold text-accent tabular-nums">
+                    {phaseDone}/{tasks.length} checkpoints
+                  </span>
+                </div>
               </div>
 
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                {group.tasks.map((task) => {
+              {/* Explicit Phase Foundation & Anchor Topics Banner */}
+              <div className="clay-inset p-4 space-y-2.5 border border-accent/25">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-accent">
+                    <Anchor className="w-3.5 h-3.5" />
+                    <span>Phase Foundation &amp; Anchor Topics</span>
+                  </div>
+                  <span className="px-2.5 py-0.5 rounded-full bg-card border border-subtle text-[10.5px] font-bold text-primary">
+                    Difficulty Progression: {phase.foundationBanner.difficultyProgression}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 text-xs">
+                  <div className="rounded-xl bg-card border border-subtle p-3 space-y-1">
+                    <div className="text-[10.5px] font-extrabold uppercase text-accent">
+                      Begins With Foundational Topics
+                    </div>
+                    <p className="text-primary leading-relaxed font-medium">
+                      {phase.foundationBanner.beginsWith}
+                    </p>
+                  </div>
+                  <div className="rounded-xl bg-card border border-subtle p-3 space-y-1">
+                    <div className="text-[10.5px] font-extrabold uppercase text-accent">
+                      Why These Anchor Topics Unlock Next Stages
+                    </div>
+                    <p className="text-muted leading-relaxed">
+                      {phase.foundationBanner.whyItUnlocksNext}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  {phase.foundationBanner.anchorTopics.map((topic) => (
+                    <span
+                      key={topic}
+                      className="px-2.5 py-0.5 rounded-full bg-secondary border border-subtle text-[10.5px] font-bold text-primary"
+                    >
+                      {topic}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {/* Embedded Connected 4-Step Project Arcs for this Phase */}
+              <div className="space-y-3">
+                <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-muted">
+                  <Layers className="w-3.5 h-3.5 text-accent" />
+                  <span>
+                    Connected Domain Project Arcs ({arcs.length} domains · click any step to launch)
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5">
+                  {arcs.map((arc) => {
+                    const solvedInArc = arc.steps.filter((s) => solvedSet.has(s.question.id)).length;
+                    return (
+                      <div
+                        key={arc.id}
+                        className="clay-inset p-4 space-y-3 border border-subtle hover:border-accent/40 transition-colors"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="space-y-0.5 min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-mono font-bold text-accent">
+                              <span>ARC #{String(arc.arcNumber).padStart(2, '0')}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-sans text-primary">{arc.domain.label}</span>
+                            </div>
+                            <h4 className="font-display text-sm font-extrabold text-primary">
+                              {arc.title}
+                            </h4>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-full bg-card border border-subtle text-[10.5px] font-mono font-bold text-muted shrink-0 tabular-nums">
+                            {solvedInArc}/4
+                          </span>
+                        </div>
+
+                        <p className="text-[11.5px] text-muted leading-relaxed">
+                          {arc.storyline}
+                        </p>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {arc.steps.map((step) => {
+                            const isSolved = solvedSet.has(step.question.id);
+                            return (
+                              <button
+                                key={`${arc.id}-step-${step.stepNumber}`}
+                                type="button"
+                                onClick={() => onOpenQuestion(step.question)}
+                                className={`text-left p-2.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between gap-1.5 ${
+                                  isSolved
+                                    ? 'bg-emerald-500/8 border-emerald-500/40 hover:border-emerald-500'
+                                    : 'bg-card border-subtle hover:border-accent'
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-1.5">
+                                  <span className="text-[10px] font-mono font-extrabold text-accent uppercase">
+                                    Step {step.stepNumber} · {step.shortTag}
+                                  </span>
+                                  {isSolved ? (
+                                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                  ) : (
+                                    <ArrowRight className="w-3 h-3 text-muted shrink-0" />
+                                  )}
+                                </div>
+                                <div className="text-[11.5px] font-bold text-primary line-clamp-2 leading-snug">
+                                  {step.question.title}
+                                </div>
+                                <div className="text-[10px] text-muted line-clamp-1">
+                                  {step.question.difficulty} · {step.question.concept}
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Phase Pace Checkpoints */}
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-1">
+                {tasks.map((task) => {
                   const done = completedSet.has(task.id);
                   const catLabel =
                     STUDY_PLAN_CATEGORIES.find((c) => c.id === task.category)?.label ||
@@ -370,22 +535,22 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                   );
                 })}
               </div>
-            </div>
+            </section>
           );
         })}
 
-        {groupedByPhase.length === 0 && (
+        {phaseSections.length === 0 && (
           <div className="clay-card p-8 text-center space-y-2">
             <Sparkles className="w-6 h-6 text-accent mx-auto" />
             <p className="text-sm font-bold text-primary">
-              No milestones under this category for the {activeHorizon}-day plan.
+              No checkpoints under this category filter.
             </p>
             <button
               type="button"
               onClick={() => setCategoryFilter('ALL')}
               className="clay-pill px-4 py-1.5 text-xs font-bold text-primary cursor-pointer"
             >
-              Show All Focus Areas
+              Show All 5 Phases
             </button>
           </div>
         )}

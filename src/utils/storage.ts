@@ -4,6 +4,8 @@ import {
   CalendarActivityEntry,
   CarlStory,
   CloudStageConfigItem,
+  ColorFamilyId,
+  ColorMode,
   CustomCalendarEvent,
   FontPreset,
   JobApplicationRecord,
@@ -23,40 +25,80 @@ import {
   UserProgressState,
 } from '../types/platform';
 import {
+  COLOR_FAMILIES,
+  ColorFamilyMeta,
+  DEFAULT_COLOR_FAMILY,
+  DEFAULT_COLOR_MODE,
   DEFAULT_DARK_THEME_ID,
   DEFAULT_FONT_PRESET,
   DEFAULT_THEME_ID,
   FEATURED_CLAY_THEME_IDS,
   FONT_PRESETS,
   FontPresetMeta,
+  getThemeIdForFamilyAndMode,
+  resolveColorFamilyId,
+  resolveColorMode,
   resolveFontPreset,
   resolveThemeId,
+  splitThemeId,
   THEME_OPTIONS,
   ThemeOptionMeta,
 } from '../data/themesAndFonts';
 import { STUDY_PLAN_TASKS, StudyPlanTask } from '../data/studyPlan';
 
 export {
+  COLOR_FAMILIES,
+  DEFAULT_COLOR_FAMILY,
+  DEFAULT_COLOR_MODE,
   DEFAULT_DARK_THEME_ID,
   DEFAULT_FONT_PRESET,
   DEFAULT_THEME_ID,
   FEATURED_CLAY_THEME_IDS,
   FONT_PRESETS,
+  getThemeIdForFamilyAndMode,
+  resolveColorFamilyId,
+  resolveColorMode,
+  resolveThemeId,
+  splitThemeId,
   THEME_OPTIONS,
 };
-export type { FontPresetMeta, ThemeOptionMeta };
+export type { ColorFamilyMeta, FontPresetMeta, ThemeOptionMeta };
 
 export const UNIFIED_HUB_KEY = 'dataforge_de_hub_v1';
+export const THEME_V2_KEY = 'dataforge_de_theme_v2';
+export const SPRINT_PACE_MODE_KEY = 'dataforge_de_sprint_mode_v1';
 const PROGRESS_KEY = 'dataforge_progress_v1';
 const THEME_KEY = 'dataforge_theme_v1';
 const THEME_SCHEDULER_KEY = 'dataforge_theme_scheduler_v1';
 const FONT_PRESET_KEY = 'dataforge_font_preset_v1';
 const PROVIDER_KEY = 'dataforge_ai_provider_v1';
 
+export function loadSprintPaceMode(): 30 | 60 | 90 | null {
+  try {
+    const raw = localStorage.getItem(SPRINT_PACE_MODE_KEY);
+    if (raw === '60') return 60;
+    if (raw === '90') return 90;
+    if (raw === '30') return 30;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSprintPaceMode(horizon: 30 | 60 | 90): void {
+  try {
+    localStorage.setItem(SPRINT_PACE_MODE_KEY, String(horizon));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
 interface UnifiedHubPayload {
   version: number;
   updatedAt: string;
   theme?: ThemeId;
+  selectedColorFamily?: ColorFamilyId;
+  colorMode?: ColorMode;
   fontPreset?: FontPreset;
   themeScheduler?: ThemeSchedulerConfig;
   progress?: Partial<UserProgressState>;
@@ -333,9 +375,10 @@ export function loadProgress(): UserProgressState {
           ? parsed.questionConfidence
           : {},
       studyPlanHorizon:
-        parsed.studyPlanHorizon === 60 || parsed.studyPlanHorizon === 90
+        loadSprintPaceMode() ??
+        (parsed.studyPlanHorizon === 60 || parsed.studyPlanHorizon === 90
           ? parsed.studyPlanHorizon
-          : 30,
+          : 30),
       studyPlanCompletedTaskIds: Array.isArray(parsed.studyPlanCompletedTaskIds)
         ? parsed.studyPlanCompletedTaskIds
         : [],
@@ -1035,6 +1078,7 @@ export function setStudyPlanHorizon(
   prev: UserProgressState,
   horizon: 30 | 60 | 90
 ): UserProgressState {
+  saveSprintPaceMode(horizon);
   const next: UserProgressState = {
     ...prev,
     studyPlanHorizon: horizon,
@@ -1292,9 +1336,9 @@ export function resetAllProgress(): UserProgressState {
 
 export const DEFAULT_THEME_SCHEDULER: ThemeSchedulerConfig = {
   enabled: false,
-  morningTheme: 'soft-blush-pink',
-  afternoonTheme: 'cherry-blossom',
-  eveningTheme: 'pink-midnight',
+  morningTheme: 'lavender-light',
+  afternoonTheme: 'lavender-light',
+  eveningTheme: 'lavender-dark',
 };
 
 export function getTimeBucketForHour(hour: number): 'morning' | 'afternoon' | 'evening' {
@@ -1348,25 +1392,86 @@ export function saveThemeScheduler(config: ThemeSchedulerConfig): void {
   }
 }
 
-export function loadTheme(): ThemeId {
+export interface PersistedThemeV2 {
+  selectedColorFamily: ColorFamilyId;
+  colorMode: ColorMode;
+}
+
+export function loadThemeV2(): PersistedThemeV2 {
   try {
+    const rawV2 = localStorage.getItem(THEME_V2_KEY);
+    if (rawV2) {
+      const parsed = JSON.parse(rawV2) as Partial<PersistedThemeV2>;
+      if (parsed && (parsed.selectedColorFamily || parsed.colorMode)) {
+        return {
+          selectedColorFamily: resolveColorFamilyId(parsed.selectedColorFamily),
+          colorMode: resolveColorMode(parsed.colorMode),
+        };
+      }
+    }
     const unified = readUnifiedHub();
-    if (unified?.theme) return resolveThemeId(unified.theme);
-    const val = localStorage.getItem(THEME_KEY);
-    if (!val) return DEFAULT_THEME_ID;
-    return resolveThemeId(val);
+    if (unified?.selectedColorFamily && unified?.colorMode) {
+      return {
+        selectedColorFamily: resolveColorFamilyId(unified.selectedColorFamily),
+        colorMode: resolveColorMode(unified.colorMode),
+      };
+    }
+    if (unified?.theme) {
+      const parts = splitThemeId(resolveThemeId(unified.theme));
+      return {
+        selectedColorFamily: parts.familyId,
+        colorMode: parts.mode,
+      };
+    }
+    const legacy = localStorage.getItem(THEME_KEY);
+    if (legacy) {
+      const parts = splitThemeId(resolveThemeId(legacy));
+      return {
+        selectedColorFamily: parts.familyId,
+        colorMode: parts.mode,
+      };
+    }
+    return {
+      selectedColorFamily: DEFAULT_COLOR_FAMILY,
+      colorMode: DEFAULT_COLOR_MODE,
+    };
   } catch {
-    return DEFAULT_THEME_ID;
+    return {
+      selectedColorFamily: DEFAULT_COLOR_FAMILY,
+      colorMode: DEFAULT_COLOR_MODE,
+    };
   }
 }
 
-export function saveTheme(theme: ThemeId): void {
+export function saveThemeV2(
+  selectedColorFamily: ColorFamilyId,
+  colorMode: ColorMode
+): void {
   try {
-    writeUnifiedHub({ theme });
-    localStorage.setItem(THEME_KEY, theme);
+    const resolvedTheme = getThemeIdForFamilyAndMode(selectedColorFamily, colorMode);
+    localStorage.setItem(
+      THEME_V2_KEY,
+      JSON.stringify({ selectedColorFamily, colorMode })
+    );
+    localStorage.setItem(THEME_KEY, resolvedTheme);
+    writeUnifiedHub({
+      theme: resolvedTheme,
+      selectedColorFamily,
+      colorMode,
+    });
   } catch {
     // ignore
   }
+}
+
+export function loadTheme(): ThemeId {
+  const v2 = loadThemeV2();
+  return getThemeIdForFamilyAndMode(v2.selectedColorFamily, v2.colorMode);
+}
+
+export function saveTheme(theme: ThemeId): void {
+  const parts = splitThemeId(resolveThemeId(theme));
+  saveThemeV2(parts.familyId, parts.mode);
 }
 
 export function loadFontPreset(): FontPreset {

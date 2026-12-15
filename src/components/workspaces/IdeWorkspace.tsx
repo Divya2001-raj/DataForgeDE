@@ -60,7 +60,8 @@ interface IdeWorkspaceProps {
       | 'word-by-word'
       | 'concept-syntax'
       | 'data-model'
-      | 'approach',
+      | 'approach'
+      | 'next-step',
     prompt: string
   ) => void;
   onRecordSubmission: (

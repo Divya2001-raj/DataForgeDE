@@ -387,6 +387,11 @@ export interface FivePartQuestionAnatomy {
     stepByStepPlan: string[];
     codeSkeleton: string;
   };
+  howThisConnectsNext: {
+    currentStepLabel: string;
+    nextStepLabel: string;
+    bridgeExplanation: string;
+  };
 }
 
 export function buildFivePartQuestionAnatomy(q: Question): FivePartQuestionAnatomy {
@@ -617,5 +622,48 @@ export function buildFivePartQuestionAnatomy(q: Question): FivePartQuestionAnato
       ],
       codeSkeleton,
     },
+    howThisConnectsNext: (() => {
+      const isSqlStep =
+        q.trackId === 'sql' || q.trackId === 'leetcode-sql' || q.trackId === 'neetcode-sql' || q.language === 'sql';
+      const isPyDsaStep =
+        q.trackId === 'python' || q.trackId === 'dsa' || q.trackId === 'leetneet' || q.language === 'python';
+      const isModelingStep =
+        q.trackId === 'modeling' || q.trackId === 'snowflake' || q.workspaceType === 'modeling';
+
+      if (isSqlStep) {
+        return {
+          currentStepLabel: 'Step 1 · SQL Extraction & Window Semantics',
+          nextStepLabel: 'Step 2 · Python & DSA Stream Processing',
+          bridgeExplanation: stripRawMarkdown(
+            `The grain, deduplication keys, and window boundaries proven in ${q.title} feed directly into Step 2 Python iterators and streaming parsers for ${domain.shortLabel}.`
+          ),
+        };
+      }
+      if (isPyDsaStep) {
+        return {
+          currentStepLabel: 'Step 2 · Python & DSA Transformation',
+          nextStepLabel: 'Step 3 · Dimensional Data Modeling',
+          bridgeExplanation: stripRawMarkdown(
+            `The in-memory state invariants and key guarantees validated in ${q.title} define the surrogate keys and fact/dimension grain required in Step 3 for ${domain.shortLabel}.`
+          ),
+        };
+      }
+      if (isModelingStep) {
+        return {
+          currentStepLabel: 'Step 3 · Dimensional & Lakehouse Modeling',
+          nextStepLabel: 'Step 4 · Distributed PySpark & System Design',
+          bridgeExplanation: stripRawMarkdown(
+            `The schema partitions, conformed keys, and SCD2 boundaries designed in ${q.title} anchor distributed Spark joins and streaming sinks in Step 4 for ${domain.shortLabel}.`
+          ),
+        };
+      }
+      return {
+        currentStepLabel: 'Step 4 · Distributed Architecture & Scale Capstone',
+        nextStepLabel: 'Complete 4-Step Domain Arc',
+        bridgeExplanation: stripRawMarkdown(
+          `This capstone connects upstream SQL grain, Python validation, and Star Schema partitions into production-grade throughput for ${domain.shortLabel}.`
+        ),
+      };
+    })(),
   };
 }

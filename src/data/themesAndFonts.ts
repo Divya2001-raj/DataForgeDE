@@ -1,7 +1,16 @@
-import { FontPreset, ThemeCollection, ThemeId } from '../types/platform';
+import {
+  ColorFamilyId,
+  ColorMode,
+  FontPreset,
+  ThemeCollection,
+  ThemeId,
+} from '../types/platform';
 
 export interface ThemeOptionMeta {
   id: ThemeId;
+  familyId: ColorFamilyId;
+  familyName: string;
+  mode: ColorMode;
   name: string;
   collection: ThemeCollection;
   collectionLabel: string;
@@ -40,20 +49,36 @@ export interface ThemeOptionMeta {
   palette: [string, string, string, string, string];
 }
 
-export const DEFAULT_THEME_ID: ThemeId = 'soft-blush-pink';
-export const DEFAULT_DARK_THEME_ID: ThemeId = 'pink-midnight';
+export interface ColorFamilyMeta {
+  id: ColorFamilyId;
+  name: string;
+  collection: ThemeCollection;
+  collectionLabel: string;
+  tagline: string;
+  featuredClay?: boolean;
+  lightThemeId: ThemeId;
+  darkThemeId: ThemeId;
+  lightSwatch: string;
+  darkSwatch: string;
+  accentSwatch: string;
+}
+
+export const DEFAULT_COLOR_FAMILY: ColorFamilyId = 'lavender';
+export const DEFAULT_COLOR_MODE: ColorMode = 'light';
+export const DEFAULT_THEME_ID: ThemeId = 'lavender-light';
+export const DEFAULT_DARK_THEME_ID: ThemeId = 'lavender-dark';
 
 export const FEATURED_CLAY_THEME_IDS: ThemeId[] = [
-  'soft-blush-pink',
-  'coquette-pink',
-  'cherry-blossom',
-  'pink-midnight',
-  'sakura-night',
-  'cherry-red',
-  'crimson-luxury',
-  'matcha-green',
-  'midnight-blue',
-  'peach-coral',
+  'lavender-light',
+  'lavender-dark',
+  'soft-blush-pink-light',
+  'soft-blush-pink-dark',
+  'noir-monochrome-light',
+  'crimson-obsidian-dark',
+  'emerald-mint-light',
+  'ocean-sapphire-light',
+  'sunset-coral-light',
+  'cyber-cyan-dark',
 ];
 
 function mixHex(hexA: string, hexB: string, weightB: number): string {
@@ -74,7 +99,7 @@ function mixHex(hexA: string, hexB: string, weightB: number): string {
 
 function hexToRgba(hex: string, alpha: number): string {
   const clean = hex.replace('#', '');
-  if (clean.length !== 6) return `rgba(140, 100, 115, ${alpha})`;
+  if (clean.length !== 6) return `rgba(124, 58, 237, ${alpha})`;
   const r = parseInt(clean.slice(0, 2), 16);
   const g = parseInt(clean.slice(2, 4), 16);
   const b = parseInt(clean.slice(4, 6), 16);
@@ -83,6 +108,9 @@ function hexToRgba(hex: string, alpha: number): string {
 
 interface ThemeSeed {
   id: ThemeId;
+  familyId: ColorFamilyId;
+  familyName: string;
+  mode: ColorMode;
   name: string;
   collection: ThemeCollection;
   collectionLabel: string;
@@ -94,31 +122,52 @@ interface ThemeSeed {
   secondary: string;
   text: string;
   accent: string;
+  cardOverride?: string;
 }
 
 function buildTheme(seed: ThemeSeed): ThemeOptionMeta {
-  const { id, name, collection, collectionLabel, tag, isDark, featuredClay, bg, primary, secondary, text, accent } = seed;
+  const {
+    id,
+    familyId,
+    familyName,
+    mode,
+    name,
+    collection,
+    collectionLabel,
+    tag,
+    isDark,
+    featuredClay,
+    bg,
+    primary,
+    secondary,
+    text,
+    accent,
+    cardOverride,
+  } = seed;
 
   if (isDark) {
-    const outerFrame = mixHex(bg, '#000000', 0.32);
-    const surface = mixHex(bg, secondary, 0.30);
-    const card = mixHex(bg, secondary, 0.34);
-    const elevated = mixHex(bg, secondary, 0.56);
-    const sidebar = mixHex(bg, secondary, 0.40);
-    const border = mixHex(secondary, primary, 0.24);
-    const textSecondary = mixHex(text, bg, 0.28);
-    const heroBg = mixHex(secondary, accent, 0.18);
-    const stripBg = mixHex(bg, secondary, 0.52);
-    const activePill = mixHex(secondary, primary, 0.22);
-    const pillBg = mixHex(bg, secondary, 0.52);
+    const outerFrame = bg;
+    const surface = mixHex(bg, secondary, 0.32);
+    const card = cardOverride || mixHex(bg, secondary, 0.36);
+    const elevated = mixHex(card, secondary, 0.38);
+    const sidebar = mixHex(bg, card, 0.55);
+    const border = mixHex(secondary, text, 0.14);
+    const textSecondary = mixHex(text, bg, 0.36);
+    const heroBg = secondary;
+    const stripBg = mixHex(bg, secondary, 0.42);
+    const activePill = secondary;
+    const pillBg = elevated;
     const chartBg = card;
     const secondaryAccent = primary;
-    const kpi1 = mixHex(bg, secondary, 0.42);
-    const kpi2 = mixHex(secondary, accent, 0.14);
-    const kpi3 = mixHex(secondary, primary, 0.14);
-    const kpi4 = mixHex(bg, primary, 0.18);
+    const kpi1 = mixHex(card, secondary, 0.34);
+    const kpi2 = secondary;
+    const kpi3 = mixHex(card, secondary, 0.24);
+    const kpi4 = mixHex(card, secondary, 0.42);
     return {
       id,
+      familyId,
+      familyName,
+      mode,
       name,
       collection,
       collectionLabel,
@@ -141,44 +190,46 @@ function buildTheme(seed: ThemeSeed): ThemeOptionMeta {
       textSecondary,
       accent,
       secondaryAccent,
-      shellGrad: `linear-gradient(180deg, ${bg} 0%, ${mixHex(bg, '#000000', 0.18)} 100%)`,
-      asideGrad: `linear-gradient(180deg, ${sidebar} 0%, ${bg} 100%)`,
+      shellGrad: bg,
+      asideGrad: sidebar,
       activePill,
       heroBg,
-      heroGrad: `linear-gradient(135deg, ${heroBg} 0%, ${card} 100%)`,
-      bannerGrad: `linear-gradient(135deg, ${heroBg} 0%, ${secondary} 100%)`,
+      heroGrad: heroBg,
+      bannerGrad: heroBg,
       chartBg,
       pillBg,
       kpi1,
       kpi2,
       kpi3,
       kpi4,
-      shadow:
-        '0 8px 20px rgba(4, 2, 10, 0.48), inset 1.5px 1.5px 4px rgba(255, 255, 255, 0.06), inset -2px -2px 5px rgba(0, 0, 0, 0.36)',
+      shadow: '0 1px 3px rgba(0, 0, 0, 0.25)',
       palette: [bg, primary, secondary, text, accent],
     };
   }
 
-  const outerFrame = mixHex(secondary, bg, 0.22);
-  const surface = mixHex(bg, secondary, 0.42);
-  const card = bg === '#FFFFFF' ? '#FFFFFF' : mixHex(bg, '#FFFFFF', 0.68);
-  const elevated = bg === '#FFFFFF' ? '#FFFFFF' : mixHex(bg, '#FFFFFF', 0.78);
-  const sidebar = secondary;
-  const border = mixHex(secondary, text, 0.13);
-  const textSecondary = mixHex(text, bg, 0.33);
-  const heroBg = mixHex(secondary, primary, 0.22);
-  const stripBg = mixHex(secondary, primary, 0.14);
+  const outerFrame = bg;
+  const surface = mixHex(bg, secondary, 0.35);
+  const card = cardOverride || '#FFFFFF';
+  const elevated = '#FFFFFF';
+  const sidebar = mixHex(bg, '#FFFFFF', 0.55);
+  const border = mixHex(secondary, text, 0.14);
+  const textSecondary = mixHex(text, bg, 0.42);
+  const heroBg = secondary;
+  const stripBg = mixHex(secondary, bg, 0.38);
   const activePill = '#FFFFFF';
   const pillBg = elevated;
   const chartBg = card;
-  const secondaryAccent = mixHex(accent, text, 0.18);
-  const kpi1 = mixHex(bg, secondary, 0.55);
-  const kpi2 = mixHex(secondary, primary, 0.16);
-  const kpi3 = mixHex(bg, '#FBE8BD', 0.45);
-  const kpi4 = mixHex(bg, '#E2EAF0', 0.45);
+  const secondaryAccent = mixHex(accent, text, 0.14);
+  const kpi1 = mixHex(bg, secondary, 0.52);
+  const kpi2 = secondary;
+  const kpi3 = mixHex(bg, '#EFEAD8', 0.35);
+  const kpi4 = mixHex(bg, '#E8EDF2', 0.38);
 
   return {
     id,
+    familyId,
+    familyName,
+    mode,
     name,
     collection,
     collectionLabel,
@@ -201,368 +252,492 @@ function buildTheme(seed: ThemeSeed): ThemeOptionMeta {
     textSecondary,
     accent,
     secondaryAccent,
-    shellGrad: `linear-gradient(180deg, ${bg} 0%, ${mixHex(bg, secondary, 0.24)} 100%)`,
-    asideGrad: `linear-gradient(180deg, ${sidebar} 0%, ${mixHex(sidebar, primary, 0.14)} 100%)`,
+    shellGrad: bg,
+    asideGrad: sidebar,
     activePill,
     heroBg,
-    heroGrad: `linear-gradient(135deg, ${heroBg} 0%, ${mixHex(heroBg, bg, 0.45)} 100%)`,
-    bannerGrad: `linear-gradient(135deg, ${heroBg} 0%, ${secondary} 100%)`,
+    heroGrad: heroBg,
+    bannerGrad: heroBg,
     chartBg,
     pillBg,
     kpi1,
     kpi2,
     kpi3,
     kpi4,
-    shadow: `0 6px 16px ${hexToRgba(text, 0.11)}, inset 2px 2px 4px rgba(255, 255, 255, 0.80), inset -2px -2px 5px ${hexToRgba(text, 0.06)}`,
+    shadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
     palette: [bg, primary, secondary, text, accent],
   };
 }
 
-export const THEME_OPTIONS: ThemeOptionMeta[] = [
-  // =========================================================================
-  // 1–10: PINK THEMES (DEFAULT LIGHT & DARK INCLUDED)
-  // =========================================================================
-  buildTheme({
+interface ColorFamilySeed {
+  id: ColorFamilyId;
+  name: string;
+  collection: ThemeCollection;
+  collectionLabel: string;
+  tagline: string;
+  featuredClay?: boolean;
+  light: {
+    bg: string;
+    cardOverride?: string;
+    primary: string;
+    secondary: string;
+    text: string;
+    accent: string;
+    tag: string;
+  };
+  dark: {
+    bg: string;
+    cardOverride?: string;
+    primary: string;
+    secondary: string;
+    text: string;
+    accent: string;
+    tag: string;
+  };
+}
+
+const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
+  {
+    id: 'lavender',
+    name: 'Lavender',
+    collection: 'violet',
+    collectionLabel: 'Matte Lavender',
+    tagline: 'Calm dusty iris-lavender canvas, white Bento cards & muted violet accents (Default)',
+    featuredClay: true,
+    light: {
+      bg: '#F6F4FB',
+      cardOverride: '#FFFFFF',
+      primary: '#7D6BB3',
+      secondary: '#EFEBF8',
+      text: '#1E1B2E',
+      accent: '#6D5BA6',
+      tag: 'Default matte lavender (#F6F4FB), crisp cards & dusty iris (#6D5BA6)',
+    },
+    dark: {
+      bg: '#12101B',
+      cardOverride: '#191724',
+      primary: '#ADA0D1',
+      secondary: '#221F2E',
+      text: '#ECEAF4',
+      accent: '#9D8EC7',
+      tag: 'Deep matte plum-slate canvas (#12101B) & muted iris (#9D8EC7)',
+    },
+  },
+  {
     id: 'soft-blush-pink',
-    name: 'Soft Blush Pink (Default Light)',
+    name: 'Soft Blush Pink',
     collection: 'pink',
-    collectionLabel: 'Pink Theme',
-    tag: 'Default light blush canvas, soft petal rail & warm berry-rose accent',
-    isDark: false,
+    collectionLabel: 'Matte Blush',
+    tagline: 'Calm rose-blush paper daylight & muted dusty-mauve dark mode',
     featuredClay: true,
-    bg: '#FFF5F7',
-    primary: '#E8A1B1',
-    secondary: '#F7DCE3',
-    text: '#49343C',
-    accent: '#C65F80',
-  }),
-  buildTheme({
-    id: 'coquette-pink',
-    name: 'Coquette Pink',
-    collection: 'pink',
-    collectionLabel: 'Pink Theme',
-    tag: 'Airy ribbon blush, soft peony rail & rich coquette rose',
-    isDark: false,
+    light: {
+      bg: '#FBF7F8',
+      cardOverride: '#FFFFFF',
+      primary: '#C97B8F',
+      secondary: '#F7EBEE',
+      text: '#3A282E',
+      accent: '#AE526B',
+      tag: 'Matte blush paper (#FBF7F8), soft rose tint & dusty berry (#AE526B)',
+    },
+    dark: {
+      bg: '#181215',
+      cardOverride: '#20181C',
+      primary: '#DF9EAE',
+      secondary: '#281D21',
+      text: '#F4EAEF',
+      accent: '#D48A9E',
+      tag: 'Pink & Midnight: deep cocoa-plum canvas with muted rose (#D48A9E)',
+    },
+  },
+  {
+    id: 'noir-monochrome',
+    name: 'Noir Monochrome',
+    collection: 'monochrome',
+    collectionLabel: 'Monochrome',
+    tagline: 'Editorial alabaster paper & calm matte carbon charcoal',
     featuredClay: true,
-    bg: '#FFF0F5',
-    primary: '#EFA6C1',
-    secondary: '#FAD1E0',
-    text: '#573747',
-    accent: '#C65B89',
-  }),
-  buildTheme({
-    id: 'cherry-blossom',
-    name: 'Cherry Blossom',
-    collection: 'pink',
-    collectionLabel: 'Pink Theme',
-    tag: 'Crisp sakura milk canvas, petal pink rail & blossom coral',
-    isDark: false,
-    featuredClay: true,
-    bg: '#FFF8FA',
-    primary: '#F2A7B5',
-    secondary: '#FCE1E6',
-    text: '#44333B',
-    accent: '#D66B85',
-  }),
-  buildTheme({
-    id: 'dusty-rose-luxury',
-    name: 'Dusty Rose Luxury',
-    collection: 'pink',
-    collectionLabel: 'Pink Theme',
-    tag: 'Editorial mauve-cream canvas, muted rose rail & deep plum-rose accent',
-    isDark: false,
-    bg: '#F8F0F1',
-    primary: '#B97889',
-    secondary: '#E8CDD3',
-    text: '#38272D',
-    accent: '#85485D',
-  }),
-  buildTheme({
-    id: 'pink-midnight',
-    name: 'Pink & Midnight (Default Dark)',
-    collection: 'pink',
-    collectionLabel: 'Pink Dark',
-    tag: 'Paired dark plum-obsidian canvas, luminous rose & neon berry accent',
-    isDark: true,
-    featuredClay: true,
-    bg: '#171318',
-    primary: '#FF8FB8',
-    secondary: '#3B2935',
-    text: '#FFF1F6',
-    accent: '#F04F91',
-  }),
-  buildTheme({
-    id: 'strawberry-milk',
-    name: 'Strawberry Milk 🍓',
-    collection: 'pink',
-    collectionLabel: 'Pink Theme',
-    tag: 'Warm strawberry cream, pastel berry milk rail & coral-pink accent',
-    isDark: false,
-    bg: '#FFF6F5',
-    primary: '#F4A6B8',
-    secondary: '#FFDDE5',
-    text: '#57343F',
-    accent: '#E86B87',
-  }),
-  buildTheme({
-    id: 'barbiecore-pink',
-    name: 'Barbiecore Pink',
-    collection: 'pink',
-    collectionLabel: 'Pink Theme',
-    tag: 'Vibrant magenta-pop studio, candy rose rail & bold hot-pink CTAs',
-    isDark: false,
-    bg: '#FFF0F6',
-    primary: '#FF4F9A',
-    secondary: '#FFC1DA',
-    text: '#381326',
-    accent: '#D91B72',
-  }),
-  buildTheme({
-    id: 'lavender-rose',
-    name: 'Lavender Rose',
-    collection: 'pink',
-    collectionLabel: 'Pink Theme',
-    tag: 'Orchid-mist canvas, lilac-rose rail & violet-berry accent',
-    isDark: false,
-    bg: '#F9F5FF',
-    primary: '#D8B8F0',
-    secondary: '#F6DDF1',
-    text: '#40334D',
-    accent: '#B66BCB',
-  }),
-  buildTheme({
-    id: 'sakura-night',
-    name: 'Sakura Night 🌸',
-    collection: 'pink',
-    collectionLabel: 'Pink Dark',
-    tag: 'Evening twilight plum canvas, soft sakura pink & luminous petal CTA',
-    isDark: true,
-    featuredClay: true,
-    bg: '#211821',
-    primary: '#F49AB9',
-    secondary: '#493044',
-    text: '#FFF0F5',
-    accent: '#FF6FAD',
-  }),
-  buildTheme({
-    id: 'rose-gold',
-    name: 'Rose Gold',
-    collection: 'pink',
-    collectionLabel: 'Pink Theme',
-    tag: 'Warm champagne-ivory canvas, rose-quartz rail & burnished copper-rose',
-    isDark: false,
-    bg: '#FCF7F4',
-    primary: '#D9A0A7',
-    secondary: '#F0DAD7',
-    text: '#493638',
-    accent: '#B77B76',
-  }),
-
-  // =========================================================================
-  // 11–15: RED UI THEMES
-  // =========================================================================
-  buildTheme({
-    id: 'cherry-red',
-    name: 'Cherry Red',
+    light: {
+      bg: '#FAFAFA',
+      cardOverride: '#FFFFFF',
+      primary: '#52525B',
+      secondary: '#EBECEF',
+      text: '#141416',
+      accent: '#27272A',
+      tag: 'Minimalist Swiss alabaster (#FAFAFA) & matte zinc charcoal (#27272A)',
+    },
+    dark: {
+      bg: '#121214',
+      cardOverride: '#1A1A1E',
+      primary: '#A1A1AA',
+      secondary: '#232327',
+      text: '#F2F2F5',
+      accent: '#D4D4D8',
+      tag: 'Matte carbon charcoal (#121214) with muted silver highlights (#D4D4D8)',
+    },
+  },
+  {
+    id: 'crimson-obsidian',
+    name: 'Crimson & Obsidian',
     collection: 'red',
-    collectionLabel: 'Red UI',
-    tag: 'Porcelain rose-white canvas, soft cherry blush rail & deep ruby CTA',
-    isDark: false,
+    collectionLabel: 'Matte Brick',
+    tagline: 'Editorial porcelain brick-rose & matte obsidian crimson',
     featuredClay: true,
-    bg: '#FFF7F7',
-    primary: '#C62842',
-    secondary: '#F8DADD',
-    text: '#321B20',
-    accent: '#8E1830',
-  }),
-  buildTheme({
-    id: 'crimson-luxury',
-    name: 'Crimson Luxury',
-    collection: 'red',
-    collectionLabel: 'Red Dark',
-    tag: 'Velvet obsidian-garnet canvas, dark wine rail & bright crimson accent',
-    isDark: true,
+    light: {
+      bg: '#FBF7F7',
+      cardOverride: '#FFFFFF',
+      primary: '#BA5661',
+      secondary: '#F6E9EB',
+      text: '#361A1E',
+      accent: '#A63A46',
+      tag: 'Warm porcelain canvas (#FBF7F7) with muted brick-crimson (#A63A46)',
+    },
+    dark: {
+      bg: '#161011',
+      cardOverride: '#201719',
+      primary: '#DBA0A7',
+      secondary: '#2B1B1E',
+      text: '#F5EAEC',
+      accent: '#CF6A75',
+      tag: 'Matte obsidian espresso (#161011) with calm dusty crimson (#CF6A75)',
+    },
+  },
+  {
+    id: 'coquette-rose',
+    name: 'Coquette Rose',
+    collection: 'pink',
+    collectionLabel: 'Matte Rose',
+    tagline: 'Muted peony paper & dusty rosewood midnight',
     featuredClay: true,
-    bg: '#190D11',
-    primary: '#C51E3A',
-    secondary: '#3A1822',
-    text: '#FFF0F1',
-    accent: '#F05270',
-  }),
-  buildTheme({
-    id: 'scarlet-white',
-    name: 'Scarlet & White',
-    collection: 'red',
-    collectionLabel: 'Red UI',
-    tag: 'Pure crisp white canvas, soft blush-red rail & bold scarlet accent',
-    isDark: false,
-    bg: '#FFFFFF',
-    primary: '#E32636',
-    secondary: '#FFE5E5',
-    text: '#292124',
-    accent: '#B51226',
-  }),
-  buildTheme({
-    id: 'burgundy-wine',
-    name: 'Burgundy Wine',
-    collection: 'red',
-    collectionLabel: 'Red UI',
-    tag: 'Warm parchment-rose canvas, dusty wine rail & rich bordeaux accent',
-    isDark: false,
-    bg: '#FAF3F0',
-    primary: '#722F3E',
-    secondary: '#EBD5D5',
-    text: '#321C24',
-    accent: '#A34255',
-  }),
-  buildTheme({
-    id: 'blood-moon',
-    name: 'Blood Moon 🌙',
-    collection: 'red',
-    collectionLabel: 'Red Dark',
-    tag: 'Deep eclipse charcoal canvas, ember-wine rail & vivid scarlet glow',
-    isDark: true,
-    bg: '#100D0E',
-    primary: '#FF303F',
-    secondary: '#351417',
-    text: '#FCEBEC',
-    accent: '#FF5964',
-  }),
-
-  // =========================================================================
-  // 16–22: ADDITIONAL COLOR PALETTES
-  // =========================================================================
-  buildTheme({
-    id: 'matcha-green',
-    name: 'Matcha Green 🌿',
+    light: {
+      bg: '#FAF5F7',
+      cardOverride: '#FFFFFF',
+      primary: '#C77E9B',
+      secondary: '#F5E8EE',
+      text: '#3E2430',
+      accent: '#A85376',
+      tag: 'Muted peony paper (#FAF5F7) & calm dusty rose (#A85376)',
+    },
+    dark: {
+      bg: '#171115',
+      cardOverride: '#21181E',
+      primary: '#DDA2B9',
+      secondary: '#2B1E26',
+      text: '#F5EBF0',
+      accent: '#CE8BA5',
+      tag: 'Matte rosewood night (#171115) with soft muted mauve (#CE8BA5)',
+    },
+  },
+  {
+    id: 'emerald-mint',
+    name: 'Emerald Mint',
     collection: 'palette',
-    collectionLabel: 'Color Palette',
-    tag: 'Botanical oat-cream canvas, soft sage-matcha rail & forest leaf accent',
-    isDark: false,
+    collectionLabel: 'Matte Sage',
+    tagline: 'Botanical sage-mint paper & calm pine slate night',
     featuredClay: true,
-    bg: '#F5F7EF',
-    primary: '#879B70',
-    secondary: '#DCE5D1',
-    text: '#293528',
-    accent: '#526B46',
-  }),
-  buildTheme({
-    id: 'midnight-blue',
-    name: 'Midnight Blue 🌌',
+    light: {
+      bg: '#F4F8F6',
+      cardOverride: '#FFFFFF',
+      primary: '#4B967C',
+      secondary: '#E7F1EC',
+      text: '#162D25',
+      accent: '#2E7D62',
+      tag: 'Calm botanical sage (#F4F8F6) with matte pine-emerald (#2E7D62)',
+    },
+    dark: {
+      bg: '#101815',
+      cardOverride: '#16211D',
+      primary: '#8AC2AE',
+      secondary: '#1D2B26',
+      text: '#EAF3EF',
+      accent: '#6BB39B',
+      tag: 'Matte pine forest night (#101815) with soft muted jade (#6BB39B)',
+    },
+  },
+  {
+    id: 'ocean-sapphire',
+    name: 'Ocean Sapphire',
     collection: 'palette',
-    collectionLabel: 'Dark Palette',
-    tag: 'Deep midnight indigo canvas, slate-navy rail & sky-cobalt highlights',
-    isDark: true,
+    collectionLabel: 'Matte Slate Blue',
+    tagline: 'Crisp glacier-slate daylight & calm midnight navy',
     featuredClay: true,
-    bg: '#101827',
-    primary: '#5686D8',
-    secondary: '#243752',
-    text: '#F1F5FC',
-    accent: '#79B8F5',
-  }),
-  buildTheme({
-    id: 'butter-yellow',
-    name: 'Butter Yellow 🧈',
+    light: {
+      bg: '#F4F7FA',
+      cardOverride: '#FFFFFF',
+      primary: '#5782B2',
+      secondary: '#E8EFF7',
+      text: '#162538',
+      accent: '#3D6A9E',
+      tag: 'Calm glacier paper (#F4F7FA) with muted denim-sapphire (#3D6A9E)',
+    },
+    dark: {
+      bg: '#10151E',
+      cardOverride: '#161D29',
+      primary: '#98B8DA',
+      secondary: '#1D2636',
+      text: '#EAF0F8',
+      accent: '#7CA4CE',
+      tag: 'Matte midnight navy (#10151E) with dusty slate-blue (#7CA4CE)',
+    },
+  },
+  {
+    id: 'sunset-coral',
+    name: 'Sunset Coral',
     collection: 'palette',
-    collectionLabel: 'Color Palette',
-    tag: 'Warm sunlit butter-cream canvas, honey rail & burnished amber accent',
-    isDark: false,
-    bg: '#FFFDF2',
-    primary: '#E7BD55',
-    secondary: '#F8EBC1',
-    text: '#42391F',
-    accent: '#B88A27',
-  }),
-  buildTheme({
-    id: 'lilac-dream',
-    name: 'Lilac Dream 💜',
-    collection: 'palette',
-    collectionLabel: 'Color Palette',
-    tag: 'Soft lavender-cloud canvas, pastel lilac rail & iris-violet accent',
-    isDark: false,
-    bg: '#F8F5FF',
-    primary: '#A78BDB',
-    secondary: '#E9DFFA',
-    text: '#332A45',
-    accent: '#7856B5',
-  }),
-  buildTheme({
-    id: 'mocha-brown',
-    name: 'Mocha Brown ☕',
-    collection: 'palette',
-    collectionLabel: 'Color Palette',
-    tag: 'Latte parchment canvas, warm oat-cocoa rail & espresso accent',
-    isDark: false,
-    bg: '#F7F1E9',
-    primary: '#96745B',
-    secondary: '#E5D5C5',
-    text: '#35271F',
-    accent: '#654631',
-  }),
-  buildTheme({
-    id: 'cyber-teal',
-    name: 'Cyber Teal 🩵',
-    collection: 'palette',
-    collectionLabel: 'Dark Palette',
-    tag: 'Deep lagoon-slate canvas, ocean-teal rail & luminous mint-cyan CTAs',
-    isDark: true,
-    bg: '#101C20',
-    primary: '#21B6AA',
-    secondary: '#203A3D',
-    text: '#E8FAF7',
-    accent: '#63E6D5',
-  }),
-  buildTheme({
-    id: 'peach-coral',
-    name: 'Peach & Coral 🍑',
-    collection: 'palette',
-    collectionLabel: 'Color Palette',
-    tag: 'Warm apricot-ivory canvas, soft peach rail & terracotta-coral CTAs',
-    isDark: false,
+    collectionLabel: 'Matte Terracotta',
+    tagline: 'Warm linen daylight & matte burnt terracotta dusk',
     featuredClay: true,
-    bg: '#FFF7F0',
-    primary: '#F18B72',
-    secondary: '#FFE0D2',
-    text: '#49302B',
-    accent: '#D65E48',
-  }),
+    light: {
+      bg: '#FAF6F3',
+      cardOverride: '#FFFFFF',
+      primary: '#CE8163',
+      secondary: '#F6ECE6',
+      text: '#38231B',
+      accent: '#AC5A3B',
+      tag: 'Warm oat-apricot paper (#FAF6F3) with matte terracotta (#AC5A3B)',
+    },
+    dark: {
+      bg: '#181210',
+      cardOverride: '#221A17',
+      primary: '#E0A892',
+      secondary: '#2B201C',
+      text: '#F6EDE9',
+      accent: '#D49177',
+      tag: 'Matte espresso dusk (#181210) with calm warm clay (#D49177)',
+    },
+  },
+  {
+    id: 'cyber-cyan',
+    name: 'Cyber Cyan',
+    collection: 'palette',
+    collectionLabel: 'Matte Teal',
+    tagline: 'Soft mineral-aqua paper & calm slate-teal console',
+    featuredClay: true,
+    light: {
+      bg: '#F3F8F9',
+      cardOverride: '#FFFFFF',
+      primary: '#4B97A4',
+      secondary: '#E6F1F3',
+      text: '#14292E',
+      accent: '#2D7E8B',
+      tag: 'Muted mineral-aqua (#F3F8F9) with calm lagoon teal (#2D7E8B)',
+    },
+    dark: {
+      bg: '#0F171A',
+      cardOverride: '#152024',
+      primary: '#8DC6D0',
+      secondary: '#1B2A2F',
+      text: '#E9F4F6',
+      accent: '#6DB3BF',
+      tag: 'Matte nocturnal slate (#0F171A) with muted mineral-cyan (#6DB3BF)',
+    },
+  },
+  {
+    id: 'amber-gold',
+    name: 'Amber Gold',
+    collection: 'palette',
+    collectionLabel: 'Matte Ochre',
+    tagline: 'Warm honey parchment & matte bronze ochre',
+    light: {
+      bg: '#FAF7F0',
+      cardOverride: '#FFFFFF',
+      primary: '#BA8E45',
+      secondary: '#F4EDDB',
+      text: '#332813',
+      accent: '#996E24',
+      tag: 'Calm parchment linen (#FAF7F0) with matte burnished ochre (#996E24)',
+    },
+    dark: {
+      bg: '#16130D',
+      cardOverride: '#201B12',
+      primary: '#D9BA7C',
+      secondary: '#2A2317',
+      text: '#F5EFE2',
+      accent: '#C9A55C',
+      tag: 'Matte obsidian bronze (#16130D) with muted warm ochre (#C9A55C)',
+    },
+  },
+  {
+    id: 'periwinkle-sky',
+    name: 'Periwinkle Sky',
+    collection: 'violet',
+    collectionLabel: 'Matte Periwinkle',
+    tagline: 'Airy dusty-cobalt daylight & calm twilight indigo',
+    light: {
+      bg: '#F4F6FB',
+      cardOverride: '#FFFFFF',
+      primary: '#7279B8',
+      secondary: '#EAEDF8',
+      text: '#1C203B',
+      accent: '#5A61A3',
+      tag: 'Calm periwinkle mist (#F4F6FB) with matte iris-indigo (#5A61A3)',
+    },
+    dark: {
+      bg: '#11131F',
+      cardOverride: '#171B2B',
+      primary: '#A8AED9',
+      secondary: '#1F2438',
+      text: '#ECEEF8',
+      accent: '#8E95C8',
+      tag: 'Matte twilight indigo (#11131F) with muted periwinkle (#8E95C8)',
+    },
+  },
+  {
+    id: 'plum-berry',
+    name: 'Plum Berry',
+    collection: 'pink',
+    collectionLabel: 'Matte Plum',
+    tagline: 'Muted orchid cream daylight & calm aubergine night',
+    light: {
+      bg: '#F9F4F8',
+      cardOverride: '#FFFFFF',
+      primary: '#A36B9F',
+      secondary: '#F2E8F1',
+      text: '#331D32',
+      accent: '#8D4E89',
+      tag: 'Soft orchid paper (#F9F4F8) with muted berry-plum (#8D4E89)',
+    },
+    dark: {
+      bg: '#171017',
+      cardOverride: '#211721',
+      primary: '#C99DC6',
+      secondary: '#2A1E2A',
+      text: '#F4EAF3',
+      accent: '#B884B5',
+      tag: 'Matte aubergine night (#171017) with calm dusty orchid (#B884B5)',
+    },
+  },
 ];
 
+export const COLOR_FAMILIES: ColorFamilyMeta[] = COLOR_FAMILY_SEEDS.map((fam) => ({
+  id: fam.id,
+  name: fam.name,
+  collection: fam.collection,
+  collectionLabel: fam.collectionLabel,
+  tagline: fam.tagline,
+  featuredClay: fam.featuredClay,
+  lightThemeId: `${fam.id}-light` as ThemeId,
+  darkThemeId: `${fam.id}-dark` as ThemeId,
+  lightSwatch: fam.light.bg,
+  darkSwatch: fam.dark.bg,
+  accentSwatch: fam.light.accent,
+}));
+
+export const THEME_OPTIONS: ThemeOptionMeta[] = COLOR_FAMILY_SEEDS.flatMap((fam) => [
+  buildTheme({
+    id: `${fam.id}-light` as ThemeId,
+    familyId: fam.id,
+    familyName: fam.name,
+    mode: 'light',
+    name: `${fam.name} Light`,
+    collection: fam.collection,
+    collectionLabel: fam.collectionLabel,
+    tag: fam.light.tag,
+    isDark: false,
+    featuredClay: fam.featuredClay,
+    bg: fam.light.bg,
+    cardOverride: fam.light.cardOverride,
+    primary: fam.light.primary,
+    secondary: fam.light.secondary,
+    text: fam.light.text,
+    accent: fam.light.accent,
+  }),
+  buildTheme({
+    id: `${fam.id}-dark` as ThemeId,
+    familyId: fam.id,
+    familyName: fam.name,
+    mode: 'dark',
+    name: `${fam.name} Dark`,
+    collection: fam.collection,
+    collectionLabel: fam.collectionLabel,
+    tag: fam.dark.tag,
+    isDark: true,
+    featuredClay: fam.featuredClay,
+    bg: fam.dark.bg,
+    cardOverride: fam.dark.cardOverride,
+    primary: fam.dark.primary,
+    secondary: fam.dark.secondary,
+    text: fam.dark.text,
+    accent: fam.dark.accent,
+  }),
+]);
+
+export function getThemeIdForFamilyAndMode(
+  family: ColorFamilyId,
+  mode: ColorMode
+): ThemeId {
+  const candidate = `${family}-${mode}` as ThemeId;
+  if (THEME_OPTIONS.some((t) => t.id === candidate)) return candidate;
+  return mode === 'dark' ? DEFAULT_DARK_THEME_ID : DEFAULT_THEME_ID;
+}
+
+export function splitThemeId(themeId: ThemeId): {
+  familyId: ColorFamilyId;
+  mode: ColorMode;
+} {
+  const found = THEME_OPTIONS.find((t) => t.id === themeId);
+  if (found) {
+    return { familyId: found.familyId, mode: found.mode };
+  }
+  return { familyId: DEFAULT_COLOR_FAMILY, mode: DEFAULT_COLOR_MODE };
+}
+
+export function resolveColorFamilyId(raw: unknown): ColorFamilyId {
+  if (typeof raw === 'string' && COLOR_FAMILIES.some((f) => f.id === raw)) {
+    return raw as ColorFamilyId;
+  }
+  return DEFAULT_COLOR_FAMILY;
+}
+
+export function resolveColorMode(raw: unknown): ColorMode {
+  return raw === 'dark' ? 'dark' : 'light';
+}
+
 const LEGACY_THEME_MAP: Record<string, ThemeId> = {
-  'warm-oat-sage': 'soft-blush-pink',
-  'rose-quartz-blush': 'coquette-pink',
-  'mint-sky-breeze': 'matcha-green',
-  'lavender-lilac-clay': 'lilac-dream',
-  'lemon-honey-clay': 'butter-yellow',
-  'sky-breeze': 'lilac-dream',
-  'editorial-parchment': 'mocha-brown',
-  'nordic-frost': 'scarlet-white',
-  'sandstone-desert': 'peach-coral',
-  'kyoto-matcha': 'matcha-green',
-  'monochrome-ink': 'scarlet-white',
-  'obsidian-plum-dark': 'pink-midnight',
-  'midnight-slate-cyan': 'midnight-blue',
-  'velvet-espresso-crimson': 'crimson-luxury',
-  'forest-night-emerald': 'cyber-teal',
-  'nocturne-indigo-coral': 'midnight-blue',
-  'cyber-violet': 'sakura-night',
-  'copper-patina': 'cyber-teal',
-  'sunset-coral-plum': 'pink-midnight',
-  'high-contrast-daylight': 'scarlet-white',
-  'plum-velvet': 'pink-midnight',
-  'obsidian-crimson': 'crimson-luxury',
-  'deep-ocean-slate': 'midnight-blue',
-  'warm-oat-clay': 'soft-blush-pink',
-  'sage-botanical': 'matcha-green',
-  'lavender-mist': 'lavender-rose',
-  'peach-sunset': 'peach-coral',
-  'butter-cream': 'butter-yellow',
-  'rose-quartz': 'rose-gold',
-  'mint-macaron': 'matcha-green',
-  'stealth-graphite': 'cyber-teal',
-  'emerald-night': 'cyber-teal',
-  'amber-dusk': 'sakura-night',
-  'cocoa-mocha': 'mocha-brown',
+  'soft-blush-pink': 'soft-blush-pink-light',
+  'pink-midnight': 'soft-blush-pink-dark',
+  'coquette-pink': 'coquette-rose-light',
+  'cherry-blossom': 'soft-blush-pink-light',
+  'dusty-rose-luxury': 'coquette-rose-dark',
+  'strawberry-milk': 'soft-blush-pink-light',
+  'barbiecore-pink': 'coquette-rose-light',
+  'lavender-rose': 'lavender-light',
+  'sakura-night': 'coquette-rose-dark',
+  'rose-gold': 'sunset-coral-light',
+  'cherry-red': 'crimson-obsidian-light',
+  'crimson-luxury': 'crimson-obsidian-dark',
+  'scarlet-white': 'crimson-obsidian-light',
+  'burgundy-wine': 'plum-berry-dark',
+  'blood-moon': 'crimson-obsidian-dark',
+  'matcha-green': 'emerald-mint-light',
+  'midnight-blue': 'ocean-sapphire-dark',
+  'butter-yellow': 'amber-gold-light',
+  'lilac-dream': 'lavender-light',
+  'mocha-brown': 'amber-gold-dark',
+  'cyber-teal': 'cyber-cyan-dark',
+  'peach-coral': 'sunset-coral-light',
+  'warm-oat-sage': 'lavender-light',
+  'rose-quartz-blush': 'soft-blush-pink-light',
+  'mint-sky-breeze': 'emerald-mint-light',
+  'lavender-lilac-clay': 'lavender-light',
+  'lemon-honey-clay': 'amber-gold-light',
+  'sky-breeze': 'periwinkle-sky-light',
+  'editorial-parchment': 'noir-monochrome-light',
+  'nordic-frost': 'noir-monochrome-light',
+  'sandstone-desert': 'sunset-coral-light',
+  'kyoto-matcha': 'emerald-mint-light',
+  'monochrome-ink': 'noir-monochrome-light',
+  'obsidian-plum-dark': 'plum-berry-dark',
+  'midnight-slate-cyan': 'cyber-cyan-dark',
+  'velvet-espresso-crimson': 'crimson-obsidian-dark',
+  'forest-night-emerald': 'emerald-mint-dark',
+  'nocturne-indigo-coral': 'periwinkle-sky-dark',
+  'cyber-violet': 'lavender-dark',
+  'copper-patina': 'cyber-cyan-dark',
+  'sunset-coral-plum': 'sunset-coral-dark',
+  'high-contrast-daylight': 'noir-monochrome-light',
+  'plum-velvet': 'plum-berry-dark',
+  'obsidian-crimson': 'crimson-obsidian-dark',
+  'deep-ocean-slate': 'ocean-sapphire-dark',
 };
 
 export function resolveThemeId(raw: unknown): ThemeId {

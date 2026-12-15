@@ -64,6 +64,7 @@ interface DashboardViewProps {
   onLaunchWeakSpotMock: (weakTrackIds: TrackId[]) => void;
   onStartSm2Review: (item: Sm2ReviewItem) => void;
   onOpenTrackerNotes: () => void;
+  onOpenQuests?: () => void;
 }
 
 interface TrackRoundOption {
@@ -77,38 +78,50 @@ interface TrackRoundOption {
 const TRACK_ROUND_OPTIONS: TrackRoundOption[] = [
   {
     id: 'round-1',
-    label: 'Round 1 · SQL & Query Tuning (200+)',
+    label: 'Round 1 · SQL & Optimization (200+)',
     shortTrackId: 'sql',
     actionType: 'track',
   },
   {
     id: 'round-2',
-    label: 'Round 2 · Python & DSA / LeetNeet (200+)',
+    label: 'Round 2 · Python & DSA / LeetNeet',
     shortTrackId: 'python',
     actionType: 'track',
   },
   {
     id: 'round-3',
-    label: 'Round 3 · Google DE 16-Stage & Cloud AI',
-    actionType: 'career',
-    careerTab: 'google-de',
+    label: 'Round 3 · PySpark & Internals',
+    shortTrackId: 'pyspark',
+    actionType: 'track',
   },
   {
     id: 'round-4',
-    label: 'Round 4 · Data Modelling & System Design',
+    label: 'Round 4 · Data Modeling & Warehousing',
     shortTrackId: 'modeling',
     actionType: 'track',
   },
   {
     id: 'round-5',
-    label: 'Round 5 · PySpark, Databricks & Snowflake',
-    shortTrackId: 'pyspark',
-    actionType: 'track',
+    label: 'Round 5 · Google DE 16-Stage & Cloud AI',
+    actionType: 'career',
+    careerTab: 'google-de',
   },
   {
     id: 'round-6',
-    label: 'Round 6 · 100 Role MCQs & Architecture',
+    label: 'Round 6 · System Design & Scale',
+    shortTrackId: 'sysdesign',
+    actionType: 'track',
+  },
+  {
+    id: 'round-7',
+    label: 'Round 7 · 100 Role MCQs & Pillars',
     actionType: 'mcqs',
+  },
+  {
+    id: 'round-8',
+    label: 'Round 8 · Behavioral & CARL Stories',
+    shortTrackId: 'behavioral',
+    actionType: 'track',
   },
 ];
 
@@ -125,6 +138,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onLaunchWeakSpotMock,
   onStartSm2Review,
   onOpenTrackerNotes,
+  onOpenQuests,
 }) => {
   const [selectedRoundId, setSelectedRoundId] = useState<string>('round-1');
   const [expandAllRounds, setExpandAllRounds] = useState(false);
@@ -242,19 +256,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     return computed.toFixed(1);
   }, [progress.activityDates, totalSubmissions, solvedCount, progress.mockHistory.length]);
 
-  // SQL & Python combined ring gauge stats
+  // SQL & PySpark combined ring gauge stats
   const sqlPyStats = useMemo(() => {
     const sqlPool = [
       ...(QUESTIONS_BY_TRACK.sql || []),
       ...(QUESTIONS_BY_TRACK['leetcode-sql'] || []),
       ...(QUESTIONS_BY_TRACK['neetcode-sql'] || []),
     ];
-    const pyPool = [
+    const pySparkPool = [
+      ...(QUESTIONS_BY_TRACK.pyspark || []),
       ...(QUESTIONS_BY_TRACK.python || []),
-      ...(QUESTIONS_BY_TRACK.dsa || []),
-      ...(QUESTIONS_BY_TRACK.leetneet || []),
+      ...(QUESTIONS_BY_TRACK.databricks || []),
     ];
-    const combined = [...sqlPool, ...pyPool];
+    const combined = [...sqlPool, ...pySparkPool];
     const cleared = combined.filter((q) => solvedSet.has(q.id)).length;
     const total = Math.max(1, combined.length);
     const pct = Math.min(100, Math.round((cleared / total) * 100));
@@ -435,11 +449,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="flex items-center gap-3.5">
               <div className="relative shrink-0 group">
                 <div
-                  className="w-[56px] h-[56px] rounded-full p-0.5 overflow-hidden border border-[var(--rim-highlight)]"
-                  style={{
-                    backgroundColor: 'var(--bg-hero)',
-                    boxShadow: 'var(--clay-shadow-pill)',
-                  }}
+                  className="w-[56px] h-[56px] rounded-full p-0.5 overflow-hidden border border-subtle bg-secondary"
                 >
                   {!avatarImgFailed ? (
                     <img
@@ -566,7 +576,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               onClick={onOpenStudyPlan}
               className="clay-inset px-3.5 py-3 text-left hover:border-accent/60 transition-colors cursor-pointer"
             >
-              <div className="text-[11px] font-semibold text-muted">XP / Streak</div>
+              <div className="text-[11px] font-semibold text-muted">XP Earned</div>
               <div className="font-display text-2xl font-extrabold text-primary tabular-nums leading-tight mt-0.5">
                 {xpScore.toLocaleString()}
               </div>
@@ -607,7 +617,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </motion.section>
 
-        {/* Card 2: Interactive Track / Round Picker ("Choose your track") */}
+        {/* Card 2: Interactive Track / Round Picker ("Choose your round") */}
         <motion.section
           initial={{ opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
@@ -621,10 +631,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </div>
               <div className="min-w-0">
                 <h2 className="font-display text-sm sm:text-[15px] font-extrabold text-primary truncate">
-                  Choose your track
+                  Choose your round
                 </h2>
                 <p className="text-[11px] text-muted truncate">
-                  Jump straight into any Tier-1 loop
+                  Jump straight into any of 8 rounds
                 </p>
               </div>
             </div>
@@ -791,7 +801,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               },
               {
                 id: 'row-mcqs',
-                title: '100 Role MCQs & Pillars',
+                title: 'Concept Pillars & MCQs',
                 subtitle: `${googleMcqAnswered}/200 answered`,
                 pct: mcqPct,
                 icon: Sparkles,
@@ -800,12 +810,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               },
               {
                 id: 'row-calendar',
-                title: 'Master Calendar & Revisions',
-                subtitle: `${dueSm2Items.length} due today`,
+                title: 'Quest Map Progress',
+                subtitle: `${dueSm2Items.length} revisions due today`,
                 pct: calendarPct,
                 icon: CalendarDays,
                 bg: 'var(--bg-kpi-3)',
-                onClick: onOpenCalendar,
+                onClick: () => (onOpenQuests ? onOpenQuests() : onOpenCalendar()),
               },
             ].map((row) => {
               const Icon = row.icon;
@@ -922,10 +932,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </span>
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-primary truncate">
-                    Practical SQL &amp; Python Sandbox
+                    Practical Pipeline Lab
                   </div>
                   <div className="text-[10.5px] text-muted truncate">
-                    200+ SQL &amp; 200+ Python · Run Tests
+                    200+ SQL, Python &amp; PySpark · Run Tests
                   </div>
                 </div>
               </div>
@@ -945,7 +955,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </span>
                 <div className="min-w-0">
                   <div className="text-xs font-bold text-primary truncate">
-                    Tier-1 &amp; Google Job / JD Radar
+                    Tier-1 &amp; Tier-2 Job Radar
                   </div>
                   <div className="text-[10.5px] text-muted truncate">
                     Skill-Gap Analyzer &amp; Master Calendar
@@ -957,13 +967,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 onClick={onOpenTrackerNotes}
                 className="clay-pill px-3 py-1.5 text-[11px] font-bold text-primary hover:text-accent whitespace-nowrap shrink-0 cursor-pointer"
               >
-                Scan JD &amp; Jobs
+                Scan Live Jobs
               </button>
             </div>
           </div>
         </motion.section>
 
-        {/* Card 2: 01 · SQL & Python Ring Gauge Card */}
+        {/* Card 2: 01 · SQL & PySpark Ring Gauge Card */}
         <motion.section
           initial={{ opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
@@ -984,7 +994,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   r={ringRadius}
                   fill="none"
                   stroke="var(--bg-secondary)"
-                  strokeWidth="8"
+                  strokeWidth="6"
                 />
                 <circle
                   cx="44"
@@ -992,7 +1002,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   r={ringRadius}
                   fill="none"
                   stroke="var(--accent-primary)"
-                  strokeWidth="8"
+                  strokeWidth="6"
                   strokeLinecap="round"
                   strokeDasharray={ringCircumference}
                   strokeDashoffset={ringOffset}
@@ -1004,7 +1014,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
 
             <h3 className="font-display text-sm font-extrabold text-primary mt-2">
-              SQL &amp; Python
+              SQL &amp; PySpark
             </h3>
             <p className="text-[11px] text-muted tabular-nums mt-0.5">
               {sqlPyStats.cleared} / {sqlPyStats.total} cleared
@@ -1038,28 +1048,26 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="flex flex-col items-center justify-center text-center py-1">
             <div className="w-full h-[76px] clay-inset px-2 py-2 flex items-center justify-center overflow-hidden">
               <svg viewBox="0 0 180 54" className="w-full h-full overflow-visible">
-                <defs>
-                  <linearGradient id="bentoSparkGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="var(--accent-primary)" stopOpacity="0.34" />
-                    <stop offset="100%" stopColor="var(--accent-primary)" stopOpacity="0.02" />
-                  </linearGradient>
-                </defs>
-                <path d={sparklineData.areaPath} fill="url(#bentoSparkGrad)" />
+                <path
+                  d={sparklineData.areaPath}
+                  fill="var(--accent-primary)"
+                  fillOpacity="0.08"
+                />
                 <path
                   d={sparklineData.linePath}
                   fill="none"
                   stroke="var(--accent-primary)"
-                  strokeWidth="2.5"
+                  strokeWidth="2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 />
                 <circle
                   cx={sparklineData.lastPt.x}
                   cy={sparklineData.lastPt.y}
-                  r="4"
+                  r="3.5"
                   fill="var(--accent-primary)"
                   stroke="var(--bg-card)"
-                  strokeWidth="2"
+                  strokeWidth="1.5"
                 />
               </svg>
             </div>

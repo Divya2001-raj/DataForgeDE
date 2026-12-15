@@ -1,30 +1,25 @@
 export type Difficulty = 'Easy' | 'Medium' | 'Hard';
 
-export type ThemeId =
+export type ColorFamilyId =
+  | 'lavender'
   | 'soft-blush-pink'
-  | 'coquette-pink'
-  | 'cherry-blossom'
-  | 'dusty-rose-luxury'
-  | 'pink-midnight'
-  | 'strawberry-milk'
-  | 'barbiecore-pink'
-  | 'lavender-rose'
-  | 'sakura-night'
-  | 'rose-gold'
-  | 'cherry-red'
-  | 'crimson-luxury'
-  | 'scarlet-white'
-  | 'burgundy-wine'
-  | 'blood-moon'
-  | 'matcha-green'
-  | 'midnight-blue'
-  | 'butter-yellow'
-  | 'lilac-dream'
-  | 'mocha-brown'
-  | 'cyber-teal'
-  | 'peach-coral';
+  | 'noir-monochrome'
+  | 'crimson-obsidian'
+  | 'coquette-rose'
+  | 'emerald-mint'
+  | 'ocean-sapphire'
+  | 'sunset-coral'
+  | 'cyber-cyan'
+  | 'amber-gold'
+  | 'periwinkle-sky'
+  | 'plum-berry';
 
-export type ThemeCollection = 'pink' | 'red' | 'palette';
+export type ColorMode = 'light' | 'dark';
+
+export type ThemeId =
+  | `${ColorFamilyId}-${ColorMode}`;
+
+export type ThemeCollection = 'violet' | 'pink' | 'red' | 'palette' | 'monochrome';
 
 export interface ThemeSchedulerConfig {
   enabled: boolean;
