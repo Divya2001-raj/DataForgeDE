@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { QuestDefinition, QuestLevelDefinition } from '../data/quests';
 import { getQuestStudyBriefing } from '../data/questBriefings';
+import { renderCleanText } from './CleanFormattedText';
 
 interface QuestStudyBriefingViewProps {
   quest: QuestDefinition;
@@ -133,7 +134,7 @@ export const QuestStudyBriefingView: React.FC<QuestStudyBriefingViewProps> = ({
                 Under-the-Hood Mechanism
               </div>
               <p className="text-xs sm:text-[13px] text-primary/90 leading-relaxed">
-                {briefing.coreMentalModel}
+                {renderCleanText(briefing.coreMentalModel)}
               </p>
             </div>
 
@@ -142,7 +143,7 @@ export const QuestStudyBriefingView: React.FC<QuestStudyBriefingViewProps> = ({
                 Why Google Cloud Consulting Relies On It
               </div>
               <p className="text-xs sm:text-[13px] text-muted leading-relaxed">
-                {briefing.whyGoogleCloudReliesOnIt}
+                {renderCleanText(briefing.whyGoogleCloudReliesOnIt)}
               </p>
             </div>
           </div>
@@ -177,7 +178,7 @@ export const QuestStudyBriefingView: React.FC<QuestStudyBriefingViewProps> = ({
                 Transformation / Architecture Rule
               </span>
               <p className="text-xs text-primary/90 whitespace-pre-line leading-relaxed">
-                {briefing.exampleLogic}
+                {renderCleanText(briefing.exampleLogic)}
               </p>
             </div>
 
@@ -213,10 +214,10 @@ export const QuestStudyBriefingView: React.FC<QuestStudyBriefingViewProps> = ({
                   </span>
                   <div className="min-w-0 flex-1 space-y-1">
                     <h4 className="text-xs sm:text-sm font-bold text-primary">
-                      {item.step}
+                      {renderCleanText(item.step)}
                     </h4>
                     <p className="text-xs text-muted leading-relaxed">
-                      {item.detail}
+                      {renderCleanText(item.detail)}
                     </p>
                     {item.codeSnippet && (
                       <pre className="mt-2 p-2.5 rounded-lg border border-subtle bg-editor font-mono text-[11px] text-primary overflow-x-auto leading-relaxed">
@@ -252,7 +253,7 @@ export const QuestStudyBriefingView: React.FC<QuestStudyBriefingViewProps> = ({
                     <span className="font-mono text-[11px] font-bold text-accent shrink-0 tabular-nums">
                       Q{idx + 1}.
                     </span>
-                    <span>{q}</span>
+                    <span>{renderCleanText(q)}</span>
                   </li>
                 ))}
               </ul>
@@ -267,15 +268,15 @@ export const QuestStudyBriefingView: React.FC<QuestStudyBriefingViewProps> = ({
               <div className="space-y-2 text-xs leading-relaxed">
                 <div>
                   <span className="font-semibold text-muted">Baseline: </span>
-                  <span className="text-primary/90">{briefing.solvingStrategy.baseline}</span>
+                  <span className="text-primary/90">{renderCleanText(briefing.solvingStrategy.baseline)}</span>
                 </div>
                 <div>
                   <span className="font-semibold text-accent">Optimal Design: </span>
-                  <span className="text-primary">{briefing.solvingStrategy.optimal}</span>
+                  <span className="text-primary">{renderCleanText(briefing.solvingStrategy.optimal)}</span>
                 </div>
                 <div>
                   <span className="font-semibold text-muted">Cost / Slot Trade-Offs: </span>
-                  <span className="text-primary/90">{briefing.solvingStrategy.tradeOffs}</span>
+                  <span className="text-primary/90">{renderCleanText(briefing.solvingStrategy.tradeOffs)}</span>
                 </div>
               </div>
             </div>
@@ -292,7 +293,7 @@ export const QuestStudyBriefingView: React.FC<QuestStudyBriefingViewProps> = ({
                     <span className="text-danger font-bold shrink-0">
                       ×
                     </span>
-                    <span>{trap}</span>
+                    <span>{renderCleanText(trap)}</span>
                   </li>
                 ))}
               </ul>

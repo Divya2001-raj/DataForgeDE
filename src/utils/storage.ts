@@ -2,6 +2,7 @@ import {
   AiProviderSettings,
   BlindSpotRecord,
   CalendarActivityEntry,
+  CanvasBackdropId,
   CarlStory,
   CloudStageConfigItem,
   ColorFamilyId,
@@ -25,8 +26,11 @@ import {
   UserProgressState,
 } from '../types/platform';
 import {
+  CANVAS_BACKDROP_OPTIONS,
+  CanvasBackdropOptionMeta,
   COLOR_FAMILIES,
   ColorFamilyMeta,
+  DEFAULT_CANVAS_BACKDROP,
   DEFAULT_COLOR_FAMILY,
   DEFAULT_COLOR_MODE,
   DEFAULT_DARK_THEME_ID,
@@ -35,9 +39,12 @@ import {
   FEATURED_CLAY_THEME_IDS,
   FONT_PRESETS,
   FontPresetMeta,
+  getPaletteSlugForFamily,
   getThemeIdForFamilyAndMode,
+  resolveCanvasBackdropId,
   resolveColorFamilyId,
   resolveColorMode,
+  resolveEffectiveBackdropPattern,
   resolveFontPreset,
   resolveThemeId,
   splitThemeId,
@@ -47,7 +54,9 @@ import {
 import { STUDY_PLAN_TASKS, StudyPlanTask } from '../data/studyPlan';
 
 export {
+  CANVAS_BACKDROP_OPTIONS,
   COLOR_FAMILIES,
+  DEFAULT_CANVAS_BACKDROP,
   DEFAULT_COLOR_FAMILY,
   DEFAULT_COLOR_MODE,
   DEFAULT_DARK_THEME_ID,
@@ -55,17 +64,27 @@ export {
   DEFAULT_THEME_ID,
   FEATURED_CLAY_THEME_IDS,
   FONT_PRESETS,
+  getPaletteSlugForFamily,
   getThemeIdForFamilyAndMode,
+  resolveCanvasBackdropId,
   resolveColorFamilyId,
   resolveColorMode,
+  resolveEffectiveBackdropPattern,
   resolveThemeId,
   splitThemeId,
   THEME_OPTIONS,
 };
-export type { ColorFamilyMeta, FontPresetMeta, ThemeOptionMeta };
+export type {
+  CanvasBackdropOptionMeta,
+  ColorFamilyMeta,
+  FontPresetMeta,
+  ThemeOptionMeta,
+};
 
 export const UNIFIED_HUB_KEY = 'dataforge_de_hub_v1';
+export const THEME_V3_KEY = 'dataforge_de_theme_v3';
 export const THEME_V2_KEY = 'dataforge_de_theme_v2';
+export const CANVAS_BACKDROP_KEY = 'dataforge_de_canvas_bg_v1';
 export const SPRINT_PACE_MODE_KEY = 'dataforge_de_sprint_mode_v1';
 const PROGRESS_KEY = 'dataforge_progress_v1';
 const THEME_KEY = 'dataforge_theme_v1';
@@ -99,6 +118,7 @@ interface UnifiedHubPayload {
   theme?: ThemeId;
   selectedColorFamily?: ColorFamilyId;
   colorMode?: ColorMode;
+  canvasBackdrop?: CanvasBackdropId;
   fontPreset?: FontPreset;
   themeScheduler?: ThemeSchedulerConfig;
   progress?: Partial<UserProgressState>;
@@ -1278,6 +1298,7 @@ export function exportProgressJson(state: UserProgressState): string {
       exportedAt: new Date().toISOString(),
       theme: loadTheme(),
       fontPreset: loadFontPreset(),
+      canvasBackdrop: loadCanvasBackdrop(),
       progress: state,
     },
     null,
@@ -1290,6 +1311,7 @@ export function importProgressJson(rawJson: string): {
   progress?: UserProgressState;
   theme?: ThemeId;
   fontPreset?: FontPreset;
+  canvasBackdrop?: CanvasBackdropId;
   error?: string;
 } {
   try {
@@ -1297,6 +1319,7 @@ export function importProgressJson(rawJson: string): {
       progress?: Partial<UserProgressState>;
       theme?: ThemeId;
       fontPreset?: FontPreset;
+      canvasBackdrop?: CanvasBackdropId;
     };
     const candidate = parsed.progress || (parsed as Partial<UserProgressState>);
     if (!candidate || !Array.isArray(candidate.solvedQuestionIds)) {
@@ -1317,11 +1340,17 @@ export function importProgressJson(rawJson: string): {
       importedFont = resolveFontPreset(parsed.fontPreset);
       saveFontPreset(importedFont);
     }
+    let importedBackdrop: CanvasBackdropId | undefined;
+    if (parsed.canvasBackdrop) {
+      importedBackdrop = resolveCanvasBackdropId(parsed.canvasBackdrop);
+      saveCanvasBackdrop(importedBackdrop);
+    }
     return {
       ok: true,
       progress: merged,
       theme: importedTheme,
       fontPreset: importedFont,
+      canvasBackdrop: importedBackdrop,
     };
   } catch {
     return { ok: false, error: 'Could not parse JSON file. Check syntax and retry.' };
@@ -1397,23 +1426,52 @@ export interface PersistedThemeV2 {
   colorMode: ColorMode;
 }
 
-export function loadThemeV2(): PersistedThemeV2 {
+export interface PersistedThemeV3 extends PersistedThemeV2 {
+  palette: string;
+  mode: ColorMode;
+}
+
+export function loadThemeV3(): PersistedThemeV3 {
   try {
+    const rawV3 = localStorage.getItem(THEME_V3_KEY);
+    if (rawV3) {
+      const parsed = JSON.parse(rawV3) as Partial<PersistedThemeV3>;
+      if (parsed && (parsed.selectedColorFamily || parsed.palette || parsed.colorMode || parsed.mode)) {
+        const selectedColorFamily = resolveColorFamilyId(
+          parsed.selectedColorFamily ?? parsed.palette
+        );
+        const colorMode = resolveColorMode(parsed.colorMode ?? parsed.mode);
+        return {
+          selectedColorFamily,
+          colorMode,
+          palette: getPaletteSlugForFamily(selectedColorFamily),
+          mode: colorMode,
+        };
+      }
+    }
     const rawV2 = localStorage.getItem(THEME_V2_KEY);
     if (rawV2) {
       const parsed = JSON.parse(rawV2) as Partial<PersistedThemeV2>;
       if (parsed && (parsed.selectedColorFamily || parsed.colorMode)) {
+        const selectedColorFamily = resolveColorFamilyId(parsed.selectedColorFamily);
+        const colorMode = resolveColorMode(parsed.colorMode);
         return {
-          selectedColorFamily: resolveColorFamilyId(parsed.selectedColorFamily),
-          colorMode: resolveColorMode(parsed.colorMode),
+          selectedColorFamily,
+          colorMode,
+          palette: getPaletteSlugForFamily(selectedColorFamily),
+          mode: colorMode,
         };
       }
     }
     const unified = readUnifiedHub();
     if (unified?.selectedColorFamily && unified?.colorMode) {
+      const selectedColorFamily = resolveColorFamilyId(unified.selectedColorFamily);
+      const colorMode = resolveColorMode(unified.colorMode);
       return {
-        selectedColorFamily: resolveColorFamilyId(unified.selectedColorFamily),
-        colorMode: resolveColorMode(unified.colorMode),
+        selectedColorFamily,
+        colorMode,
+        palette: getPaletteSlugForFamily(selectedColorFamily),
+        mode: colorMode,
       };
     }
     if (unified?.theme) {
@@ -1421,6 +1479,8 @@ export function loadThemeV2(): PersistedThemeV2 {
       return {
         selectedColorFamily: parts.familyId,
         colorMode: parts.mode,
+        palette: getPaletteSlugForFamily(parts.familyId),
+        mode: parts.mode,
       };
     }
     const legacy = localStorage.getItem(THEME_KEY);
@@ -1429,26 +1489,37 @@ export function loadThemeV2(): PersistedThemeV2 {
       return {
         selectedColorFamily: parts.familyId,
         colorMode: parts.mode,
+        palette: getPaletteSlugForFamily(parts.familyId),
+        mode: parts.mode,
       };
     }
     return {
       selectedColorFamily: DEFAULT_COLOR_FAMILY,
       colorMode: DEFAULT_COLOR_MODE,
+      palette: getPaletteSlugForFamily(DEFAULT_COLOR_FAMILY),
+      mode: DEFAULT_COLOR_MODE,
     };
   } catch {
     return {
       selectedColorFamily: DEFAULT_COLOR_FAMILY,
       colorMode: DEFAULT_COLOR_MODE,
+      palette: getPaletteSlugForFamily(DEFAULT_COLOR_FAMILY),
+      mode: DEFAULT_COLOR_MODE,
     };
   }
 }
 
-export function saveThemeV2(
+export function saveThemeV3(
   selectedColorFamily: ColorFamilyId,
   colorMode: ColorMode
 ): void {
   try {
     const resolvedTheme = getThemeIdForFamilyAndMode(selectedColorFamily, colorMode);
+    const palette = getPaletteSlugForFamily(selectedColorFamily);
+    localStorage.setItem(
+      THEME_V3_KEY,
+      JSON.stringify({ selectedColorFamily, colorMode, palette, mode: colorMode })
+    );
     localStorage.setItem(
       THEME_V2_KEY,
       JSON.stringify({ selectedColorFamily, colorMode })
@@ -1464,14 +1535,17 @@ export function saveThemeV2(
   }
 }
 
+export const loadThemeV2 = loadThemeV3;
+export const saveThemeV2 = saveThemeV3;
+
 export function loadTheme(): ThemeId {
-  const v2 = loadThemeV2();
-  return getThemeIdForFamilyAndMode(v2.selectedColorFamily, v2.colorMode);
+  const v3 = loadThemeV3();
+  return getThemeIdForFamilyAndMode(v3.selectedColorFamily, v3.colorMode);
 }
 
 export function saveTheme(theme: ThemeId): void {
   const parts = splitThemeId(resolveThemeId(theme));
-  saveThemeV2(parts.familyId, parts.mode);
+  saveThemeV3(parts.familyId, parts.mode);
 }
 
 export function loadFontPreset(): FontPreset {
@@ -1490,6 +1564,30 @@ export function saveFontPreset(preset: FontPreset): void {
   try {
     writeUnifiedHub({ fontPreset: preset });
     localStorage.setItem(FONT_PRESET_KEY, preset);
+  } catch {
+    // ignore
+  }
+}
+
+export function loadCanvasBackdrop(): CanvasBackdropId {
+  try {
+    const raw = localStorage.getItem(CANVAS_BACKDROP_KEY);
+    if (raw) return resolveCanvasBackdropId(raw);
+    const unified = readUnifiedHub();
+    if (unified?.canvasBackdrop) {
+      return resolveCanvasBackdropId(unified.canvasBackdrop);
+    }
+    return DEFAULT_CANVAS_BACKDROP;
+  } catch {
+    return DEFAULT_CANVAS_BACKDROP;
+  }
+}
+
+export function saveCanvasBackdrop(backdrop: CanvasBackdropId): void {
+  try {
+    const resolved = resolveCanvasBackdropId(backdrop);
+    localStorage.setItem(CANVAS_BACKDROP_KEY, resolved);
+    writeUnifiedHub({ canvasBackdrop: resolved });
   } catch {
     // ignore
   }

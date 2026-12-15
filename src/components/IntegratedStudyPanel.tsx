@@ -582,17 +582,23 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
                 <div className="rounded-xl border border-subtle bg-card p-3 space-y-1">
                   <div className="text-[10.5px] font-bold uppercase text-accent">Industry Domain</div>
                   <div className="font-bold text-primary">{fivePartAnatomy.domainFormatHeader.domainLabel}</div>
-                  <p className="text-muted leading-relaxed">{fivePartAnatomy.domainFormatHeader.domainFlavor}</p>
+                  <p className="text-muted leading-relaxed">
+                    {renderCleanLearnText(fivePartAnatomy.domainFormatHeader.domainFlavor)}
+                  </p>
                 </div>
                 <div className="rounded-xl border border-subtle bg-card p-3 space-y-1">
                   <div className="text-[10.5px] font-bold uppercase text-accent">Data Format &amp; Workload</div>
                   <div className="font-bold text-primary">{fivePartAnatomy.domainFormatHeader.dataFormatLabel}</div>
-                  <p className="text-muted leading-relaxed">{fivePartAnatomy.domainFormatHeader.formatQuirks}</p>
+                  <p className="text-muted leading-relaxed">
+                    {renderCleanLearnText(fivePartAnatomy.domainFormatHeader.formatQuirks)}
+                  </p>
                 </div>
                 <div className="rounded-xl border border-subtle bg-card p-3 space-y-1">
                   <div className="text-[10.5px] font-bold uppercase text-accent">Primary Topic</div>
                   <div className="font-bold text-primary">{fivePartAnatomy.domainFormatHeader.topicLabel}</div>
-                  <p className="text-muted leading-relaxed">{fivePartAnatomy.conceptAndSyntaxGuide.dialectNote}</p>
+                  <p className="text-muted leading-relaxed">
+                    {renderCleanLearnText(fivePartAnatomy.conceptAndSyntaxGuide.dialectNote)}
+                  </p>
                 </div>
               </div>
             </div>
@@ -606,10 +612,10 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
                 <div className="space-y-2">
                   {fivePartAnatomy.wordByWordBreakdown.map((item, idx) => (
                     <div key={idx} className="rounded-xl border border-subtle bg-card p-3 space-y-1 text-xs">
-                      <div className="font-bold text-primary">{item.phrase}</div>
-                      <p className="text-muted leading-relaxed">{item.meaning}</p>
+                      <div className="font-bold text-primary">{renderCleanLearnText(item.phrase)}</div>
+                      <p className="text-muted leading-relaxed">{renderCleanLearnText(item.meaning)}</p>
                       <p className="text-accent font-semibold text-[11px]">
-                        Requirement: {item.requirement}
+                        Requirement: {renderCleanLearnText(item.requirement)}
                       </p>
                     </div>
                   ))}
@@ -621,13 +627,13 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
                   Part 3 · Topic Concept &amp; Syntax Blueprint
                 </div>
                 <p className="text-xs text-primary leading-relaxed">
-                  {fivePartAnatomy.conceptAndSyntaxGuide.definition}
+                  {renderCleanLearnText(fivePartAnatomy.conceptAndSyntaxGuide.definition)}
                 </p>
                 <div className="text-[11px] font-semibold text-muted">
-                  Profile: {fivePartAnatomy.conceptAndSyntaxGuide.keyTypes}
+                  Profile: {renderCleanLearnText(fivePartAnatomy.conceptAndSyntaxGuide.keyTypes)}
                 </div>
                 <div className="rounded-xl border border-subtle bg-editor p-3 font-mono text-[11px] font-semibold text-primary overflow-x-auto leading-relaxed">
-                  {fivePartAnatomy.conceptAndSyntaxGuide.syntaxPattern}
+                  {stripRawMarkdown(fivePartAnatomy.conceptAndSyntaxGuide.syntaxPattern)}
                 </div>
               </div>
             </div>
@@ -640,7 +646,9 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
                 </div>
                 <div className="rounded-xl border border-subtle bg-card p-3 space-y-1 text-xs">
                   <div className="text-[10.5px] font-bold uppercase text-muted">Target Grain</div>
-                  <div className="font-semibold text-primary">{fivePartAnatomy.dataModellingBlueprint.grain}</div>
+                  <div className="font-semibold text-primary">
+                    {renderCleanLearnText(fivePartAnatomy.dataModellingBlueprint.grain)}
+                  </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {fivePartAnatomy.dataModellingBlueprint.entities.map((ent, idx) => (
@@ -652,7 +660,8 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
                   ))}
                 </div>
                 <p className="text-[11px] text-muted leading-relaxed">
-                  <strong className="text-primary">Relationships:</strong> {fivePartAnatomy.dataModellingBlueprint.relationships}
+                  <strong className="text-primary">Relationships:</strong>{' '}
+                  {renderCleanLearnText(fivePartAnatomy.dataModellingBlueprint.relationships)}
                 </p>
               </div>
 
@@ -664,7 +673,7 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
                   <div className="font-bold text-primary">Ambiguities to Clarify First:</div>
                   <ul className="space-y-1 text-muted">
                     {fivePartAnatomy.engineerApproach.ambiguitiesToClarify.map((amb, i) => (
-                      <li key={i}>• {amb}</li>
+                      <li key={i}>• {renderCleanLearnText(amb)}</li>
                     ))}
                   </ul>
                 </div>
@@ -674,7 +683,7 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
                     {fivePartAnatomy.engineerApproach.stepByStepPlan.map((stp, i) => (
                       <li key={i}>
                         <span className="font-mono font-bold text-accent mr-1.5">{i + 1}.</span>
-                        {stp}
+                        {renderCleanLearnText(stp)}
                       </li>
                     ))}
                   </ol>
@@ -821,10 +830,10 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
                       className="rounded-xl border border-subtle bg-card p-3.5 space-y-2.5 flex flex-col"
                     >
                       <div className="text-[11px] font-bold text-accent">
-                        Q{mIdx + 1} · {mcq.term}
+                        Q{mIdx + 1} · {cleanLearnHeading(mcq.term)}
                       </div>
                       <p className="text-xs font-semibold text-primary leading-snug">
-                        {mcq.question}
+                        {renderCleanLearnText(mcq.question)}
                       </p>
                       <div className="space-y-1.5 flex-1">
                         {mcq.options.map((opt, optIdx) => {
@@ -852,7 +861,7 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
                               <span className="font-mono font-bold shrink-0">
                                 {String.fromCharCode(65 + optIdx)}.
                               </span>
-                              <span>{opt}</span>
+                              <span>{renderCleanLearnText(opt)}</span>
                             </button>
                           );
                         })}
@@ -865,8 +874,10 @@ export const IntegratedStudyPanel: React.FC<IntegratedStudyPanelProps> = ({
                         >
                           <strong>{isCorrect ? '✓ Correct:' : '✕ Not quite:'}</strong>{' '}
                           {isCorrect
-                            ? mcq.explanation
-                            : `${mcq.wrongExplanations[chosen]} ${mcq.explanation}`}
+                            ? renderCleanLearnText(mcq.explanation)
+                            : renderCleanLearnText(
+                                `${mcq.wrongExplanations[chosen]} ${mcq.explanation}`
+                              )}
                         </div>
                       )}
                     </div>

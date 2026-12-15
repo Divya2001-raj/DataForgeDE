@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { DsaPattern, Question } from '../types/platform';
 import { DSA_PATTERN_GUIDES } from '../data/dsaPatterns';
+import { renderCleanText } from './CleanFormattedText';
 import {
   AlertTriangle,
   BookOpen,
@@ -99,7 +100,7 @@ export const PatternMasterclassDrawer: React.FC<PatternMasterclassDrawerProps> =
                   🧠 Core Algorithmic Intuition
                 </h3>
                 <p className="text-xs text-primary leading-relaxed">
-                  {guide.mentalModel}
+                  {renderCleanText(guide.mentalModel)}
                 </p>
               </div>
 
@@ -116,7 +117,7 @@ export const PatternMasterclassDrawer: React.FC<PatternMasterclassDrawerProps> =
                       className="flex items-start gap-2.5 text-xs text-primary/90 leading-relaxed"
                     >
                       <span className="font-mono font-bold text-accent mt-0.5">{idx + 1}.</span>
-                      <span>{sig}</span>
+                      <span>{renderCleanText(sig)}</span>
                     </li>
                   ))}
                 </ul>
@@ -143,7 +144,7 @@ export const PatternMasterclassDrawer: React.FC<PatternMasterclassDrawerProps> =
                   </div>
                 </div>
                 <div className="sm:col-span-2 text-xs text-muted px-1">
-                  {guide.complexityTemplate.note}
+                  {renderCleanText(guide.complexityTemplate.note)}
                 </div>
               </div>
 
@@ -173,7 +174,7 @@ export const PatternMasterclassDrawer: React.FC<PatternMasterclassDrawerProps> =
                   Data Engineering Scale Tie-In
                 </div>
                 <p className="text-xs text-primary/85 leading-relaxed">
-                  {guide.dataEngTieIn}
+                  {renderCleanText(guide.dataEngTieIn)}
                 </p>
                 <div className="pt-2 border-t border-subtle">
                   <div className="text-xs font-semibold text-danger mb-1.5 flex items-center gap-1.5">
@@ -184,7 +185,7 @@ export const PatternMasterclassDrawer: React.FC<PatternMasterclassDrawerProps> =
                     {guide.pitfalls.map((p, i) => (
                       <li key={i} className="text-xs text-primary/90 flex gap-2">
                         <span className="text-danger">•</span>
-                        <span>{p}</span>
+                        <span>{renderCleanText(p)}</span>
                       </li>
                     ))}
                   </ul>

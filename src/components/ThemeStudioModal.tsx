@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  CanvasBackdropId,
   FontPreset,
   ThemeCollection,
   ThemeId,
@@ -24,6 +25,7 @@ import {
   UserProgressState,
 } from '../types/platform';
 import {
+  CANVAS_BACKDROP_OPTIONS,
   exportProgressJson,
   FONT_PRESETS,
   getScheduledThemeForHour,
@@ -42,12 +44,19 @@ interface ThemeStudioModalProps {
   previewTheme: ThemeId | null;
   onPreviewTheme: (themeId: ThemeId | null) => void;
   onApplyTheme: (themeId: ThemeId) => void;
+  activeBackdrop: CanvasBackdropId;
+  onApplyBackdrop: (backdrop: CanvasBackdropId) => void;
   activeFont: FontPreset;
   onApplyFont: (font: FontPreset) => void;
   schedulerConfig: ThemeSchedulerConfig;
   onUpdateScheduler: (config: ThemeSchedulerConfig) => void;
   progress: UserProgressState;
-  onImportSuccess: (nextProgress: UserProgressState, nextTheme?: ThemeId, nextFont?: FontPreset) => void;
+  onImportSuccess: (
+    nextProgress: UserProgressState,
+    nextTheme?: ThemeId,
+    nextFont?: FontPreset,
+    nextBackdrop?: CanvasBackdropId
+  ) => void;
   onResetProgress: () => void;
 }
 
@@ -89,6 +98,8 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
   previewTheme,
   onPreviewTheme,
   onApplyTheme,
+  activeBackdrop,
+  onApplyBackdrop,
   activeFont,
   onApplyFont,
   schedulerConfig,
@@ -200,7 +211,7 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
         setBackupError(res.error || 'Could not import JSON backup.');
         setBackupMessage(null);
       } else {
-        onImportSuccess(res.progress, res.theme, res.fontPreset);
+        onImportSuccess(res.progress, res.theme, res.fontPreset, res.canvasBackdrop);
         setBackupError(null);
         setBackupMessage('Imported backup JSON cleanly into localStorage.');
       }
@@ -382,6 +393,54 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
                         <span className="w-3 h-3 rounded-full bg-white shadow-xs" />
                       </span>
                     </button>
+                  </div>
+
+                  {/* Whisper-Faint (4%) Matte Canvas Backdrop Selector */}
+                  <div className="rounded-2xl border border-subtle bg-card p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="text-xs font-bold text-primary">
+                          Canvas Backdrop (4% Whisper-Faint Matte Overlay)
+                        </div>
+                        <div className="text-[11px] text-muted">
+                          Persisted in localStorage (<span className="font-mono">dataforge_de_canvas_bg_v1</span>) behind white Bento cards.
+                        </div>
+                      </div>
+                      <span className="px-2 py-0.5 rounded-full bg-secondary border border-subtle text-[10px] font-bold text-accent">
+                        Active: {CANVAS_BACKDROP_OPTIONS.find((b) => b.id === activeBackdrop)?.label}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2">
+                      {CANVAS_BACKDROP_OPTIONS.map((opt) => {
+                        const selected = activeBackdrop === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => onApplyBackdrop(opt.id)}
+                            className={`text-left p-2.5 rounded-xl border transition-all cursor-pointer ${
+                              selected
+                                ? 'border-accent bg-secondary ring-1 ring-accent/30'
+                                : 'border-subtle bg-surface/60 hover:border-accent/60'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-1.5">
+                              <span className="text-[11.5px] font-bold text-primary truncate">
+                                {opt.label}
+                              </span>
+                              {opt.badge && (
+                                <span className="px-1.5 py-0.5 rounded-full bg-card border border-subtle text-[9px] font-bold text-accent shrink-0">
+                                  {opt.badge}
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[10px] text-muted leading-snug mt-1 line-clamp-2">
+                              {opt.description}
+                            </p>
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
 
                   {schedulerConfig.enabled && (

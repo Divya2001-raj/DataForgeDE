@@ -56,6 +56,13 @@ export const QUESTION_MENTOR_CHIPS: QuestionMentorQuickChip[] = [
     icon: Database,
   },
   {
+    mode: 'next-step',
+    label: 'How this connects to next step',
+    prompt:
+      'Explain how my solution, grain, or algorithm here feeds directly into the next step of this domain Project Arc.',
+    icon: ArrowRight,
+  },
+  {
     mode: 'debug',
     label: 'Debug my code',
     prompt:
@@ -68,20 +75,6 @@ export const QUESTION_MENTOR_CHIPS: QuestionMentorQuickChip[] = [
     prompt:
       'Give me a progressive non-spoiler hint only—do not reveal the full solution.',
     icon: HelpCircle,
-  },
-  {
-    mode: 'approach',
-    label: 'How a DE approaches this',
-    prompt:
-      'Walk through clarifying questions, edge cases, step-by-step DE approach, and target complexity.',
-    icon: Compass,
-  },
-  {
-    mode: 'next-step',
-    label: 'How this connects to next step',
-    prompt:
-      'Explain how my solution, grain, or algorithm here feeds directly into the next step of this domain Project Arc.',
-    icon: ArrowRight,
   },
 ];
 
@@ -552,7 +545,7 @@ export const QuestionMentorPanel: React.FC<QuestionMentorPanelProps> = ({
               Ready to coach you on “{context.title}”
             </div>
             <p className="leading-relaxed">
-              Pick any quick chip above (like <strong>Explain from scratch</strong> or{' '}
+              Pick any quick chip above (like <strong>Word-by-word meaning</strong> or{' '}
               <strong>Hint only</strong>) or type a specific question below. I automatically read
               this problem’s tables, sample rows, your active code/option, and sandbox errors.
             </p>

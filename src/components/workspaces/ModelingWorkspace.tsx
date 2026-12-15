@@ -6,6 +6,7 @@ import { CelebrationBurst } from '../visuals/CelebrationAndBadges';
 import { FollowUpsSection } from './FollowUpsSection';
 import { SolveIOComparisonCard } from './SolveIOComparisonCard';
 import { buildQuestionIOPreview } from '../../utils/expectedOutputBuilder';
+import { renderCleanText } from '../CleanFormattedText';
 import { Code2, Copy, Link2, Plus, RefreshCw, Rocket, Trash2 } from 'lucide-react';
 
 interface ModelingWorkspaceProps {
@@ -235,12 +236,12 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
             </span>
           </div>
           <h2 className="text-base font-bold text-primary mt-1.5">
-            {spec.problem}
+            {renderCleanText(spec.problem)}
           </h2>
           {question.alternateTitles && question.alternateTitles.length > 0 && (
             <p className="mt-1.5 text-[11px] text-muted leading-relaxed">
               <span className="font-semibold text-primary/80">Also known as: </span>
-              {question.alternateTitles.join(' · ')}
+              {renderCleanText(question.alternateTitles.join(' · '))}
             </p>
           )}
           <div className="mt-2 flex flex-wrap gap-2">
@@ -255,7 +256,7 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
 
         <div className="space-y-1">
           <h3 className="font-semibold text-primary">Business Context</h3>
-          <p className="text-primary/85 leading-relaxed">{spec.businessContext}</p>
+          <p className="text-primary/85 leading-relaxed">{renderCleanText(spec.businessContext)}</p>
         </div>
 
         <div className="space-y-1">
@@ -264,7 +265,7 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
             {spec.requirements.map((r, i) => (
               <li key={i} className="flex gap-2">
                 <span className="text-[#10B981]">•</span>
-                <span>{r}</span>
+                <span>{renderCleanText(r)}</span>
               </li>
             ))}
           </ul>
@@ -276,7 +277,7 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
             {spec.constraints.map((c, i) => (
               <li key={i} className="flex gap-2">
                 <span className="text-amber-500">•</span>
-                <span>{c}</span>
+                <span>{renderCleanText(c)}</span>
               </li>
             ))}
           </ul>
@@ -357,7 +358,7 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
           <h3 className="font-semibold text-primary">5-Step Approach Guide</h3>
           <ul className="space-y-1.5 text-primary/85">
             {spec.approachGuide.map((s, i) => (
-              <li key={i}>{s}</li>
+              <li key={i}>{renderCleanText(s)}</li>
             ))}
           </ul>
         </div>
@@ -611,14 +612,14 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
                   </span>
                 </div>
                 <p className="text-primary/85">
-                  <strong>Grain Check:</strong> {reviewResult.grainCheck}
+                  <strong>Grain Check:</strong> {renderCleanText(reviewResult.grainCheck)}
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <div className="font-semibold text-[#10B981]">Strengths</div>
                     <ul className="space-y-1 text-primary/85">
                       {reviewResult.strengths?.map((s, i) => (
-                        <li key={i}>• {s}</li>
+                        <li key={i}>• {renderCleanText(s)}</li>
                       ))}
                     </ul>
                   </div>
@@ -626,7 +627,7 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
                     <div className="font-semibold text-amber-500">Improvements</div>
                     <ul className="space-y-1 text-primary/85">
                       {reviewResult.improvements?.map((s, i) => (
-                        <li key={i}>• {s}</li>
+                        <li key={i}>• {renderCleanText(s)}</li>
                       ))}
                     </ul>
                   </div>

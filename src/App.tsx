@@ -29,6 +29,7 @@ import {
 import {
   ArchEdge,
   ArchNode,
+  CanvasBackdropId,
   ColorFamilyId,
   ColorMode,
   DsaPattern,
@@ -70,10 +71,11 @@ import {
   getScheduledThemeForHour,
   getThemeIdForFamilyAndMode,
   getTodayIso,
+  loadCanvasBackdrop,
   loadFontPreset,
   loadProgress,
   loadThemeScheduler,
-  loadThemeV2,
+  loadThemeV3,
   markMcqBriefingRead,
   markProblemGuideRead,
   markQuestBriefingRead,
@@ -84,12 +86,13 @@ import {
   rescheduleSm2Item,
   resetAllProgress,
   resetMcqSetProgress,
+  saveCanvasBackdrop,
   saveCarlStory,
   saveCloudStagesConfig,
   saveFontPreset,
   saveLastActiveContext,
   saveThemeScheduler,
-  saveThemeV2,
+  saveThemeV3,
   setQuestionConfidence,
   setQuestionStatus,
   setStudyPlanHorizon,
@@ -109,6 +112,7 @@ import { getProblemStudySession } from './data/problemStudySessions';
 import { CalendarView } from './components/CalendarView';
 import { DashboardView } from './components/DashboardView';
 import { StudyPlanView } from './components/StudyPlanView';
+import { renderCleanText } from './components/CleanFormattedText';
 import { CareerTracksView } from './components/CareerTracksView';
 import { QuestRoadmapView } from './components/QuestRoadmapView';
 import { IntegratedStudyPanel } from './components/IntegratedStudyPanel';
@@ -134,6 +138,7 @@ import {
 } from './services/aiAgentsService';
 import { ThemeStudioModal } from './components/ThemeStudioModal';
 import { ThemeSwitcherPopover } from './components/ThemeSwitcherPopover';
+import { CanvasBackdropLayer } from './components/CanvasBackdropLayer';
 import { IdeWorkspace } from './components/workspaces/IdeWorkspace';
 import { ArchitectureWorkspace } from './components/workspaces/ArchitectureWorkspace';
 import { ModelingWorkspace } from './components/workspaces/ModelingWorkspace';
@@ -354,32 +359,11 @@ const MORE_TOPIC_ITEMS: Array<{ trackId: TrackId; label: string; badge: string }
 
 function hexToRgbString(hex: string): string {
   const clean = hex.replace('#', '');
-  if (clean.length !== 6) return '224, 109, 83';
+  if (clean.length !== 6) return '181, 126, 220';
   const r = parseInt(clean.slice(0, 2), 16);
   const g = parseInt(clean.slice(2, 4), 16);
   const b = parseInt(clean.slice(4, 6), 16);
   return `${r}, ${g}, ${b}`;
-}
-
-function srgbToLinear(c: number): number {
-  const s = c / 255;
-  return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-}
-
-function getRelativeLum(hex: string): number {
-  const clean = hex.replace('#', '');
-  if (clean.length !== 6) return 0.2;
-  const r = srgbToLinear(parseInt(clean.slice(0, 2), 16));
-  const g = srgbToLinear(parseInt(clean.slice(2, 4), 16));
-  const b = srgbToLinear(parseInt(clean.slice(4, 6), 16));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function getAccentContrast(hex: string): string {
-  const lum = getRelativeLum(hex);
-  const whiteContrast = 1.05 / (lum + 0.05);
-  const darkContrast = (lum + 0.05) / 0.057;
-  return darkContrast > whiteContrast ? '#141416' : '#FFFFFF';
 }
 
 function shiftHexBrightness(hex: string, delta: number): string {
@@ -429,30 +413,60 @@ export default function App() {
     if (cfg.enabled) {
       return splitThemeId(getScheduledThemeForHour(new Date().getHours(), cfg)).familyId;
     }
-    return loadThemeV2().selectedColorFamily;
+    return loadThemeV3().selectedColorFamily;
   });
   const [colorMode, setColorMode] = useState<ColorMode>(() => {
     const cfg = loadThemeScheduler();
     if (cfg.enabled) {
       return splitThemeId(getScheduledThemeForHour(new Date().getHours(), cfg)).mode;
     }
-    return loadThemeV2().colorMode;
+    return loadThemeV3().colorMode;
   });
   const theme = useMemo<ThemeId>(
     () => getThemeIdForFamilyAndMode(selectedColorFamily, colorMode),
     [selectedColorFamily, colorMode]
   );
-  const setTheme = useCallback((nextId: ThemeId) => {
-    const parts = splitThemeId(nextId);
-    setSelectedColorFamily(parts.familyId);
-    setColorMode(parts.mode);
+  const disableSchedulerIfManual = useCallback(() => {
+    setSchedulerConfig((prev) => (prev.enabled ? { ...prev, enabled: false } : prev));
   }, []);
+  const setTheme = useCallback(
+    (nextId: ThemeId, options?: { keepScheduler?: boolean }) => {
+      const parts = splitThemeId(nextId);
+      setPreviewTheme(null);
+      if (!options?.keepScheduler) {
+        disableSchedulerIfManual();
+      }
+      setSelectedColorFamily(parts.familyId);
+      setColorMode(parts.mode);
+    },
+    [disableSchedulerIfManual]
+  );
+  const handleSelectColorFamily = useCallback(
+    (familyId: ColorFamilyId) => {
+      setPreviewTheme(null);
+      disableSchedulerIfManual();
+      setSelectedColorFamily(familyId);
+    },
+    [disableSchedulerIfManual]
+  );
+  const handleSetColorMode = useCallback(
+    (mode: ColorMode) => {
+      setPreviewTheme(null);
+      disableSchedulerIfManual();
+      setColorMode(mode);
+    },
+    [disableSchedulerIfManual]
+  );
   const toggleColorMode = useCallback(() => {
     setPreviewTheme(null);
+    disableSchedulerIfManual();
     setColorMode((prev) => (prev === 'dark' ? 'light' : 'dark'));
-  }, []);
+  }, [disableSchedulerIfManual]);
 
   const [previewTheme, setPreviewTheme] = useState<ThemeId | null>(null);
+  const [canvasBackdrop, setCanvasBackdrop] = useState<CanvasBackdropId>(() =>
+    loadCanvasBackdrop()
+  );
   const [showThemeMenu, setShowThemeMenu] = useState(false);
   const [showThemePopover, setShowThemePopover] = useState(false);
   const [studioInitialTab, setStudioInitialTab] = useState<'themes' | 'fonts' | 'backup'>('themes');
@@ -602,11 +616,14 @@ export default function App() {
     [fontPreset]
   );
 
-  // Sync active theme live into CSS custom properties + html.dark
+  // Sync active theme live into root HTML attributes + CSS custom properties + html.dark
   useEffect(() => {
     const root = document.documentElement;
     const meta = THEME_OPTIONS.find((t) => t.id === effectiveTheme) || THEME_OPTIONS[0];
+    const modeAttr = meta.isDark ? 'dark' : 'light';
     root.classList.toggle('dark', meta.isDark);
+    root.setAttribute('data-theme-mode', modeAttr);
+    root.setAttribute('data-palette', meta.paletteSlug);
     root.setAttribute('data-theme', effectiveTheme);
 
     const accentRgb = hexToRgbString(meta.accent);
@@ -615,7 +632,7 @@ export default function App() {
     const outerFrame = meta.outerFrame || meta.canvas;
     const stripBg = meta.stripBg || meta.sidebar;
 
-    // Core 5 Theme Tokens Requested (--bg-canvas, --color-primary, --color-secondary, --color-text, --color-accent)
+    // Core Theme Tokens
     root.style.setProperty('--bg-canvas', meta.canvas);
     root.style.setProperty('--color-primary', meta.primaryColor);
     root.style.setProperty('--color-secondary', meta.secondaryColor);
@@ -640,7 +657,7 @@ export default function App() {
     root.style.setProperty('--bg-pill', meta.pillBg);
     root.style.setProperty('--bg-btn', meta.accent);
     root.style.setProperty('--bg-btn-explore', meta.secondaryAccent);
-    root.style.setProperty('--explore-contrast', getAccentContrast(meta.secondaryAccent));
+    root.style.setProperty('--explore-contrast', meta.exploreContrast);
     root.style.setProperty('--ink', meta.text);
     root.style.setProperty('--muted', meta.textSecondary);
     root.style.setProperty('--shadow', meta.shadow);
@@ -668,18 +685,11 @@ export default function App() {
       '--accent-hover',
       shiftHexBrightness(meta.accent, meta.isDark ? 10 : -12)
     );
-    const accentLum = getRelativeLum(meta.accent);
-    const accentInk = meta.isDark
-      ? accentLum < 0.25
-        ? shiftHexBrightness(meta.accent, 28)
-        : meta.accent
-      : accentLum > 0.26
-      ? shiftHexBrightness(meta.accent, -46)
-      : meta.accent;
-    root.style.setProperty('--accent-ink', accentInk);
+    root.style.setProperty('--accent-ink', meta.accentInk);
     root.style.setProperty('--accent-secondary', meta.secondaryAccent);
-    root.style.setProperty('--accent-contrast', getAccentContrast(meta.accent));
+    root.style.setProperty('--accent-contrast', meta.accentContrast);
     root.style.setProperty('--accent-rgb', accentRgb);
+    root.style.setProperty('--dot-grid-color', meta.dotGridColor);
     root.style.setProperty(
       '--accent-glow',
       meta.isDark ? 'rgba(0, 0, 0, 0.25)' : 'rgba(15, 23, 42, 0.06)'
@@ -687,8 +697,13 @@ export default function App() {
   }, [effectiveTheme]);
 
   useEffect(() => {
-    saveThemeV2(selectedColorFamily, colorMode);
+    saveThemeV3(selectedColorFamily, colorMode);
   }, [selectedColorFamily, colorMode]);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-canvas-bg', canvasBackdrop);
+    saveCanvasBackdrop(canvasBackdrop);
+  }, [canvasBackdrop]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -707,7 +722,7 @@ export default function App() {
     if (!schedulerConfig.enabled) return;
     const checkSchedule = () => {
       const target = getScheduledThemeForHour(new Date().getHours(), schedulerConfig);
-      setTheme(target);
+      setTheme(target, { keepScheduler: true });
     };
     const timer = window.setInterval(checkSchedule, 60000);
     return () => window.clearInterval(timer);
@@ -2300,8 +2315,7 @@ export default function App() {
                 aria-label="Select Color Family"
                 value={selectedColorFamily}
                 onChange={(e) => {
-                  setPreviewTheme(null);
-                  setSelectedColorFamily(e.target.value as ColorFamilyId);
+                  handleSelectColorFamily(e.target.value as ColorFamilyId);
                 }}
                 className="flex-1 min-w-0 bg-transparent text-[11px] font-bold text-primary focus:outline-none cursor-pointer truncate"
               >
@@ -2376,6 +2390,11 @@ export default function App() {
 
   return (
     <div className="app-viewport text-primary transition-colors duration-200">
+      <CanvasBackdropLayer
+        backdrop={canvasBackdrop}
+        themeId={effectiveTheme}
+        isDark={activeThemeMeta.isDark}
+      />
       {(showProgressPopover || showThemePopover) && (
         <div
           aria-hidden="true"
@@ -2634,15 +2653,11 @@ export default function App() {
                 selectedColorFamily={selectedColorFamily}
                 colorMode={colorMode}
                 previewTheme={previewTheme}
-                onSelectColorFamily={(familyId) => {
-                  setPreviewTheme(null);
-                  setSelectedColorFamily(familyId);
-                }}
-                onSetColorMode={(mode) => {
-                  setPreviewTheme(null);
-                  setColorMode(mode);
-                }}
+                canvasBackdrop={canvasBackdrop}
+                onSelectColorFamily={handleSelectColorFamily}
+                onSetColorMode={handleSetColorMode}
                 onToggleColorMode={toggleColorMode}
+                onSelectCanvasBackdrop={setCanvasBackdrop}
                 onOpenStudio={openAppearanceStudio}
               />
 
@@ -3885,7 +3900,7 @@ export default function App() {
                                         <span className="font-bold text-primary">
                                           Also known as:{' '}
                                         </span>
-                                        {combinedAlternateNames.join(' · ')}
+                                        {renderCleanText(combinedAlternateNames.join(' · '))}
                                       </p>
                                     )}
                                     {studySession.alternativePhrasings &&
@@ -3894,7 +3909,7 @@ export default function App() {
                                           <span className="font-bold text-primary">
                                             Common Interviewer Phrasings:{' '}
                                           </span>
-                                          {studySession.alternativePhrasings.join(' · ')}
+                                          {renderCleanText(studySession.alternativePhrasings.join(' · '))}
                                         </p>
                                       )}
                                   </div>
@@ -4071,11 +4086,11 @@ export default function App() {
                                               </button>
                                             </div>
                                             <p className="text-primary leading-relaxed">
-                                              {activeApproach.intuition}
+                                              {renderCleanText(activeApproach.intuition)}
                                             </p>
                                             <ul className="space-y-1 text-muted">
                                               {activeApproach.walkthrough.map((w, wi) => (
-                                                <li key={wi}>• {w}</li>
+                                                <li key={wi}>• {renderCleanText(w)}</li>
                                               ))}
                                             </ul>
                                             <pre className="p-3.5 rounded-2xl bg-editor text-primary border border-subtle font-mono text-[11px] overflow-x-auto leading-[1.6]">
@@ -4099,10 +4114,10 @@ export default function App() {
                                           </span>
                                           <div>
                                             <div className="font-bold text-primary">
-                                              {st.title}
+                                              {renderCleanText(st.title)}
                                             </div>
                                             <p className="text-muted mt-0.5 leading-relaxed">
-                                              {st.detail}
+                                              {renderCleanText(st.detail)}
                                             </p>
                                           </div>
                                         </li>
@@ -4286,15 +4301,18 @@ export default function App() {
           setTheme(id);
           setPreviewTheme(null);
         }}
+        activeBackdrop={canvasBackdrop}
+        onApplyBackdrop={setCanvasBackdrop}
         activeFont={fontPreset}
         onApplyFont={setFontPreset}
         schedulerConfig={schedulerConfig}
         onUpdateScheduler={setSchedulerConfig}
         progress={progress}
-        onImportSuccess={(nextProgress, nextTheme, nextFont) => {
+        onImportSuccess={(nextProgress, nextTheme, nextFont, nextBackdrop) => {
           setProgress(nextProgress);
           if (nextTheme) setTheme(nextTheme);
           if (nextFont) setFontPreset(nextFont);
+          if (nextBackdrop) setCanvasBackdrop(nextBackdrop);
         }}
         onResetProgress={() => {
           setProgress(resetAllProgress());

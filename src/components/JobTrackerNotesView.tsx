@@ -18,6 +18,7 @@ import {
   TrackId,
   UserProgressState,
 } from '../types/platform';
+import { renderCleanMultiline, renderCleanText } from './CleanFormattedText';
 import {
   AlertTriangle,
   Bookmark,
@@ -659,7 +660,7 @@ export const JobTrackerNotesView: React.FC<JobTrackerNotesViewProps> = ({
                         </button>
                       </div>
                     </div>
-                    <p className="text-xs text-muted whitespace-pre-line">{note.content}</p>
+                    <div className="text-xs text-muted">{renderCleanMultiline(note.content)}</div>
                   </div>
                 ))}
               </div>
@@ -736,8 +737,12 @@ export const JobTrackerNotesView: React.FC<JobTrackerNotesViewProps> = ({
                         </button>
                       </div>
                     </div>
-                    <p className="text-[11px] text-rose-700 dark:text-rose-400">Cause: {m.rootCause}</p>
-                    <p className="text-[11px] text-emerald-700 dark:text-emerald-400">Fix: {m.fixTakeaway}</p>
+                    <p className="text-[11px] text-rose-700 dark:text-rose-400">
+                      Cause: {renderCleanText(m.rootCause)}
+                    </p>
+                    <p className="text-[11px] text-emerald-700 dark:text-emerald-400">
+                      Fix: {renderCleanText(m.fixTakeaway)}
+                    </p>
                   </div>
                 ))}
               </div>
@@ -808,7 +813,9 @@ export const JobTrackerNotesView: React.FC<JobTrackerNotesViewProps> = ({
                         <Bookmark className={`w-3.5 h-3.5 ${isSaved ? 'fill-current' : ''}`} />
                       </button>
                     </div>
-                    <p className="text-xs text-muted leading-relaxed">{cs.summary}</p>
+                    <p className="text-xs text-muted leading-relaxed">
+                      {renderCleanText(cs.summary)}
+                    </p>
                   </div>
                 );
               })}

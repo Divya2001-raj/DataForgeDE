@@ -21,6 +21,13 @@ export type ThemeId =
 
 export type ThemeCollection = 'violet' | 'pink' | 'red' | 'palette' | 'monochrome';
 
+export type CanvasBackdropId =
+  | 'code-dag-blueprint'
+  | 'auto'
+  | 'misty-contours'
+  | 'micro-dot-grid'
+  | 'pure-flat';
+
 export interface ThemeSchedulerConfig {
   enabled: boolean;
   morningTheme: ThemeId;

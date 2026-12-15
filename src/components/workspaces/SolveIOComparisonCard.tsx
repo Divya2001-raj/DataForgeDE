@@ -1,5 +1,6 @@
 import React from 'react';
 import { PreviewTableData, SolvedQuestionIOPreview } from '../../utils/expectedOutputBuilder';
+import { renderCleanText } from '../CleanFormattedText';
 import { ArrowRight, CheckCircle2, Table2 } from 'lucide-react';
 
 interface RenderCompactTableProps {
@@ -157,7 +158,8 @@ export const SolveIOComparisonCard: React.FC<SolveIOComparisonCardProps> = ({
           )}
           {ioPreview.explanation && (
             <p className="text-[11px] text-muted leading-relaxed">
-              <strong className="text-primary">Why:</strong> {ioPreview.explanation}
+              <strong className="text-primary">Why:</strong>{' '}
+              {renderCleanText(ioPreview.explanation)}
             </p>
           )}
         </div>
@@ -165,7 +167,8 @@ export const SolveIOComparisonCard: React.FC<SolveIOComparisonCardProps> = ({
 
       {evaluationSummary?.detail && (
         <div className="clay-inset px-3 py-2 text-[11px] text-primary/90">
-          <strong className="text-accent">Result Comparison:</strong> {evaluationSummary.detail}
+          <strong className="text-accent">Result Comparison:</strong>{' '}
+          {renderCleanText(evaluationSummary.detail)}
         </div>
       )}
     </div>

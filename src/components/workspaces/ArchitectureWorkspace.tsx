@@ -6,6 +6,7 @@ import { CelebrationBurst } from '../visuals/CelebrationAndBadges';
 import { FollowUpsSection } from './FollowUpsSection';
 import { SolveIOComparisonCard } from './SolveIOComparisonCard';
 import { buildQuestionIOPreview } from '../../utils/expectedOutputBuilder';
+import { renderCleanText } from '../CleanFormattedText';
 import { ArrowRight, Calculator, ChevronDown, ChevronUp, Eye, Link2, Plus, RefreshCw, Rocket, Scale, Trash2 } from 'lucide-react';
 
 interface ArchitectureWorkspaceProps {
@@ -284,12 +285,12 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
 
         <div className="space-y-1.5">
           <h3 className="font-semibold text-primary">Scenario</h3>
-          <p className="text-primary/85 leading-relaxed">{spec.scenario}</p>
+          <p className="text-primary/85 leading-relaxed">{renderCleanText(spec.scenario)}</p>
         </div>
 
         <div className="space-y-1.5">
           <h3 className="font-semibold text-primary">Your Task</h3>
-          <p className="text-primary/85 leading-relaxed">{spec.task}</p>
+          <p className="text-primary/85 leading-relaxed">{renderCleanText(spec.task)}</p>
         </div>
 
         <div className="space-y-1.5">
@@ -298,7 +299,7 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
             {spec.scaleConstraints.map((c, i) => (
               <li key={i} className="flex gap-2">
                 <span className="text-accent">•</span>
-                <span>{c}</span>
+                <span>{renderCleanText(c)}</span>
               </li>
             ))}
           </ul>
@@ -308,7 +309,7 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
           <h3 className="font-semibold text-primary">4-Step Approach Guide</h3>
           <ul className="space-y-1.5 text-primary/85">
             {spec.approachGuide.map((step, i) => (
-              <li key={i}>{step}</li>
+              <li key={i}>{renderCleanText(step)}</li>
             ))}
           </ul>
         </div>
@@ -328,7 +329,7 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
           </div>
           {spec.hints.slice(0, revealedHints).map((hint, i) => (
             <div key={i} className="p-2.5 rounded-lg bg-accent/10 border border-accent/30 text-primary">
-              {hint}
+              {renderCleanText(hint)}
             </div>
           ))}
         </div>
@@ -592,13 +593,13 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
                   </span>
                   <span className="font-mono font-bold text-sm text-accent tabular-nums">{reviewResult.score}/100</span>
                 </div>
-                <p className="text-primary/85">{reviewResult.scaleAnalysis}</p>
+                <p className="text-primary/85">{renderCleanText(reviewResult.scaleAnalysis)}</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <div className="font-semibold text-success mb-1">Strengths</div>
                     <ul className="space-y-1 text-primary/85">
                       {reviewResult.strengths?.map((s, i) => (
-                        <li key={i}>• {s}</li>
+                        <li key={i}>• {renderCleanText(s)}</li>
                       ))}
                     </ul>
                   </div>
@@ -606,13 +607,13 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
                     <div className="font-semibold text-danger mb-1">Gaps &amp; Risks</div>
                     <ul className="space-y-1 text-primary/85">
                       {reviewResult.gaps?.map((g, i) => (
-                        <li key={i}>• {g}</li>
+                        <li key={i}>• {renderCleanText(g)}</li>
                       ))}
                     </ul>
                   </div>
                 </div>
                 <div className="p-2.5 rounded-lg bg-accent/10 border border-accent/30 text-primary">
-                  <strong>Follow-up Probe:</strong> {reviewResult.followUpProbe}
+                  <strong>Follow-up Probe:</strong> {renderCleanText(reviewResult.followUpProbe)}
                 </div>
               </>
             )}

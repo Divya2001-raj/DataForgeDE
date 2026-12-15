@@ -10,7 +10,7 @@ import {
   UserProgressState,
 } from '../types/platform';
 import { ALL_QUESTIONS } from '../data/questions';
-import { STUDY_PLAN_TASKS, StudyPlanTask } from '../data/studyPlan';
+import { STUDY_PLAN_TASKS, StudyPlanTask, UNIFIED_STUDY_PHASES } from '../data/studyPlan';
 import { TRACKS } from '../data/tracks';
 import {
   addDaysToIso,
@@ -946,8 +946,43 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
           )}
 
           {/* WEEK TIMELINE VIEW */}
-          {displayMode === 'week' && (
+          {displayMode === 'week' && (() => {
+            const sprintHorizon = (progress.studyPlanHorizon === 30 || progress.studyPlanHorizon === 90 ? progress.studyPlanHorizon : 60) as 30 | 60 | 90;
+            const firstWeekTask = weekDays
+              .flatMap((d) => itemsByDate[d.iso] || [])
+              .find((it) => it.studyTask)?.studyTask;
+            const activeWeekPhase =
+              UNIFIED_STUDY_PHASES.find((p) => p.id === firstWeekTask?.phaseId) ||
+              UNIFIED_STUDY_PHASES[0];
+
+            return (
             <div className="clay-card p-4 space-y-3">
+              {activeWeekPhase && (
+                <div className="clay-inset p-3 border border-accent/25 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                    <span className="font-extrabold uppercase tracking-wider text-accent">
+                      Phase Foundation &amp; Anchor Topics · {activeWeekPhase.weekLabelByHorizon[sprintHorizon]}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full bg-card border border-subtle text-[10px] font-bold text-primary">
+                      {activeWeekPhase.foundationBanner.difficultyProgression}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-primary/90 leading-relaxed">
+                    {activeWeekPhase.foundationBanner.beginsWith}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {activeWeekPhase.foundationBanner.anchorTopics.map((topic) => (
+                      <span
+                        key={topic}
+                        className="px-2 py-0.5 rounded-full bg-card border border-subtle text-[10px] font-semibold text-primary"
+                      >
+                        {topic}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 gap-2.5">
                 {weekDays.map((day) => {
                   const dayItems = itemsByDate[day.iso] || [];
@@ -1007,7 +1042,8 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 })}
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {/* CHRONOLOGICAL AGENDA FEED */}
           {displayMode === 'agenda' && (

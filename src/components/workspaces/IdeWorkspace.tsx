@@ -24,6 +24,7 @@ import { PythonExecutionResult, runPythonInBrowser } from '../../utils/pythonRun
 import { CelebrationBurst } from '../visuals/CelebrationAndBadges';
 import { FollowUpsSection } from './FollowUpsSection';
 import { CompactClayTable } from './SolveIOComparisonCard';
+import { renderCleanText } from '../CleanFormattedText';
 import {
   Activity,
   ArrowRight,
@@ -480,7 +481,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
 
             <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3.5 text-xs">
               <p className="text-[13px] text-primary/90 leading-relaxed whitespace-pre-line">
-                {question.prompt}
+                {renderCleanText(question.prompt)}
               </p>
 
               {/* Inline SQL Schemas + Sample Seed Rows with Compact Padding & Table Switcher */}
@@ -620,7 +621,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                     {question.constraints.map((c, i) => (
                       <li key={i} className="flex gap-2">
                         <span className="text-accent">•</span>
-                        <span>{c}</span>
+                        <span>{renderCleanText(c)}</span>
                       </li>
                     ))}
                   </ul>
@@ -987,7 +988,8 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
 
                 {ioPreview.explanation && (
                   <p className="text-[11px] text-muted leading-relaxed">
-                    <strong className="text-primary">Expected Logic:</strong> {ioPreview.explanation}
+                    <strong className="text-primary">Expected Logic:</strong>{' '}
+                    {renderCleanText(ioPreview.explanation)}
                   </p>
                 )}
               </div>
@@ -1046,7 +1048,9 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                   ))}
                 </div>
                 {activeCase && (
-                  <span className="text-[11px] text-muted">{activeCase.description}</span>
+                  <span className="text-[11px] text-muted">
+                    {renderCleanText(activeCase.description)}
+                  </span>
                 )}
               </div>
             )}
@@ -1054,7 +1058,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
             {activeCase && !sqlResult && !pyResult && (
               <div className="clay-inset p-3.5 space-y-2">
                 <div className="font-bold text-primary">{activeCase.name}</div>
-                <p className="text-muted">{activeCase.description}</p>
+                <p className="text-muted">{renderCleanText(activeCase.description)}</p>
                 {activeCase.inputExpr && (
                   <div className="rounded-xl border border-subtle bg-card/75 p-2.5 font-mono text-[11px] space-y-1">
                     <div>
@@ -1166,7 +1170,9 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                         )}
                         <span className="truncate">{t.name}</span>
                       </span>
-                      <span className="font-mono text-[10.5px] shrink-0">{t.detail}</span>
+                      <span className="font-mono text-[10.5px] shrink-0">
+                        {renderCleanText(t.detail)}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -1272,7 +1278,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                       <span className="px-2 py-0.5 rounded-full bg-accent/20 text-accent font-bold">
                         Stage {idx + 1}
                       </span>
-                      <span className="text-primary/90">{st.detail}</span>
+                      <span className="text-primary/90">{renderCleanText(st.detail)}</span>
                     </div>
                   ))}
                 </div>

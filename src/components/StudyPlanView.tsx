@@ -341,7 +341,9 @@ export const StudyPlanView: React.FC<StudyPlanViewProps> = ({
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="inline-flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-accent">
                     <Anchor className="w-3.5 h-3.5" />
-                    <span>Phase Foundation &amp; Anchor Topics</span>
+                    <span>
+                      Phase Foundation &amp; Anchor Topics · {phase.weekLabelByHorizon[activeHorizon]}
+                    </span>
                   </div>
                   <span className="px-2.5 py-0.5 rounded-full bg-card border border-subtle text-[10.5px] font-bold text-primary">
                     Difficulty Progression: {phase.foundationBanner.difficultyProgression}

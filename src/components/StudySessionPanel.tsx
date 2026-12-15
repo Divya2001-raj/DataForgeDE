@@ -26,8 +26,39 @@ import {
   StudySpeechSectionId,
 } from '../data/problemStudySessions';
 import { resolveFiveDimensions } from '../data/studyGuideGlossary';
+import { stripRawMarkdown } from '../data/industryDomainCatalog';
 import { StudyConfidenceTag } from '../types/platform';
 import { pickNaturalEnglishVoice } from '../utils/speechVoice';
+
+function renderCleanStudyText(raw: string): React.ReactNode {
+  if (!raw) return null;
+  const normalized = raw.replace(/^#{1,6}\s+/gm, '');
+  const parts = normalized.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
+      return (
+        <code
+          key={idx}
+          className="px-1.5 py-0.5 mx-0.5 rounded-md bg-secondary/75 border border-subtle/80 font-mono text-[11px] font-semibold text-primary"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    if (part.startsWith('**') && part.endsWith('**') && part.length >= 4) {
+      return (
+        <strong key={idx} className="font-bold text-primary">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return (
+      <React.Fragment key={idx}>
+        {part.replace(/`/g, '').replace(/\*\*/g, '')}
+      </React.Fragment>
+    );
+  });
+}
 
 interface StudySessionPanelProps {
   session: QuestionStudySession;
@@ -502,13 +533,13 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
                 </div>
 
                 <p className="text-xs sm:text-[13px] text-primary leading-relaxed font-medium">
-                  {session.recap60s.oneLiner}
+                  {renderCleanStudyText(session.recap60s.oneLiner)}
                 </p>
 
                 {session.alsoKnownAs && session.alsoKnownAs.length > 0 && (
                   <p className="text-[11px] text-muted leading-relaxed">
                     <strong className="text-accent">All Titles &amp; Aliases:</strong>{' '}
-                    {session.alsoKnownAs.join(' · ')}
+                    {session.alsoKnownAs.map((t) => stripRawMarkdown(t)).join(' · ')}
                   </p>
                 )}
 
@@ -518,14 +549,14 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
                       <span className="font-mono text-[11px] font-bold text-accent shrink-0">
                         {i + 1}.
                       </span>
-                      <span>{b}</span>
+                      <span>{renderCleanStudyText(b)}</span>
                     </li>
                   ))}
                 </ul>
 
                 <div className="pt-2 border-t border-subtle/80 text-xs text-primary">
                   <strong className="text-accent">Core Invariant:</strong>{' '}
-                  {session.recap60s.coreInvariant}
+                  {renderCleanStudyText(session.recap60s.coreInvariant)}
                 </div>
               </div>
 
@@ -533,13 +564,13 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
                 <div className="rounded-xl border border-subtle bg-canvas p-4 space-y-1.5">
                   <div className="text-xs font-bold text-danger flex items-center gap-1.5">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                    <span>#1 Trap: {session.spotTheBug.trapTitle}</span>
+                    <span>#1 Trap: {stripRawMarkdown(session.spotTheBug.trapTitle)}</span>
                   </div>
                   <p className="text-xs text-muted leading-relaxed">
-                    {session.spotTheBug.whyItFails}
+                    {renderCleanStudyText(session.spotTheBug.whyItFails)}
                   </p>
                   <p className="text-xs text-success leading-relaxed">
-                    <strong>Clean Fix:</strong> {session.spotTheBug.cleanFix}
+                    <strong>Clean Fix:</strong> {renderCleanStudyText(session.spotTheBug.cleanFix)}
                   </p>
                 </div>
 
@@ -549,11 +580,11 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
                     <span>Likely Interviewer Follow-Up Twist</span>
                   </div>
                   <p className="text-xs font-semibold text-primary leading-relaxed">
-                    {session.followUpTwist.question}
+                    {renderCleanStudyText(session.followUpTwist.question)}
                   </p>
                   <p className="text-xs text-muted leading-relaxed">
                     <strong className="text-primary">Staff Answer:</strong>{' '}
-                    {session.followUpTwist.staffAnswer}
+                    {renderCleanStudyText(session.followUpTwist.staffAnswer)}
                   </p>
                 </div>
               </div>
@@ -589,10 +620,10 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
                       >
                         <div className="flex flex-wrap items-baseline justify-between gap-2 pb-1.5 border-b border-subtle/70">
                           <span className="font-mono text-xs font-bold text-accent">
-                            {item.term}
+                            {stripRawMarkdown(item.term)}
                           </span>
                           <span className="text-[10px] font-medium text-muted">
-                            {item.category}
+                            {stripRawMarkdown(item.category)}
                           </span>
                         </div>
 
@@ -601,33 +632,33 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
                             <dt className="inline font-bold text-accent">
                               From Scratch (Plain English + Analogy):{' '}
                             </dt>
-                            <dd className="inline text-primary">{d.fromScratch}</dd>
+                            <dd className="inline text-primary">{renderCleanStudyText(d.fromScratch)}</dd>
                           </div>
                           <div>
                             <dt className="inline font-bold text-primary">What Is It? </dt>
-                            <dd className="inline text-primary/90">{d.whatItIs}</dd>
+                            <dd className="inline text-primary/90">{renderCleanStudyText(d.whatItIs)}</dd>
                           </div>
                           <div>
                             <dt className="inline font-bold text-accent">Why Is It Used? </dt>
-                            <dd className="inline text-primary/90">{d.whyUsed}</dd>
+                            <dd className="inline text-primary/90">{renderCleanStudyText(d.whyUsed)}</dd>
                           </div>
                           <div>
                             <dt className="inline font-bold text-primary">What Is Used? </dt>
-                            <dd className="inline text-muted">{d.whatIsUsed}</dd>
+                            <dd className="inline text-muted">{renderCleanStudyText(d.whatIsUsed)}</dd>
                           </div>
                           <div>
                             <dt className="inline font-bold text-primary">How Is It Used? </dt>
-                            <dd className="inline text-primary/90">{d.howUsed}</dd>
+                            <dd className="inline text-primary/90">{renderCleanStudyText(d.howUsed)}</dd>
                           </div>
                           <div>
                             <dt className="inline font-bold text-primary">Where Is It Used? </dt>
-                            <dd className="inline text-muted">{d.whereUsed}</dd>
+                            <dd className="inline text-muted">{renderCleanStudyText(d.whereUsed)}</dd>
                           </div>
                         </dl>
 
                         <div className="pt-1.5 border-t border-subtle/60 text-[11px] text-muted leading-relaxed">
                           <strong className="text-danger">Watch-Out / Common Mistake:</strong>{' '}
-                          {d.tradeOff}
+                          {renderCleanStudyText(d.tradeOff)}
                         </div>
                       </div>
                     );
@@ -749,7 +780,7 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
                       Plain-English Goal
                     </div>
                     <p className="text-primary/90 leading-relaxed">
-                      {session.whatItAsks.plainEnglishGoal}
+                      {renderCleanStudyText(session.whatItAsks.plainEnglishGoal)}
                     </p>
                   </div>
 
@@ -758,7 +789,7 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
                       Inputs, Schema &amp; Scale Context
                     </div>
                     <p className="text-muted leading-relaxed">
-                      {session.whatItAsks.inputsAndSchema}
+                      {renderCleanStudyText(session.whatItAsks.inputsAndSchema)}
                     </p>
                   </div>
 
@@ -767,10 +798,10 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
                       Expected Output &amp; Core Mental Model
                     </div>
                     <p className="text-primary leading-relaxed font-medium">
-                      {session.whatItAsks.expectedOutput}
+                      {renderCleanStudyText(session.whatItAsks.expectedOutput)}
                     </p>
                     <p className="text-[11px] text-muted pt-1 border-t border-subtle/60 leading-relaxed">
-                      {guide.bigPicture.coreMentalModel}
+                      {renderCleanStudyText(guide.bigPicture.coreMentalModel)}
                     </p>
                   </div>
                 </div>
@@ -800,7 +831,7 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
                       Also Known As ({session.alsoKnownAs.length} Alternate Titles / Aliases)
                     </div>
                     <p className="text-xs text-primary/90 leading-relaxed font-medium">
-                      {session.alsoKnownAs.join(' · ')}
+                      {session.alsoKnownAs.map((t) => stripRawMarkdown(t)).join(' · ')}
                     </p>
                   </div>
                 )}
@@ -818,7 +849,7 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
                         <span className="font-mono text-[10px] font-bold text-accent block mb-0.5">
                           Variation {idx + 1}
                         </span>
-                        {phr}
+                        {renderCleanStudyText(phr)}
                       </li>
                     ))}
                   </ul>
@@ -843,7 +874,7 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
                   {renderSectionListenBtn('trace', 'Solution Plan & Worked Trace')}
                 </div>
 
-                <p className="text-xs text-muted">{guide.stepByStep.intro}</p>
+                <p className="text-xs text-muted">{renderCleanStudyText(guide.stepByStep.intro)}</p>
 
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
                   <div className="lg:col-span-6 space-y-2">
@@ -856,8 +887,8 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
                           {idx + 1}
                         </span>
                         <div className="min-w-0 space-y-0.5">
-                          <div className="text-xs font-bold text-primary">{st.title}</div>
-                          <p className="text-xs text-muted leading-relaxed">{st.detail}</p>
+                          <div className="text-xs font-bold text-primary">{stripRawMarkdown(st.title)}</div>
+                          <p className="text-xs text-muted leading-relaxed">{renderCleanStudyText(st.detail)}</p>
                         </div>
                       </div>
                     ))}
@@ -919,7 +950,7 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
                     </div>
                   </div>
 
-                  <p className="text-xs text-muted">{guide.workedExample.scenario}</p>
+                  <p className="text-xs text-muted">{renderCleanStudyText(guide.workedExample.scenario)}</p>
 
                   <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
                     {/* Input */}
@@ -973,7 +1004,7 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
                                 {i + 1}.
                               </span>
                               {unlocked ? (
-                                <span>{step}</span>
+                                <span>{renderCleanStudyText(step)}</span>
                               ) : (
                                 <button
                                   type="button"
@@ -1061,7 +1092,7 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
                   </div>
 
                   <div className="rounded-lg border border-subtle bg-secondary px-3 py-2 text-xs text-primary">
-                    <strong className="text-accent">Takeaway:</strong> {guide.workedExample.takeaway}
+                    <strong className="text-accent">Takeaway:</strong> {renderCleanStudyText(guide.workedExample.takeaway)}
                   </div>
                 </div>
               </div>
@@ -1096,7 +1127,7 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-bold text-danger flex items-center gap-1.5">
                         <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                        <span>Spot the Bug: {session.spotTheBug.trapTitle}</span>
+                        <span>Spot the Bug: {stripRawMarkdown(session.spotTheBug.trapTitle)}</span>
                       </span>
                       <span className="text-[10px] font-mono uppercase text-muted">
                         {session.spotTheBug.codeLanguage}
@@ -1113,7 +1144,7 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
                         </pre>
                         <p className="text-[11px] text-muted pt-1.5 border-t border-subtle leading-relaxed">
                           <strong className="text-danger">Why it fails:</strong>{' '}
-                          {session.spotTheBug.whyItFails}
+                          {renderCleanStudyText(session.spotTheBug.whyItFails)}
                         </p>
                       </div>
 
@@ -1126,7 +1157,7 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
                         </pre>
                         <p className="text-[11px] text-muted pt-1.5 border-t border-subtle leading-relaxed">
                           <strong className="text-success">Fix rule:</strong>{' '}
-                          {session.spotTheBug.cleanFix}
+                          {renderCleanStudyText(session.spotTheBug.cleanFix)}
                         </p>
                       </div>
                     </div>
@@ -1140,13 +1171,13 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
                       >
                         <div className="flex items-start gap-2 text-xs font-bold text-danger">
                           <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                          <span>TRAP: {ec.caseTitle}</span>
+                          <span>TRAP: {stripRawMarkdown(ec.caseTitle)}</span>
                         </div>
                         <p className="text-xs text-muted leading-relaxed">
-                          <strong className="text-primary">Why it breaks:</strong> {ec.whyItBreaks}
+                          <strong className="text-primary">Why it breaks:</strong> {renderCleanStudyText(ec.whyItBreaks)}
                         </p>
                         <p className="text-xs text-success leading-relaxed">
-                          <strong>✓ Exact Rule:</strong> {ec.exactRule}
+                          <strong>✓ Exact Rule:</strong> {renderCleanStudyText(ec.exactRule)}
                         </p>
                       </div>
                     ))}
@@ -1180,7 +1211,7 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
                             <span className="font-mono text-[11px] font-bold text-accent shrink-0">
                               {i + 1}.
                             </span>
-                            <span>{b}</span>
+                            <span>{renderCleanStudyText(b)}</span>
                           </li>
                         ))}
                       </ul>
@@ -1191,15 +1222,15 @@ export const StudySessionPanel: React.FC<StudySessionPanelProps> = ({
                         Interviewer Scale / Trade-Off Twist
                       </div>
                       <p className="text-xs font-semibold text-primary leading-relaxed">
-                        {session.followUpTwist.question}
+                        {renderCleanStudyText(session.followUpTwist.question)}
                       </p>
                       <p className="text-xs text-primary/90 leading-relaxed">
                         <strong className="text-primary">Staff Answer:</strong>{' '}
-                        {session.followUpTwist.staffAnswer}
+                        {renderCleanStudyText(session.followUpTwist.staffAnswer)}
                       </p>
                       <p className="text-[11px] text-muted leading-relaxed">
                         <strong className="text-primary">Trade-off:</strong>{' '}
-                        {session.followUpTwist.tradeOffs}
+                        {renderCleanStudyText(session.followUpTwist.tradeOffs)}
                       </p>
                     </div>
                   </div>

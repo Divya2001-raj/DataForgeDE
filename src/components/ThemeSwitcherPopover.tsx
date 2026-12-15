@@ -1,7 +1,13 @@
 import React, { useMemo } from 'react';
 import { Check, Moon, Palette, SlidersHorizontal, Sun } from 'lucide-react';
-import { ColorFamilyId, ColorMode, ThemeId } from '../types/platform';
 import {
+  CanvasBackdropId,
+  ColorFamilyId,
+  ColorMode,
+  ThemeId,
+} from '../types/platform';
+import {
+  CANVAS_BACKDROP_OPTIONS,
   COLOR_FAMILIES,
   FONT_PRESETS,
   getThemeIdForFamilyAndMode,
@@ -16,9 +22,11 @@ interface ThemeSwitcherPopoverProps {
   selectedColorFamily: ColorFamilyId;
   colorMode: ColorMode;
   previewTheme: ThemeId | null;
+  canvasBackdrop: CanvasBackdropId;
   onSelectColorFamily: (familyId: ColorFamilyId) => void;
   onSetColorMode: (mode: ColorMode) => void;
   onToggleColorMode: () => void;
+  onSelectCanvasBackdrop: (backdrop: CanvasBackdropId) => void;
   onOpenStudio: (tab: 'themes' | 'fonts' | 'backup') => void;
 }
 
@@ -29,9 +37,11 @@ export const ThemeSwitcherPopover: React.FC<ThemeSwitcherPopoverProps> = ({
   selectedColorFamily,
   colorMode,
   previewTheme,
+  canvasBackdrop,
   onSelectColorFamily,
   onSetColorMode,
   onToggleColorMode,
+  onSelectCanvasBackdrop,
   onOpenStudio,
 }) => {
   const effectiveId =
@@ -160,6 +170,38 @@ export const ThemeSwitcherPopover: React.FC<ThemeSwitcherPopoverProps> = ({
               <Moon className="w-3.5 h-3.5" />
               <span>Dark Mode</span>
             </button>
+          </div>
+
+          {/* Canvas Backdrop (4% Matte Overlay) */}
+          <div className="space-y-1.5 pt-1 border-t border-subtle">
+            <div className="flex items-center justify-between px-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-muted">
+                Canvas Backdrop (4% Matte Overlay)
+              </span>
+              <span className="text-[10px] font-semibold text-accent">
+                {CANVAS_BACKDROP_OPTIONS.find((b) => b.id === canvasBackdrop)?.shortLabel || 'Blueprint'}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {CANVAS_BACKDROP_OPTIONS.map((opt) => {
+                const active = canvasBackdrop === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    title={opt.description}
+                    onClick={() => onSelectCanvasBackdrop(opt.id)}
+                    className={`px-2 py-1.5 rounded-xl text-[10.5px] font-bold border transition-all cursor-pointer truncate ${
+                      active
+                        ? 'clay-pill-active border-accent/60 text-primary'
+                        : 'bg-secondary/65 border-subtle text-muted hover:text-primary hover:border-accent/50'
+                    }`}
+                  >
+                    {opt.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           {/* 12 Paired Color Families */}

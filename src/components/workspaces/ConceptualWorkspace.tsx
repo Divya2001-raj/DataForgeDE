@@ -7,6 +7,11 @@ import { CelebrationBurst } from '../visuals/CelebrationAndBadges';
 import { FollowUpsSection } from './FollowUpsSection';
 import { SolveIOComparisonCard } from './SolveIOComparisonCard';
 import { buildQuestionIOPreview } from '../../utils/expectedOutputBuilder';
+import {
+  renderCleanMultiline,
+  renderCleanText,
+  stripMarkdownSyntax,
+} from '../CleanFormattedText';
 import { AlertTriangle, CheckCircle2, Eye, Mic, RefreshCw, Square, Trash2 } from 'lucide-react';
 
 interface ConceptualWorkspaceProps {
@@ -168,7 +173,7 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
         </div>
 
         <p className="text-sm text-primary/85 leading-relaxed">
-          {spec.scenario}
+          {renderCleanText(spec.scenario)}
         </p>
 
         <div>
@@ -179,7 +184,7 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
             {spec.rubricChecklist.map((item, i) => (
               <li key={i} className="flex items-start gap-2">
                 <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0 mt-0.5" />
-                <span>{item}</span>
+                <span>{renderCleanText(item)}</span>
               </li>
             ))}
           </ul>
@@ -191,7 +196,7 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
           </h3>
           <ul className="space-y-1.5 text-primary/85">
             {spec.followUpProbes.map((p, i) => (
-              <li key={i}>• {p}</li>
+              <li key={i}>• {renderCleanText(p)}</li>
             ))}
           </ul>
         </div>
@@ -296,8 +301,8 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
         )}
 
         {aiFeedback && (
-          <div className="border-t border-subtle p-4 text-xs whitespace-pre-wrap text-primary/90 max-h-60 overflow-y-auto">
-            {aiFeedback}
+          <div className="border-t border-subtle p-4 text-xs text-primary/90 max-h-60 overflow-y-auto">
+            {renderCleanMultiline(aiFeedback)}
           </div>
         )}
       </div>
@@ -310,7 +315,7 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
           ? {
               passed: answerDraft.trim().length >= 80,
               label: answerDraft.trim().length >= 80 ? 'Rubric Submitted' : 'Needs More Detail',
-              detail: aiFeedback.slice(0, 220),
+              detail: stripMarkdownSyntax(aiFeedback).slice(0, 220),
             }
           : null
       }

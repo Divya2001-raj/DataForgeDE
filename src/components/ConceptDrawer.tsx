@@ -2,6 +2,7 @@ import React from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { getConceptGuide } from '../data/concepts';
 import { AnimatedConceptDiagram } from './visuals/AnimatedConceptDiagram';
+import { renderCleanText } from './CleanFormattedText';
 import { BookOpen, Sparkles, X, AlertTriangle, Layers, Code2 } from 'lucide-react';
 
 interface ConceptDrawerProps {
@@ -58,14 +59,14 @@ export const ConceptDrawer: React.FC<ConceptDrawerProps> = ({
 
             {/* Body */}
             <div className="flex-1 overflow-y-auto p-6 space-y-6 text-sm">
-              <p className="text-primary/90 leading-relaxed">{guide.summary}</p>
+              <p className="text-primary/90 leading-relaxed">{renderCleanText(guide.summary)}</p>
 
               <div className="rounded-xl border border-accent/30 bg-accent/10 p-4">
                 <h3 className="text-xs font-semibold text-accent mb-1.5">
                   🧠 Core Mental Model
                 </h3>
                 <p className="text-xs text-primary leading-relaxed">
-                  {guide.mentalModel}
+                  {renderCleanText(guide.mentalModel)}
                 </p>
               </div>
 
@@ -90,7 +91,7 @@ export const ConceptDrawer: React.FC<ConceptDrawerProps> = ({
                       className="flex items-start gap-2.5 text-xs text-primary/90 leading-relaxed"
                     >
                       <span className="text-accent font-mono font-bold mt-0.5">{i + 1}.</span>
-                      <span>{item}</span>
+                      <span>{renderCleanText(item)}</span>
                     </li>
                   ))}
                 </ul>
@@ -110,7 +111,7 @@ export const ConceptDrawer: React.FC<ConceptDrawerProps> = ({
                       <div className="font-semibold text-primary">
                         {t.optionA} vs. {t.optionB}
                       </div>
-                      <p className="text-muted mt-1">{t.whenToChoose}</p>
+                      <p className="text-muted mt-1">{renderCleanText(t.whenToChoose)}</p>
                     </div>
                   ))}
                 </div>
@@ -126,7 +127,7 @@ export const ConceptDrawer: React.FC<ConceptDrawerProps> = ({
                   {guide.pitfalls.map((p, i) => (
                     <li key={i} className="text-xs text-primary/90 flex gap-2">
                       <span className="text-danger">❌</span>
-                      <span>{p}</span>
+                      <span>{renderCleanText(p)}</span>
                     </li>
                   ))}
                 </ul>

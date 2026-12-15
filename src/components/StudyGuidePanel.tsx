@@ -14,6 +14,37 @@ import {
   resolveFiveDimensions,
   SelfContainedStudyGuide,
 } from '../data/studyGuideGlossary';
+import { stripRawMarkdown } from '../data/industryDomainCatalog';
+
+function renderCleanStudyText(raw: string): React.ReactNode {
+  if (!raw) return null;
+  const normalized = raw.replace(/^#{1,6}\s+/gm, '');
+  const parts = normalized.split(/(`[^`]+`|\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) => {
+    if (part.startsWith('`') && part.endsWith('`') && part.length >= 2) {
+      return (
+        <code
+          key={idx}
+          className="px-1.5 py-0.5 mx-0.5 rounded-md bg-secondary/75 border border-subtle/80 font-mono text-[11px] font-semibold text-primary"
+        >
+          {part.slice(1, -1)}
+        </code>
+      );
+    }
+    if (part.startsWith('**') && part.endsWith('**') && part.length >= 4) {
+      return (
+        <strong key={idx} className="font-bold text-primary">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return (
+      <React.Fragment key={idx}>
+        {part.replace(/`/g, '').replace(/\*\*/g, '')}
+      </React.Fragment>
+    );
+  });
+}
 
 interface StudyGuidePanelProps {
   guide: SelfContainedStudyGuide;
@@ -140,14 +171,14 @@ export const StudyGuidePanel: React.FC<StudyGuidePanelProps> = ({
                 <div className="text-[11px] font-semibold text-accent">
                   Plain-English Overview
                 </div>
-                <p className="text-primary/90 leading-relaxed">{guide.bigPicture.summary}</p>
+                <p className="text-primary/90 leading-relaxed">{renderCleanStudyText(guide.bigPicture.summary)}</p>
               </div>
 
               <div className="rounded-xl border border-subtle bg-canvas p-4 space-y-1.5">
                 <div className="text-[11px] font-semibold text-primary">
                   Where It Matters in Real Pipelines
                 </div>
-                <p className="text-muted leading-relaxed">{guide.bigPicture.whyItMatters}</p>
+                <p className="text-muted leading-relaxed">{renderCleanStudyText(guide.bigPicture.whyItMatters)}</p>
               </div>
 
               <div className="rounded-xl border border-subtle bg-elevated p-4 space-y-1.5">
@@ -155,7 +186,7 @@ export const StudyGuidePanel: React.FC<StudyGuidePanelProps> = ({
                   Core Mental Model
                 </div>
                 <p className="text-primary leading-relaxed font-medium">
-                  {guide.bigPicture.coreMentalModel}
+                  {renderCleanStudyText(guide.bigPicture.coreMentalModel)}
                 </p>
               </div>
             </div>
@@ -185,10 +216,10 @@ export const StudyGuidePanel: React.FC<StudyGuidePanelProps> = ({
                   >
                     <div className="flex flex-wrap items-baseline justify-between gap-2 pb-1.5 border-b border-subtle/70">
                       <span className="font-mono text-xs font-bold text-accent">
-                        {item.term}
+                        {stripRawMarkdown(item.term)}
                       </span>
                       <span className="text-[10px] font-medium text-muted">
-                        {item.category}
+                        {stripRawMarkdown(item.category)}
                       </span>
                     </div>
                     <dl className="space-y-1.5 text-[11px] sm:text-xs leading-relaxed flex-1">
@@ -196,32 +227,32 @@ export const StudyGuidePanel: React.FC<StudyGuidePanelProps> = ({
                         <dt className="inline font-bold text-accent">
                           From Scratch (Plain English + Analogy):{' '}
                         </dt>
-                        <dd className="inline text-primary">{d.fromScratch}</dd>
+                        <dd className="inline text-primary">{renderCleanStudyText(d.fromScratch)}</dd>
                       </div>
                       <div>
                         <dt className="inline font-bold text-primary">What Is It? </dt>
-                        <dd className="inline text-primary/90">{d.whatItIs}</dd>
+                        <dd className="inline text-primary/90">{renderCleanStudyText(d.whatItIs)}</dd>
                       </div>
                       <div>
                         <dt className="inline font-bold text-accent">Why Is It Used? </dt>
-                        <dd className="inline text-primary/90">{d.whyUsed}</dd>
+                        <dd className="inline text-primary/90">{renderCleanStudyText(d.whyUsed)}</dd>
                       </div>
                       <div>
                         <dt className="inline font-bold text-primary">What Is Used? </dt>
-                        <dd className="inline text-muted">{d.whatIsUsed}</dd>
+                        <dd className="inline text-muted">{renderCleanStudyText(d.whatIsUsed)}</dd>
                       </div>
                       <div>
                         <dt className="inline font-bold text-primary">How Is It Used? </dt>
-                        <dd className="inline text-primary/90">{d.howUsed}</dd>
+                        <dd className="inline text-primary/90">{renderCleanStudyText(d.howUsed)}</dd>
                       </div>
                       <div>
                         <dt className="inline font-bold text-primary">Where Is It Used? </dt>
-                        <dd className="inline text-muted">{d.whereUsed}</dd>
+                        <dd className="inline text-muted">{renderCleanStudyText(d.whereUsed)}</dd>
                       </div>
                     </dl>
                     <div className="pt-1.5 border-t border-subtle/60 text-[11px] text-muted leading-relaxed">
                       <strong className="text-danger">Watch-Out / Common Mistake:</strong>{' '}
-                      {d.tradeOff}
+                      {renderCleanStudyText(d.tradeOff)}
                     </div>
                   </div>
                 );
@@ -237,7 +268,7 @@ export const StudyGuidePanel: React.FC<StudyGuidePanelProps> = ({
                 3. Step-by-Step How to Solve It (Checklist &amp; Pattern)
               </h3>
             </div>
-            <p className="text-xs text-muted">{guide.stepByStep.intro}</p>
+            <p className="text-xs text-muted">{renderCleanStudyText(guide.stepByStep.intro)}</p>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
               <div className="lg:col-span-6 space-y-2">
@@ -250,8 +281,8 @@ export const StudyGuidePanel: React.FC<StudyGuidePanelProps> = ({
                       {idx + 1}
                     </span>
                     <div className="min-w-0 space-y-0.5">
-                      <div className="text-xs font-bold text-primary">{st.title}</div>
-                      <p className="text-xs text-muted leading-relaxed">{st.detail}</p>
+                      <div className="text-xs font-bold text-primary">{stripRawMarkdown(st.title)}</div>
+                      <p className="text-xs text-muted leading-relaxed">{renderCleanStudyText(st.detail)}</p>
                     </div>
                   </div>
                 ))}
@@ -278,7 +309,7 @@ export const StudyGuidePanel: React.FC<StudyGuidePanelProps> = ({
                 </h3>
               </div>
             </div>
-            <p className="text-xs text-muted">{guide.workedExample.scenario}</p>
+            <p className="text-xs text-muted">{renderCleanStudyText(guide.workedExample.scenario)}</p>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
               {/* Input Card */}
@@ -329,7 +360,7 @@ export const StudyGuidePanel: React.FC<StudyGuidePanelProps> = ({
                       <span className="font-mono text-[11px] font-bold text-accent shrink-0 tabular-nums">
                         {i + 1}.
                       </span>
-                      <span>{step}</span>
+                      <span>{renderCleanStudyText(step)}</span>
                     </li>
                   ))}
                 </ol>
@@ -374,7 +405,7 @@ export const StudyGuidePanel: React.FC<StudyGuidePanelProps> = ({
             </div>
 
             <div className="rounded-xl border border-subtle bg-secondary px-3.5 py-2.5 text-xs text-primary">
-              <strong className="text-accent">Key Takeaway:</strong> {guide.workedExample.takeaway}
+              <strong className="text-accent">Key Takeaway:</strong> {renderCleanStudyText(guide.workedExample.takeaway)}
             </div>
           </div>
 
@@ -395,13 +426,13 @@ export const StudyGuidePanel: React.FC<StudyGuidePanelProps> = ({
                 >
                   <div className="flex items-start gap-2 text-xs font-bold text-danger">
                     <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                    <span>TRAP: {ec.caseTitle}</span>
+                    <span>TRAP: {stripRawMarkdown(ec.caseTitle)}</span>
                   </div>
                   <p className="text-xs text-muted leading-relaxed">
-                    <strong className="text-primary">Why it breaks:</strong> {ec.whyItBreaks}
+                    <strong className="text-primary">Why it breaks:</strong> {renderCleanStudyText(ec.whyItBreaks)}
                   </p>
                   <p className="text-xs text-success leading-relaxed">
-                    <strong>✓ Exact Rule:</strong> {ec.exactRule}
+                    <strong>✓ Exact Rule:</strong> {renderCleanStudyText(ec.exactRule)}
                   </p>
                 </div>
               ))}

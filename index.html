@@ -1,8 +1,29 @@
 <!doctype html>
-<html lang="en" data-theme="lavender-light" data-font-preset="dm-sans">
+<html lang="en" data-theme="lavender-light" data-theme-mode="light" data-palette="lavender" data-font-preset="dm-sans">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('dataforge_de_theme_v3') || localStorage.getItem('dataforge_de_theme_v2');
+          var parsed = raw ? JSON.parse(raw) : null;
+          var mode = parsed && (parsed.mode === 'dark' || parsed.colorMode === 'dark') ? 'dark' : 'light';
+          var rawFam = (parsed && (parsed.palette || parsed.selectedColorFamily)) || 'lavender';
+          var palette = rawFam === 'noir-monochrome' ? 'noir' : rawFam;
+          var familyId = palette === 'noir' ? 'noir-monochrome' : palette;
+          var root = document.documentElement;
+          root.setAttribute('data-theme-mode', mode);
+          root.setAttribute('data-palette', palette);
+          root.setAttribute('data-theme', familyId + '-' + mode);
+          if (mode === 'dark') {
+            root.classList.add('dark');
+          } else {
+            root.classList.remove('dark');
+          }
+        } catch (e) {}
+      })();
+    </script>
     <title>DataForge DE — Interview Preparation Hub</title>
     <meta
       name="description"

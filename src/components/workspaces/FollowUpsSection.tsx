@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { FollowUpItem } from '../../types/platform';
+import { renderCleanText } from '../CleanFormattedText';
 import { ChevronDown, ChevronUp, Eye } from 'lucide-react';
 
 interface FollowUpsSectionProps {
@@ -37,7 +38,7 @@ export const FollowUpsSection: React.FC<FollowUpsSectionProps> = ({
               className="rounded-lg border border-subtle bg-canvas p-3 space-y-2"
             >
               <div className="text-xs font-semibold text-primary leading-snug">
-                Q{idx + 1}: {fu.question}
+                Q{idx + 1}: {renderCleanText(fu.question)}
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -55,11 +56,11 @@ export const FollowUpsSection: React.FC<FollowUpsSectionProps> = ({
                 <div className="mt-1.5 p-2.5 rounded-lg bg-card border border-subtle text-[11px] space-y-1.5 leading-relaxed">
                   <div className="text-primary/90">
                     <span className="font-semibold text-success">Staff Answer: </span>
-                    {fu.staffAnswer}
+                    {renderCleanText(fu.staffAnswer)}
                   </div>
                   <div className="text-muted">
                     <span className="font-semibold text-accent">Trade-Offs: </span>
-                    {fu.tradeOffs}
+                    {renderCleanText(fu.tradeOffs)}
                   </div>
                 </div>
               )}

@@ -1,4 +1,5 @@
 import {
+  CanvasBackdropId,
   ColorFamilyId,
   ColorMode,
   FontPreset,
@@ -6,9 +7,88 @@ import {
   ThemeId,
 } from '../types/platform';
 
+export interface CanvasBackdropOptionMeta {
+  id: CanvasBackdropId;
+  label: string;
+  shortLabel: string;
+  description: string;
+  badge?: string;
+}
+
+export const DEFAULT_CANVAS_BACKDROP: CanvasBackdropId = 'code-dag-blueprint';
+
+export const CANVAS_BACKDROP_OPTIONS: CanvasBackdropOptionMeta[] = [
+  {
+    id: 'code-dag-blueprint',
+    label: 'Code & DAG Blueprint',
+    shortLabel: 'Blueprint',
+    description: '20px micro-dot grid with whisper-faint SQL window snippets, PySpark & pipeline DAG nodes (4% opacity)',
+    badge: 'Default',
+  },
+  {
+    id: 'auto',
+    label: 'Auto (Theme-Synced)',
+    shortLabel: 'Auto',
+    description: 'Automatically pairs Misty Contours with botanical/rose palettes and Code Blueprint with slate/iris palettes',
+  },
+  {
+    id: 'misty-contours',
+    label: 'Misty Nature & Contours',
+    shortLabel: 'Contours',
+    description: 'Soft topographic & horizon contour lines floating calmly at 4% matte opacity',
+  },
+  {
+    id: 'micro-dot-grid',
+    label: 'Micro-Dot Grid',
+    shortLabel: 'Dot Grid',
+    description: 'Clean 20px architectural dot matrix without code or pipeline linework',
+  },
+  {
+    id: 'pure-flat',
+    label: 'Pure Flat Matte',
+    shortLabel: 'Pure Flat',
+    description: 'Clean uniform matte canvas wash with zero pattern overlay',
+  },
+];
+
+export function resolveCanvasBackdropId(raw: unknown): CanvasBackdropId {
+  if (
+    typeof raw === 'string' &&
+    CANVAS_BACKDROP_OPTIONS.some((opt) => opt.id === raw)
+  ) {
+    return raw as CanvasBackdropId;
+  }
+  return DEFAULT_CANVAS_BACKDROP;
+}
+
+export function resolveEffectiveBackdropPattern(
+  backdrop: CanvasBackdropId,
+  themeId: ThemeId
+): Exclude<CanvasBackdropId, 'auto'> {
+  if (backdrop !== 'auto') return backdrop;
+  if (
+    themeId.startsWith('emerald-mint') ||
+    themeId.startsWith('ocean-sapphire') ||
+    themeId.startsWith('sunset-coral') ||
+    themeId.startsWith('soft-blush-pink') ||
+    themeId.startsWith('coquette-rose')
+  ) {
+    return 'misty-contours';
+  }
+  if (themeId.startsWith('noir-monochrome-light')) {
+    return 'micro-dot-grid';
+  }
+  return 'code-dag-blueprint';
+}
+
+export function getPaletteSlugForFamily(familyId: ColorFamilyId): string {
+  return familyId === 'noir-monochrome' ? 'noir' : familyId;
+}
+
 export interface ThemeOptionMeta {
   id: ThemeId;
   familyId: ColorFamilyId;
+  paletteSlug: string;
   familyName: string;
   mode: ColorMode;
   name: string;
@@ -32,7 +112,11 @@ export interface ThemeOptionMeta {
   text: string;
   textSecondary: string;
   accent: string;
+  accentInk: string;
+  accentContrast: string;
   secondaryAccent: string;
+  exploreContrast: string;
+  dotGridColor: string;
   shellGrad: string;
   asideGrad: string;
   activePill: string;
@@ -51,6 +135,7 @@ export interface ThemeOptionMeta {
 
 export interface ColorFamilyMeta {
   id: ColorFamilyId;
+  paletteSlug: string;
   name: string;
   collection: ThemeCollection;
   collectionLabel: string;
@@ -71,13 +156,13 @@ export const DEFAULT_DARK_THEME_ID: ThemeId = 'lavender-dark';
 export const FEATURED_CLAY_THEME_IDS: ThemeId[] = [
   'lavender-light',
   'lavender-dark',
+  'noir-monochrome-light',
+  'noir-monochrome-dark',
   'soft-blush-pink-light',
   'soft-blush-pink-dark',
-  'noir-monochrome-light',
   'crimson-obsidian-dark',
   'emerald-mint-light',
   'ocean-sapphire-light',
-  'sunset-coral-light',
   'cyber-cyan-dark',
 ];
 
@@ -99,11 +184,62 @@ function mixHex(hexA: string, hexB: string, weightB: number): string {
 
 function hexToRgba(hex: string, alpha: number): string {
   const clean = hex.replace('#', '');
-  if (clean.length !== 6) return `rgba(124, 58, 237, ${alpha})`;
+  if (clean.length !== 6) return `rgba(181, 126, 220, ${alpha})`;
   const r = parseInt(clean.slice(0, 2), 16);
   const g = parseInt(clean.slice(2, 4), 16);
   const b = parseInt(clean.slice(4, 6), 16);
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function srgbToLinear(c: number): number {
+  const s = c / 255;
+  return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+}
+
+function getLum(hex: string): number {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return 0.2;
+  const r = srgbToLinear(parseInt(clean.slice(0, 2), 16));
+  const g = srgbToLinear(parseInt(clean.slice(2, 4), 16));
+  const b = srgbToLinear(parseInt(clean.slice(4, 6), 16));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function shiftHex(hex: string, delta: number): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return hex;
+  const clamp = (v: number) => Math.max(0, Math.min(255, v));
+  const r = clamp(parseInt(clean.slice(0, 2), 16) + delta);
+  const g = clamp(parseInt(clean.slice(2, 4), 16) + delta);
+  const b = clamp(parseInt(clean.slice(4, 6), 16) + delta);
+  return `#${r.toString(16).padStart(2, '0')}${g.toString(16).padStart(2, '0')}${b.toString(16).padStart(2, '0')}`.toUpperCase();
+}
+
+function computeContrastInk(bgHex: string, darkInk = '#141416'): string {
+  const lum = getLum(bgHex);
+  const whiteContrast = 1.05 / (lum + 0.05);
+  const darkContrast = (lum + 0.05) / (getLum(darkInk) + 0.05);
+  return darkContrast > whiteContrast ? darkInk : '#FFFFFF';
+}
+
+function getContrastRatio(hexA: string, hexB: string): number {
+  const la = getLum(hexA);
+  const lb = getLum(hexB);
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
+}
+
+function ensureReadableAccentInk(
+  accent: string,
+  againstBg: string,
+  isDark: boolean,
+  minRatio = 4.65
+): string {
+  let candidate = accent;
+  for (let i = 0; i < 16; i += 1) {
+    if (getContrastRatio(candidate, againstBg) >= minRatio) return candidate;
+    candidate = shiftHex(candidate, isDark ? 10 : -10);
+  }
+  return candidate;
 }
 
 interface ThemeSeed {
@@ -123,6 +259,14 @@ interface ThemeSeed {
   text: string;
   accent: string;
   cardOverride?: string;
+  sidebarOverride?: string;
+  borderOverride?: string;
+  textSecondaryOverride?: string;
+  accentInkOverride?: string;
+  accentContrastOverride?: string;
+  secondaryAccentOverride?: string;
+  shadowOverride?: string;
+  dotGridColorOverride?: string;
 }
 
 function buildTheme(seed: ThemeSeed): ThemeOptionMeta {
@@ -143,22 +287,38 @@ function buildTheme(seed: ThemeSeed): ThemeOptionMeta {
     text,
     accent,
     cardOverride,
+    sidebarOverride,
+    borderOverride,
+    textSecondaryOverride,
+    accentInkOverride,
+    accentContrastOverride,
+    secondaryAccentOverride,
+    shadowOverride,
+    dotGridColorOverride,
   } = seed;
+
+  const paletteSlug = getPaletteSlugForFamily(familyId);
 
   if (isDark) {
     const outerFrame = bg;
     const surface = mixHex(bg, secondary, 0.32);
     const card = cardOverride || mixHex(bg, secondary, 0.36);
     const elevated = mixHex(card, secondary, 0.38);
-    const sidebar = mixHex(bg, card, 0.55);
-    const border = mixHex(secondary, text, 0.14);
-    const textSecondary = mixHex(text, bg, 0.36);
+    const sidebar = sidebarOverride || mixHex(bg, card, 0.55);
+    const border = borderOverride || mixHex(secondary, text, 0.14);
+    const textSecondary = textSecondaryOverride || mixHex(text, bg, 0.36);
     const heroBg = secondary;
     const stripBg = mixHex(bg, secondary, 0.42);
     const activePill = secondary;
     const pillBg = elevated;
     const chartBg = card;
-    const secondaryAccent = primary;
+    const secondaryAccent = secondaryAccentOverride || primary;
+    const accentInk =
+      accentInkOverride || ensureReadableAccentInk(accent, secondary, true);
+    const accentContrast =
+      accentContrastOverride || computeContrastInk(accent, '#0E0E10');
+    const exploreContrast = computeContrastInk(secondaryAccent, '#0E0E10');
+    const dotGridColor = dotGridColorOverride || hexToRgba(accent, 0.08);
     const kpi1 = mixHex(card, secondary, 0.34);
     const kpi2 = secondary;
     const kpi3 = mixHex(card, secondary, 0.24);
@@ -166,6 +326,7 @@ function buildTheme(seed: ThemeSeed): ThemeOptionMeta {
     return {
       id,
       familyId,
+      paletteSlug,
       familyName,
       mode,
       name,
@@ -189,7 +350,11 @@ function buildTheme(seed: ThemeSeed): ThemeOptionMeta {
       text,
       textSecondary,
       accent,
+      accentInk,
+      accentContrast,
       secondaryAccent,
+      exploreContrast,
+      dotGridColor,
       shellGrad: bg,
       asideGrad: sidebar,
       activePill,
@@ -202,7 +367,7 @@ function buildTheme(seed: ThemeSeed): ThemeOptionMeta {
       kpi2,
       kpi3,
       kpi4,
-      shadow: '0 1px 3px rgba(0, 0, 0, 0.25)',
+      shadow: shadowOverride || '0 1px 3px rgba(0, 0, 0, 0.28)',
       palette: [bg, primary, secondary, text, accent],
     };
   }
@@ -211,15 +376,20 @@ function buildTheme(seed: ThemeSeed): ThemeOptionMeta {
   const surface = mixHex(bg, secondary, 0.35);
   const card = cardOverride || '#FFFFFF';
   const elevated = '#FFFFFF';
-  const sidebar = mixHex(bg, '#FFFFFF', 0.55);
-  const border = mixHex(secondary, text, 0.14);
-  const textSecondary = mixHex(text, bg, 0.42);
+  const sidebar = sidebarOverride || mixHex(bg, '#FFFFFF', 0.55);
+  const border = borderOverride || mixHex(secondary, text, 0.14);
+  const textSecondary = textSecondaryOverride || mixHex(text, bg, 0.30);
   const heroBg = secondary;
   const stripBg = mixHex(secondary, bg, 0.38);
   const activePill = '#FFFFFF';
   const pillBg = elevated;
   const chartBg = card;
-  const secondaryAccent = mixHex(accent, text, 0.14);
+  const secondaryAccent = secondaryAccentOverride || mixHex(accent, text, 0.14);
+  const accentInk =
+    accentInkOverride || ensureReadableAccentInk(accent, secondary, false);
+  const accentContrast = accentContrastOverride || computeContrastInk(accent, '#141416');
+  const exploreContrast = computeContrastInk(secondaryAccent, '#141416');
+  const dotGridColor = dotGridColorOverride || hexToRgba(accent, 0.08);
   const kpi1 = mixHex(bg, secondary, 0.52);
   const kpi2 = secondary;
   const kpi3 = mixHex(bg, '#EFEAD8', 0.35);
@@ -228,6 +398,7 @@ function buildTheme(seed: ThemeSeed): ThemeOptionMeta {
   return {
     id,
     familyId,
+    paletteSlug,
     familyName,
     mode,
     name,
@@ -251,7 +422,11 @@ function buildTheme(seed: ThemeSeed): ThemeOptionMeta {
     text,
     textSecondary,
     accent,
+    accentInk,
+    accentContrast,
     secondaryAccent,
+    exploreContrast,
+    dotGridColor,
     shellGrad: bg,
     asideGrad: sidebar,
     activePill,
@@ -264,7 +439,7 @@ function buildTheme(seed: ThemeSeed): ThemeOptionMeta {
     kpi2,
     kpi3,
     kpi4,
-    shadow: '0 1px 3px rgba(15, 23, 42, 0.04)',
+    shadow: shadowOverride || '0 1px 3px rgba(15, 23, 42, 0.04)',
     palette: [bg, primary, secondary, text, accent],
   };
 }
@@ -279,6 +454,14 @@ interface ColorFamilySeed {
   light: {
     bg: string;
     cardOverride?: string;
+    sidebarOverride?: string;
+    borderOverride?: string;
+    textSecondaryOverride?: string;
+    accentInkOverride?: string;
+    accentContrastOverride?: string;
+    secondaryAccentOverride?: string;
+    shadowOverride?: string;
+    dotGridColorOverride?: string;
     primary: string;
     secondary: string;
     text: string;
@@ -288,6 +471,14 @@ interface ColorFamilySeed {
   dark: {
     bg: string;
     cardOverride?: string;
+    sidebarOverride?: string;
+    borderOverride?: string;
+    textSecondaryOverride?: string;
+    accentInkOverride?: string;
+    accentContrastOverride?: string;
+    secondaryAccentOverride?: string;
+    shadowOverride?: string;
+    dotGridColorOverride?: string;
     primary: string;
     secondary: string;
     text: string;
@@ -302,25 +493,78 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     name: 'Lavender',
     collection: 'violet',
     collectionLabel: 'Matte Lavender',
-    tagline: 'Calm dusty iris-lavender canvas, white Bento cards & muted violet accents (Default)',
+    tagline: 'Soft pale lavender canvas (#F7F4FC), crisp white cards & matte #B57EDC accent (Default)',
     featuredClay: true,
     light: {
-      bg: '#F6F4FB',
+      bg: '#F7F4FC',
       cardOverride: '#FFFFFF',
-      primary: '#7D6BB3',
-      secondary: '#EFEBF8',
+      sidebarOverride: '#FCFAFF',
+      borderOverride: '#E5D9F2',
+      textSecondaryOverride: '#5B5670',
+      accentInkOverride: '#7E44AD',
+      accentContrastOverride: '#1B1226',
+      secondaryAccentOverride: '#7E44AD',
+      shadowOverride: '0 1px 3px rgba(30, 20, 45, 0.05)',
+      dotGridColorOverride: 'rgba(181, 126, 220, 0.14)',
+      primary: '#8E5BB8',
+      secondary: '#F1E9F9',
       text: '#1E1B2E',
-      accent: '#6D5BA6',
-      tag: 'Default matte lavender (#F6F4FB), crisp cards & dusty iris (#6D5BA6)',
+      accent: '#B57EDC',
+      tag: 'Default Light Lavender (#F7F4FC), white cards, #E5D9F2 hairlines & #B57EDC accent',
     },
     dark: {
       bg: '#12101B',
       cardOverride: '#191724',
-      primary: '#ADA0D1',
+      sidebarOverride: '#151320',
+      borderOverride: '#2D2842',
+      textSecondaryOverride: '#A7A0C2',
+      accentInkOverride: '#C99EEB',
+      accentContrastOverride: '#14101D',
+      secondaryAccentOverride: '#9B76C9',
+      primary: '#B59CE0',
       secondary: '#221F2E',
       text: '#ECEAF4',
-      accent: '#9D8EC7',
-      tag: 'Deep matte plum-slate canvas (#12101B) & muted iris (#9D8EC7)',
+      accent: '#B57EDC',
+      tag: 'Deep matte plum-slate canvas (#12101B) & muted lavender (#B57EDC)',
+    },
+  },
+  {
+    id: 'noir-monochrome',
+    name: 'Noir Monochrome',
+    collection: 'monochrome',
+    collectionLabel: 'Black & White',
+    tagline: 'Crisp Swiss monochrome light (#F6F6F7) & matte charcoal-black (#0E0E10) dark UI',
+    featuredClay: true,
+    light: {
+      bg: '#F6F6F7',
+      cardOverride: '#FFFFFF',
+      sidebarOverride: '#FAFAFB',
+      borderOverride: '#E4E4E7',
+      textSecondaryOverride: '#52525B',
+      accentInkOverride: '#111111',
+      accentContrastOverride: '#FFFFFF',
+      secondaryAccentOverride: '#27272A',
+      shadowOverride: '0 1px 3px rgba(17, 17, 17, 0.05)',
+      primary: '#52525B',
+      secondary: '#ECECEE',
+      text: '#111111',
+      accent: '#111111',
+      tag: 'Crisp Black & White (#F6F6F7 canvas, #FFFFFF cards, #111111 ink & buttons)',
+    },
+    dark: {
+      bg: '#0E0E10',
+      cardOverride: '#17171A',
+      sidebarOverride: '#121215',
+      borderOverride: '#27272A',
+      textSecondaryOverride: '#A1A1AA',
+      accentInkOverride: '#FAFAFA',
+      accentContrastOverride: '#0E0E10',
+      secondaryAccentOverride: '#E4E4E7',
+      primary: '#D4D4D8',
+      secondary: '#202024',
+      text: '#FAFAFA',
+      accent: '#FAFAFA',
+      tag: 'Matte charcoal-black (#0E0E10 canvas, #17171A cards, #FAFAFA ink & buttons)',
     },
   },
   {
@@ -333,6 +577,8 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     light: {
       bg: '#FBF7F8',
       cardOverride: '#FFFFFF',
+      sidebarOverride: '#FDFBFC',
+      borderOverride: '#EEDCE2',
       primary: '#C97B8F',
       secondary: '#F7EBEE',
       text: '#3A282E',
@@ -342,37 +588,13 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     dark: {
       bg: '#181215',
       cardOverride: '#20181C',
+      sidebarOverride: '#1C1518',
+      borderOverride: '#36272E',
       primary: '#DF9EAE',
       secondary: '#281D21',
       text: '#F4EAEF',
       accent: '#D48A9E',
       tag: 'Pink & Midnight: deep cocoa-plum canvas with muted rose (#D48A9E)',
-    },
-  },
-  {
-    id: 'noir-monochrome',
-    name: 'Noir Monochrome',
-    collection: 'monochrome',
-    collectionLabel: 'Monochrome',
-    tagline: 'Editorial alabaster paper & calm matte carbon charcoal',
-    featuredClay: true,
-    light: {
-      bg: '#FAFAFA',
-      cardOverride: '#FFFFFF',
-      primary: '#52525B',
-      secondary: '#EBECEF',
-      text: '#141416',
-      accent: '#27272A',
-      tag: 'Minimalist Swiss alabaster (#FAFAFA) & matte zinc charcoal (#27272A)',
-    },
-    dark: {
-      bg: '#121214',
-      cardOverride: '#1A1A1E',
-      primary: '#A1A1AA',
-      secondary: '#232327',
-      text: '#F2F2F5',
-      accent: '#D4D4D8',
-      tag: 'Matte carbon charcoal (#121214) with muted silver highlights (#D4D4D8)',
     },
   },
   {
@@ -385,6 +607,8 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     light: {
       bg: '#FBF7F7',
       cardOverride: '#FFFFFF',
+      sidebarOverride: '#FDFBFB',
+      borderOverride: '#EEDADA',
       primary: '#BA5661',
       secondary: '#F6E9EB',
       text: '#361A1E',
@@ -394,6 +618,8 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     dark: {
       bg: '#161011',
       cardOverride: '#201719',
+      sidebarOverride: '#1B1315',
+      borderOverride: '#382528',
       primary: '#DBA0A7',
       secondary: '#2B1B1E',
       text: '#F5EAEC',
@@ -411,6 +637,8 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     light: {
       bg: '#FAF5F7',
       cardOverride: '#FFFFFF',
+      sidebarOverride: '#FDFBFC',
+      borderOverride: '#EBD7DF',
       primary: '#C77E9B',
       secondary: '#F5E8EE',
       text: '#3E2430',
@@ -420,6 +648,8 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     dark: {
       bg: '#171115',
       cardOverride: '#21181E',
+      sidebarOverride: '#1C1419',
+      borderOverride: '#382832',
       primary: '#DDA2B9',
       secondary: '#2B1E26',
       text: '#F5EBF0',
@@ -437,6 +667,8 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     light: {
       bg: '#F4F8F6',
       cardOverride: '#FFFFFF',
+      sidebarOverride: '#FAFDFB',
+      borderOverride: '#D6E7DF',
       primary: '#4B967C',
       secondary: '#E7F1EC',
       text: '#162D25',
@@ -446,6 +678,8 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     dark: {
       bg: '#101815',
       cardOverride: '#16211D',
+      sidebarOverride: '#131C19',
+      borderOverride: '#253730',
       primary: '#8AC2AE',
       secondary: '#1D2B26',
       text: '#EAF3EF',
@@ -463,6 +697,8 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     light: {
       bg: '#F4F7FA',
       cardOverride: '#FFFFFF',
+      sidebarOverride: '#FAFCFE',
+      borderOverride: '#D8E3EE',
       primary: '#5782B2',
       secondary: '#E8EFF7',
       text: '#162538',
@@ -472,6 +708,8 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     dark: {
       bg: '#10151E',
       cardOverride: '#161D29',
+      sidebarOverride: '#131924',
+      borderOverride: '#263144',
       primary: '#98B8DA',
       secondary: '#1D2636',
       text: '#EAF0F8',
@@ -489,6 +727,8 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     light: {
       bg: '#FAF6F3',
       cardOverride: '#FFFFFF',
+      sidebarOverride: '#FDFBFA',
+      borderOverride: '#ECE0D8',
       primary: '#CE8163',
       secondary: '#F6ECE6',
       text: '#38231B',
@@ -498,6 +738,8 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     dark: {
       bg: '#181210',
       cardOverride: '#221A17',
+      sidebarOverride: '#1D1613',
+      borderOverride: '#392B26',
       primary: '#E0A892',
       secondary: '#2B201C',
       text: '#F6EDE9',
@@ -515,6 +757,8 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     light: {
       bg: '#F3F8F9',
       cardOverride: '#FFFFFF',
+      sidebarOverride: '#FAFDFE',
+      borderOverride: '#D5E7EB',
       primary: '#4B97A4',
       secondary: '#E6F1F3',
       text: '#14292E',
@@ -524,6 +768,8 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     dark: {
       bg: '#0F171A',
       cardOverride: '#152024',
+      sidebarOverride: '#121C20',
+      borderOverride: '#23353B',
       primary: '#8DC6D0',
       secondary: '#1B2A2F',
       text: '#E9F4F6',
@@ -540,6 +786,8 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     light: {
       bg: '#FAF7F0',
       cardOverride: '#FFFFFF',
+      sidebarOverride: '#FDFBF7',
+      borderOverride: '#EAE1CC',
       primary: '#BA8E45',
       secondary: '#F4EDDB',
       text: '#332813',
@@ -549,6 +797,8 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     dark: {
       bg: '#16130D',
       cardOverride: '#201B12',
+      sidebarOverride: '#1B1710',
+      borderOverride: '#362D1E',
       primary: '#D9BA7C',
       secondary: '#2A2317',
       text: '#F5EFE2',
@@ -565,6 +815,8 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     light: {
       bg: '#F4F6FB',
       cardOverride: '#FFFFFF',
+      sidebarOverride: '#FAFBFE',
+      borderOverride: '#DBE0F0',
       primary: '#7279B8',
       secondary: '#EAEDF8',
       text: '#1C203B',
@@ -574,6 +826,8 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     dark: {
       bg: '#11131F',
       cardOverride: '#171B2B',
+      sidebarOverride: '#141725',
+      borderOverride: '#282E47',
       primary: '#A8AED9',
       secondary: '#1F2438',
       text: '#ECEEF8',
@@ -590,6 +844,8 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     light: {
       bg: '#F9F4F8',
       cardOverride: '#FFFFFF',
+      sidebarOverride: '#FCFAFC',
+      borderOverride: '#E7D7E5',
       primary: '#A36B9F',
       secondary: '#F2E8F1',
       text: '#331D32',
@@ -599,6 +855,8 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
     dark: {
       bg: '#171017',
       cardOverride: '#211721',
+      sidebarOverride: '#1C141C',
+      borderOverride: '#372637',
       primary: '#C99DC6',
       secondary: '#2A1E2A',
       text: '#F4EAF3',
@@ -610,6 +868,7 @@ const COLOR_FAMILY_SEEDS: ColorFamilySeed[] = [
 
 export const COLOR_FAMILIES: ColorFamilyMeta[] = COLOR_FAMILY_SEEDS.map((fam) => ({
   id: fam.id,
+  paletteSlug: getPaletteSlugForFamily(fam.id),
   name: fam.name,
   collection: fam.collection,
   collectionLabel: fam.collectionLabel,
@@ -636,6 +895,14 @@ export const THEME_OPTIONS: ThemeOptionMeta[] = COLOR_FAMILY_SEEDS.flatMap((fam)
     featuredClay: fam.featuredClay,
     bg: fam.light.bg,
     cardOverride: fam.light.cardOverride,
+    sidebarOverride: fam.light.sidebarOverride,
+    borderOverride: fam.light.borderOverride,
+    textSecondaryOverride: fam.light.textSecondaryOverride,
+    accentInkOverride: fam.light.accentInkOverride,
+    accentContrastOverride: fam.light.accentContrastOverride,
+    secondaryAccentOverride: fam.light.secondaryAccentOverride,
+    shadowOverride: fam.light.shadowOverride,
+    dotGridColorOverride: fam.light.dotGridColorOverride,
     primary: fam.light.primary,
     secondary: fam.light.secondary,
     text: fam.light.text,
@@ -654,6 +921,14 @@ export const THEME_OPTIONS: ThemeOptionMeta[] = COLOR_FAMILY_SEEDS.flatMap((fam)
     featuredClay: fam.featuredClay,
     bg: fam.dark.bg,
     cardOverride: fam.dark.cardOverride,
+    sidebarOverride: fam.dark.sidebarOverride,
+    borderOverride: fam.dark.borderOverride,
+    textSecondaryOverride: fam.dark.textSecondaryOverride,
+    accentInkOverride: fam.dark.accentInkOverride,
+    accentContrastOverride: fam.dark.accentContrastOverride,
+    secondaryAccentOverride: fam.dark.secondaryAccentOverride,
+    shadowOverride: fam.dark.shadowOverride,
+    dotGridColorOverride: fam.dark.dotGridColorOverride,
     primary: fam.dark.primary,
     secondary: fam.dark.secondary,
     text: fam.dark.text,
@@ -682,6 +957,7 @@ export function splitThemeId(themeId: ThemeId): {
 }
 
 export function resolveColorFamilyId(raw: unknown): ColorFamilyId {
+  if (raw === 'noir') return 'noir-monochrome';
   if (typeof raw === 'string' && COLOR_FAMILIES.some((f) => f.id === raw)) {
     return raw as ColorFamilyId;
   }
