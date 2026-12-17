@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   DsaPattern,
   Question,
@@ -24,6 +24,11 @@ import { extractDatasetPreviewFromSql } from '../../utils/datasetPreviewExtracto
 import { buildQuestionIOPreview } from '../../utils/expectedOutputBuilder';
 import { PythonExecutionResult, runPythonInBrowser } from '../../utils/pythonRunner';
 import { buildThreeDistinctTestCases } from '../../utils/strictGrader';
+import {
+  formatEditorCode,
+  indentOrOutdentLines,
+  toggleLineComment,
+} from '../../utils/editorShortcuts';
 import { CelebrationBurst } from '../visuals/CelebrationAndBadges';
 import { FollowUpsSection } from './FollowUpsSection';
 import { CompactClayTable } from './SolveIOComparisonCard';
@@ -33,6 +38,7 @@ import {
   ArrowRight,
   BookOpen,
   Bug,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -81,6 +87,7 @@ interface IdeWorkspaceProps {
   initialPlainTextDocMode?: boolean;
   focusEditorMode?: boolean;
   disableEditorialAndSolutions?: boolean;
+  onSaveDraft?: (code: string) => void;
 }
 
 const IDE_CHARCOAL_STORAGE_KEY = 'dataforge_ide_charcoal_v1';
@@ -142,6 +149,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
   initialPlainTextDocMode = false,
   focusEditorMode = false,
   disableEditorialAndSolutions = false,
+  onSaveDraft,
 }) => {
   const defaultLang: 'sql' | 'python' | 'pyspark' =
     question.language === 'pyspark'
@@ -188,6 +196,9 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
   const [expectedSqlPreview, setExpectedSqlPreview] = useState<ExpectedSqlPreviewResult | null>(null);
   const [sqlFixtureBundle, setSqlFixtureBundle] = useState<SqlTestcaseFixturePreview[]>([]);
   const [running, setRunning] = useState(false);
+  const [draftSavedToast, setDraftSavedToast] = useState(false);
+  const editorTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const savedToastTimerRef = useRef<number | null>(null);
   const [sqlResult, setSqlResult] = useState<SqlExecutionResult | null>(null);
   const [pyResult, setPyResult] = useState<PythonExecutionResult | null>(null);
   const [explainSteps, setExplainSteps] = useState<SqlExplainStep[] | null>(null);
@@ -440,6 +451,116 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
     }
     setRunning(false);
   };
+
+  const triggerSaveDraft = () => {
+    try {
+      const existingRaw = localStorage.getItem('dataforge_ide_drafts_v1');
+      const drafts = existingRaw ? (JSON.parse(existingRaw) as Record<string, string>) : {};
+      drafts[question.id] = code;
+      localStorage.setItem('dataforge_ide_drafts_v1', JSON.stringify(drafts));
+    } catch {
+      // ignore storage quota errors
+    }
+    onSaveDraft?.(code);
+    setDraftSavedToast(true);
+    if (savedToastTimerRef.current) {
+      window.clearTimeout(savedToastTimerRef.current);
+    }
+    savedToastTimerRef.current = window.setTimeout(() => {
+      setDraftSavedToast(false);
+    }, 1800);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (savedToastTimerRef.current) {
+        window.clearTimeout(savedToastTimerRef.current);
+      }
+    };
+  }, []);
+
+  const ideShortcutActionsRef = useRef<{
+    handleRun: (isSubmit: boolean) => void;
+    triggerSaveDraft: () => void;
+    running: boolean;
+    plainTextDocMode: boolean;
+  }>({
+    handleRun,
+    triggerSaveDraft,
+    running,
+    plainTextDocMode,
+  });
+  ideShortcutActionsRef.current = {
+    handleRun,
+    triggerSaveDraft,
+    running,
+    plainTextDocMode,
+  };
+
+  useEffect(() => {
+    const onWorkspaceKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isEditorTarget = Boolean(
+        editorTextareaRef.current && target === editorTextareaRef.current
+      );
+      const isOtherTypingInput = Boolean(
+        target &&
+          !isEditorTarget &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.isContentEditable)
+      );
+
+      // Never hijack unrelated search inputs, chat inputs, or modals
+      if (isOtherTypingInput) return;
+
+      const actions = ideShortcutActionsRef.current;
+
+      if ((e.metaKey || e.ctrlKey) && e.key === 'Enter' && !isEditorTarget) {
+        e.preventDefault();
+        if (actions.running) return;
+        if (e.shiftKey) {
+          actions.handleRun(true);
+        } else if (!actions.plainTextDocMode) {
+          actions.handleRun(false);
+        }
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 's' || e.code === 'KeyS') && !isEditorTarget) {
+        e.preventDefault();
+        actions.triggerSaveDraft();
+        return;
+      }
+
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        if (e.code === 'Digit1' || e.key === '1') {
+          e.preventDefault();
+          setActiveCaseIdx(0);
+          return;
+        }
+        if (e.code === 'Digit2' || e.key === '2') {
+          e.preventDefault();
+          setActiveCaseIdx(1);
+          return;
+        }
+        if (e.code === 'Digit3' || e.key === '3') {
+          e.preventDefault();
+          setActiveCaseIdx(2);
+          return;
+        }
+        if (e.code === 'KeyH' || e.key.toLowerCase() === 'h') {
+          e.preventDefault();
+          setHintsOpen(true);
+          setRevealedHintTier((n) => Math.min(3, n + 1));
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onWorkspaceKeyDown);
+    return () => window.removeEventListener('keydown', onWorkspaceKeyDown);
+  }, []);
 
   const approaches = question.approaches || [];
 
@@ -1048,6 +1169,16 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
+              {draftSavedToast && (
+                <span
+                  role="status"
+                  aria-live="polite"
+                  className="px-2 py-0.5 rounded-full bg-secondary border border-subtle text-[10.5px] font-bold text-accent inline-flex items-center gap-1 whitespace-nowrap"
+                >
+                  <Check className="w-3 h-3" />
+                  <span>Saved</span>
+                </span>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -1058,6 +1189,16 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                   setExplainError(null);
                   setSubmitMessage(null);
                   onExecutionSnapshot?.('');
+                  try {
+                    const raw = localStorage.getItem('dataforge_ide_drafts_v1');
+                    if (raw) {
+                      const drafts = JSON.parse(raw) as Record<string, string>;
+                      delete drafts[question.id];
+                      localStorage.setItem('dataforge_ide_drafts_v1', JSON.stringify(drafts));
+                    }
+                  } catch {
+                    // ignore storage errors
+                  }
                   onChangeCode(question.starterCode || '');
                   if (hasSqlDataset) {
                     getDatasetPreview(datasetId, question.customDataset)
@@ -1082,11 +1223,13 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
               <button
                 type="button"
                 disabled={running || plainTextDocMode}
-                onClick={() => handleRun(false)}
+                onClick={() => {
+                  if (!running) handleRun(false);
+                }}
                 title={
                   plainTextDocMode
                     ? 'Run disabled in Google Doc Plain-Text Mode — mentally dry-run before Submit!'
-                    : 'Execute across all 3 test cases in-browser'
+                    : 'Run active testcase (Ctrl/⌘ + Enter)'
                 }
                 className="clay-btn-teal px-3 py-1 text-[11px] font-bold disabled:opacity-35 disabled:cursor-not-allowed inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
               >
@@ -1096,8 +1239,11 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
               <button
                 type="button"
                 disabled={running}
-                onClick={() => handleRun(true)}
-                className="clay-btn-coral px-3.5 py-1 text-[11px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                onClick={() => {
+                  if (!running) handleRun(true);
+                }}
+                title="Submit against all 3 testcases (Ctrl/⌘ + Shift + Enter)"
+                className="clay-btn-coral px-3.5 py-1 text-[11px] font-bold disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Submit
               </button>
@@ -1178,19 +1324,70 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
             }`}
           >
             <textarea
+              ref={editorTextareaRef}
               value={code}
               onChange={(e) => onChangeCode(e.target.value)}
               onKeyDown={(e) => {
+                const target = e.currentTarget;
                 if (e.key === 'Tab') {
                   e.preventDefault();
-                  const target = e.currentTarget;
-                  const start = target.selectionStart;
-                  const end = target.selectionEnd;
-                  const next = code.slice(0, start) + '  ' + code.slice(end);
-                  onChangeCode(next);
+                  const { nextCode, nextStart, nextEnd } = indentOrOutdentLines(
+                    code,
+                    target.selectionStart,
+                    target.selectionEnd,
+                    e.shiftKey
+                  );
+                  onChangeCode(nextCode);
                   requestAnimationFrame(() => {
-                    target.selectionStart = target.selectionEnd = start + 2;
+                    target.selectionStart = nextStart;
+                    target.selectionEnd = nextEnd;
                   });
+                  return;
+                }
+
+                if ((e.metaKey || e.ctrlKey) && (e.key === '/' || e.code === 'Slash')) {
+                  e.preventDefault();
+                  const { nextCode, nextStart, nextEnd } = toggleLineComment(
+                    code,
+                    target.selectionStart,
+                    target.selectionEnd,
+                    isSql
+                  );
+                  onChangeCode(nextCode);
+                  requestAnimationFrame(() => {
+                    target.selectionStart = nextStart;
+                    target.selectionEnd = nextEnd;
+                  });
+                  return;
+                }
+
+                if (
+                  e.shiftKey &&
+                  e.altKey &&
+                  !e.ctrlKey &&
+                  !e.metaKey &&
+                  (e.code === 'KeyF' || e.key.toLowerCase() === 'f')
+                ) {
+                  e.preventDefault();
+                  const formatted = formatEditorCode(code, isSql);
+                  onChangeCode(formatted);
+                  return;
+                }
+
+                if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 's' || e.code === 'KeyS')) {
+                  e.preventDefault();
+                  triggerSaveDraft();
+                  return;
+                }
+
+                if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+                  e.preventDefault();
+                  if (running) return;
+                  if (e.shiftKey) {
+                    handleRun(true);
+                  } else if (!plainTextDocMode) {
+                    handleRun(false);
+                  }
                 }
               }}
               spellCheck={false}

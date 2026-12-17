@@ -139,6 +139,10 @@ import {
 import { ThemeStudioModal } from './components/ThemeStudioModal';
 import { ThemeSwitcherPopover } from './components/ThemeSwitcherPopover';
 import { CanvasBackdropLayer } from './components/CanvasBackdropLayer';
+import {
+  KeyboardShortcutsModal,
+  KeyboardShortcutsView,
+} from './components/KeyboardShortcutsView';
 import { IdeWorkspace } from './components/workspaces/IdeWorkspace';
 import { ArchitectureWorkspace } from './components/workspaces/ArchitectureWorkspace';
 import { ModelingWorkspace } from './components/workspaces/ModelingWorkspace';
@@ -175,6 +179,7 @@ import {
   FileText,
   Focus,
   HardDrive,
+  Keyboard,
   Layers,
   LayoutDashboard,
   Lightbulb,
@@ -211,6 +216,7 @@ type AppTab =
   | 'quests'
   | 'mcq'
   | 'ai-agent'
+  | 'shortcuts'
   | 'workspace';
 
 type WorkspaceReturnTab =
@@ -248,6 +254,7 @@ const ROUTE_TITLES: Record<AppTab, string> = {
   quests: 'Google Cloud DE Quest Roadmap',
   mcq: 'Topic MCQ Bank',
   'ai-agent': 'Workspace AI Agent',
+  shortcuts: 'Keyboard Shortcuts',
   workspace: 'Practice Workspace',
 };
 
@@ -579,6 +586,7 @@ export default function App() {
   const [studioInitialTab, setStudioInitialTab] = useState<'themes' | 'fonts' | 'backup'>('themes');
   const [showProgressPopover, setShowProgressPopover] = useState(false);
   const [cheatSheetOpen, setCheatSheetOpen] = useState(false);
+  const [shortcutsModalOpen, setShortcutsModalOpen] = useState(false);
   const [showMoreTopics, setShowMoreTopics] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
@@ -618,6 +626,7 @@ export default function App() {
   const [fontPreset, setFontPreset] = useState<FontPreset>(() => loadFontPreset());
 
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
+  const lastNonShortcutsTabRef = useRef<AppTab>('dashboard');
   const [careerSubTab, setCareerSubTab] = useState<'tier1' | 'google-de' | 'google-ce'>('tier1');
   const [roleMcqInitialMode, setRoleMcqInitialMode] = useState<'de-100' | 'ce-100' | 'track-mcqs'>(
     'de-100'
@@ -786,18 +795,10 @@ export default function App() {
   }, [freeRoamMode]);
 
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        globalSearchInputRef.current?.focus();
-      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'j') {
-        e.preventDefault();
-        setGlobalAgentOpen((v) => !v);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+    if (activeTab !== 'shortcuts') {
+      lastNonShortcutsTabRef.current = activeTab;
+    }
+  }, [activeTab]);
 
   const cancelStudyVoice = useCallback(() => {
     setVoiceActive(false);
@@ -817,6 +818,7 @@ export default function App() {
       setMobileSidebarOpen(false);
       setShowProgressPopover(false);
       setShowThemePopover(false);
+      setShortcutsModalOpen(false);
     },
     [cancelStudyVoice]
   );
@@ -988,7 +990,19 @@ export default function App() {
     setLastIdeExecutionSummary('');
     setQuestionMentorTrigger(null);
     setActiveQuestion(q);
-    setCodeBuffer(q.starterCode || '');
+    let savedDraftCode: string | null = null;
+    try {
+      const rawDrafts = localStorage.getItem('dataforge_ide_drafts_v1');
+      if (rawDrafts) {
+        const parsed = JSON.parse(rawDrafts) as Record<string, string>;
+        if (typeof parsed[q.id] === 'string') {
+          savedDraftCode = parsed[q.id];
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    setCodeBuffer(savedDraftCode !== null ? savedDraftCode : q.starterCode || '');
     setConceptualBuffer('');
     setArchNodes([]);
     setArchEdges([]);
@@ -1638,6 +1652,250 @@ export default function App() {
     []
   );
 
+  const globalShortcutContextRef = useRef<{
+    activeTab: AppTab;
+    shortcutsModalOpen: boolean;
+    showThemeMenu: boolean;
+    showThemePopover: boolean;
+    showProgressPopover: boolean;
+    cheatSheetOpen: boolean;
+    activeConceptDrawer: string | null;
+    activePatternDrawer: DsaPattern | null;
+    globalAgentOpen: boolean;
+    questionMentorOpen: boolean;
+    searchFocused: boolean;
+    isMockLocked: boolean;
+    workspaceMode: WorkspaceViewMode;
+    activeQuestion: Question;
+    workspaceReturnTab: WorkspaceReturnTab;
+    activeIndex: number;
+    trackQuestionsLength: number;
+    goNeighborQuestion: (delta: number) => void;
+    openQuestionInWorkspace: typeof openQuestionInWorkspace;
+    navigateTab: (tab: AppTab) => void;
+    cancelStudyVoice: () => void;
+  }>({
+    activeTab,
+    shortcutsModalOpen,
+    showThemeMenu,
+    showThemePopover,
+    showProgressPopover,
+    cheatSheetOpen,
+    activeConceptDrawer,
+    activePatternDrawer,
+    globalAgentOpen,
+    questionMentorOpen,
+    searchFocused,
+    isMockLocked: Boolean(timedMockSession?.active && !timedMockSession.finished),
+    workspaceMode,
+    activeQuestion,
+    workspaceReturnTab,
+    activeIndex,
+    trackQuestionsLength: trackQuestions.length,
+    goNeighborQuestion,
+    openQuestionInWorkspace,
+    navigateTab,
+    cancelStudyVoice,
+  });
+
+  globalShortcutContextRef.current = {
+    activeTab,
+    shortcutsModalOpen,
+    showThemeMenu,
+    showThemePopover,
+    showProgressPopover,
+    cheatSheetOpen,
+    activeConceptDrawer,
+    activePatternDrawer,
+    globalAgentOpen,
+    questionMentorOpen,
+    searchFocused,
+    isMockLocked: Boolean(timedMockSession?.active && !timedMockSession.finished),
+    workspaceMode,
+    activeQuestion,
+    workspaceReturnTab,
+    activeIndex,
+    trackQuestionsLength: trackQuestions.length,
+    goNeighborQuestion,
+    openQuestionInWorkspace,
+    navigateTab,
+    cancelStudyVoice,
+  };
+
+  useEffect(() => {
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      const ctx = globalShortcutContextRef.current;
+      const target = e.target as HTMLElement | null;
+      const tagName = target?.tagName || '';
+      const isTypingTarget = Boolean(
+        target &&
+          (tagName === 'INPUT' ||
+            tagName === 'TEXTAREA' ||
+            tagName === 'SELECT' ||
+            target.isContentEditable)
+      );
+      const isIdeEditor = Boolean(
+        target &&
+          tagName === 'TEXTAREA' &&
+          target.getAttribute('aria-label') === 'Code and SQL Editor'
+      );
+
+      if (e.key === 'Escape') {
+        if (ctx.shortcutsModalOpen) {
+          e.preventDefault();
+          setShortcutsModalOpen(false);
+          return;
+        }
+        if (ctx.showThemeMenu) {
+          e.preventDefault();
+          setShowThemeMenu(false);
+          return;
+        }
+        if (ctx.showThemePopover || ctx.showProgressPopover) {
+          e.preventDefault();
+          setShowThemePopover(false);
+          setShowProgressPopover(false);
+          return;
+        }
+        if (ctx.cheatSheetOpen) {
+          e.preventDefault();
+          setCheatSheetOpen(false);
+          return;
+        }
+        if (ctx.activeConceptDrawer || ctx.activePatternDrawer) {
+          e.preventDefault();
+          setActiveConceptDrawer(null);
+          setActivePatternDrawer(null);
+          return;
+        }
+        if (ctx.globalAgentOpen) {
+          e.preventDefault();
+          setGlobalAgentOpen(false);
+          return;
+        }
+        if (ctx.questionMentorOpen) {
+          e.preventDefault();
+          setQuestionMentorOpen(false);
+          return;
+        }
+        if (ctx.searchFocused || document.activeElement === globalSearchInputRef.current) {
+          e.preventDefault();
+          setSearchFocused(false);
+          globalSearchInputRef.current?.blur();
+          return;
+        }
+        if (ctx.activeTab === 'shortcuts') {
+          e.preventDefault();
+          ctx.navigateTab(lastNonShortcutsTabRef.current || 'dashboard');
+        }
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 'k' || e.code === 'KeyK')) {
+        e.preventDefault();
+        globalSearchInputRef.current?.focus();
+        setSearchFocused(true);
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 'j' || e.code === 'KeyJ')) {
+        e.preventDefault();
+        setGlobalAgentOpen((v) => !v);
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 'b' || e.code === 'KeyB')) {
+        e.preventDefault();
+        setSidebarCollapsed((v) => !v);
+        return;
+      }
+
+      if ((e.metaKey || e.ctrlKey) && (e.key.toLowerCase() === 'm' || e.code === 'KeyM')) {
+        if (ctx.activeTab === 'workspace') {
+          e.preventDefault();
+          setQuestionMentorOpen((prev) => {
+            const next = !prev;
+            if (next) {
+              window.setTimeout(() => {
+                questionMentorSectionRef.current?.scrollIntoView({
+                  behavior: 'smooth',
+                  block: 'nearest',
+                });
+              }, 80);
+            }
+            return next;
+          });
+        }
+        return;
+      }
+
+      // '?' (Shift+/) outside text inputs opens Keyboard Shortcuts page (or toggles back)
+      if (
+        !isTypingTarget &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        (e.key === '?' || (e.shiftKey && e.code === 'Slash'))
+      ) {
+        e.preventDefault();
+        if (ctx.shortcutsModalOpen) {
+          setShortcutsModalOpen(false);
+          ctx.navigateTab('shortcuts');
+        } else if (ctx.activeTab === 'shortcuts') {
+          ctx.navigateTab(lastNonShortcutsTabRef.current || 'dashboard');
+        } else {
+          ctx.navigateTab('shortcuts');
+        }
+        return;
+      }
+
+      // Workspace-only Alt shortcuts (guard against hijacking search / AI chat boxes)
+      if (ctx.activeTab === 'workspace' && !ctx.isMockLocked && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        if ((e.code === 'KeyL' || e.key.toLowerCase() === 'l') && (!isTypingTarget || isIdeEditor)) {
+          e.preventDefault();
+          const nextMode: WorkspaceViewMode =
+            ctx.workspaceMode === 'solve'
+              ? 'learn'
+              : ctx.workspaceMode === 'learn'
+              ? 'solution'
+              : 'solve';
+          if (nextMode !== 'learn') {
+            ctx.cancelStudyVoice();
+          }
+          setWorkspaceMode(nextMode);
+          return;
+        }
+
+        if (!isTypingTarget && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+          e.preventDefault();
+          const arcRes = resolveQuestionProjectArc(ctx.activeQuestion);
+          if (e.key === 'ArrowLeft') {
+            if (arcRes.activeStepIndex > 0) {
+              ctx.openQuestionInWorkspace(arcRes.steps[arcRes.activeStepIndex - 1].question, {
+                preserveBankScroll: true,
+                sourceTab: ctx.workspaceReturnTab,
+              });
+            } else if (ctx.activeIndex > 0) {
+              ctx.goNeighborQuestion(-1);
+            }
+          } else {
+            if (arcRes.nextStep) {
+              ctx.openQuestionInWorkspace(arcRes.nextStep.question, {
+                preserveBankScroll: true,
+                sourceTab: ctx.workspaceReturnTab,
+              });
+            } else if (ctx.activeIndex < ctx.trackQuestionsLength - 1) {
+              ctx.goNeighborQuestion(1);
+            }
+          }
+        }
+      }
+    };
+
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, []);
+
   const questionMentorContext: QuestionMentorContext = useMemo(() => {
     const dataset =
       activeQuestion.customDataset ||
@@ -1992,6 +2250,13 @@ export default function App() {
         active: activeTab === 'ai-agent',
         onClick: () => navigateTab('ai-agent'),
       },
+      {
+        id: 'tool-shortcuts',
+        label: 'Keyboard Shortcuts',
+        icon: Keyboard,
+        active: activeTab === 'shortcuts',
+        onClick: () => navigateTab('shortcuts'),
+      },
     ];
 
     if (collapsed) {
@@ -2073,6 +2338,20 @@ export default function App() {
           </div>
 
           <div className="w-full space-y-2 flex flex-col items-center pt-2 border-t border-subtle/70">
+            <button
+              type="button"
+              onClick={() => navigateTab('shortcuts')}
+              title="Keyboard Shortcuts (?)"
+              aria-label="Open Keyboard Shortcuts"
+              className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
+                activeTab === 'shortcuts'
+                  ? 'clay-nav-active text-accent'
+                  : 'clay-pill text-primary hover:text-accent'
+              }`}
+            >
+              <Keyboard className="w-4 h-4" />
+            </button>
+
             <button
               type="button"
               onClick={toggleColorMode}
@@ -2661,8 +2940,27 @@ export default function App() {
               )}
             </div>
 
-            {/* Right 3 Action Pills: DE Cheat Sheet, Dark UI / Theme (22), Progress / Backup */}
+            {/* Right Action Pills: ? Shortcuts, DE Cheat Sheet, Theme Switcher, Local Backup */}
             <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setShortcutsModalOpen((v) => !v);
+                  setShowThemePopover(false);
+                  setShowProgressPopover(false);
+                }}
+                title="Keyboard Shortcuts (?)"
+                aria-label="Open Keyboard Shortcuts"
+                aria-expanded={shortcutsModalOpen}
+                className={`clay-icon-btn w-[38px] h-[38px] font-mono text-sm font-extrabold shrink-0 cursor-pointer ${
+                  shortcutsModalOpen || activeTab === 'shortcuts'
+                    ? 'border-accent text-accent'
+                    : 'text-primary'
+                }`}
+              >
+                ?
+              </button>
+
               <button
                 type="button"
                 onClick={() => {
@@ -3249,6 +3547,15 @@ export default function App() {
                     queuedPrompt={queuedGlobalAgentPrompt}
                     onConsumeQueuedPrompt={() => setQueuedGlobalAgentPrompt(null)}
                     onExecuteAction={handleExecuteWorkspaceAgentAction}
+                  />
+                )}
+
+                {activeTab === 'shortcuts' && (
+                  <KeyboardShortcutsView
+                    onReturnPrevious={() =>
+                      navigateTab(lastNonShortcutsTabRef.current || 'dashboard')
+                    }
+                    previousLabel={ROUTE_TITLES[lastNonShortcutsTabRef.current || 'dashboard']}
                   />
                 )}
 
@@ -4412,6 +4719,16 @@ export default function App() {
         onAskAgent={(prompt) => triggerCopilotPrompt(prompt)}
       />
 
+      {/* Quick Keyboard Shortcuts Reference Modal */}
+      <KeyboardShortcutsModal
+        isOpen={shortcutsModalOpen}
+        onClose={() => setShortcutsModalOpen(false)}
+        onOpenFullPage={() => {
+          setShortcutsModalOpen(false);
+          navigateTab('shortcuts');
+        }}
+      />
+
       {/* Concept Deep-Dive Study Drawer */}
       <ConceptDrawer
         conceptName={activeConceptDrawer}
@@ -4495,6 +4812,26 @@ export default function App() {
               }`}
             >
               <Compass className="w-4 h-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (activeTab === 'shortcuts') {
+                  navigateTab(lastNonShortcutsTabRef.current || 'dashboard');
+                } else {
+                  navigateTab('shortcuts');
+                }
+              }}
+              title="Keyboard Shortcuts (?)"
+              aria-label="Open Keyboard Shortcuts Page"
+              className={`w-8 h-8 rounded-full font-mono text-xs font-extrabold flex items-center justify-center transition-colors cursor-pointer ${
+                activeTab === 'shortcuts'
+                  ? 'bg-accent/15 text-accent'
+                  : 'text-muted hover:text-primary hover:bg-secondary'
+              }`}
+            >
+              ?
             </button>
           </div>
 

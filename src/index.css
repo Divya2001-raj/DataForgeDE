@@ -2063,6 +2063,41 @@
   box-shadow: var(--clay-shadow-squircle);
 }
 
+.kbd-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0 0.45rem;
+  border-radius: 0.45rem;
+  background-color: var(--bg-surface-muted);
+  border: 1px solid var(--border-hairline);
+  border-bottom-width: 2px;
+  color: var(--text-primary);
+  font-family: var(--app-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  box-shadow: 0 1px 0 var(--border-hairline);
+}
+
+.kbd-chip-accent {
+  background-color: var(--accent-soft-bg);
+  border-color: var(--accent-soft-border);
+  color: var(--accent-ink);
+  box-shadow: 0 1px 0 var(--accent-soft-border);
+}
+
+.kbd-chip-sm {
+  min-width: 1.25rem;
+  height: 1.25rem;
+  padding: 0 0.35rem;
+  font-size: 10px;
+  border-radius: 0.375rem;
+}
+
 .text-accent {
   color: var(--accent-ink);
 }
