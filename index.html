@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="lavender-light" data-theme-mode="light" data-palette="lavender" data-font-preset="dm-sans">
+<html lang="en" data-theme="lavender-light" data-theme-mode="light" data-palette="lavender" data-backdrop="code-dag-blueprint" data-canvas-bg="code-dag-blueprint" data-font-preset="dm-sans">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -17,6 +17,7 @@
           root.setAttribute('data-theme-mode', mode);
           root.setAttribute('data-palette', palette);
           root.setAttribute('data-theme', familyId + '-' + mode);
+          root.setAttribute('data-backdrop', backdrop);
           root.setAttribute('data-canvas-bg', backdrop);
           if (mode === 'dark') {
             root.classList.add('dark');

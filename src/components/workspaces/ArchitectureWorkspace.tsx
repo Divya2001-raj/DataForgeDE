@@ -5,7 +5,9 @@ import { reviewArchitecture } from '../../services/geminiAiService';
 import { CelebrationBurst } from '../visuals/CelebrationAndBadges';
 import { FollowUpsSection } from './FollowUpsSection';
 import { SolveIOComparisonCard } from './SolveIOComparisonCard';
+import { SixPillarRubricPanel } from './SixPillarRubricPanel';
 import { buildQuestionIOPreview } from '../../utils/expectedOutputBuilder';
+import { evaluateArchitectureSixPillars } from '../../utils/rubricEvaluator';
 import { renderCleanText } from '../CleanFormattedText';
 import { ArrowRight, Calculator, ChevronDown, ChevronUp, Eye, Link2, Plus, RefreshCw, Rocket, Scale, Trash2 } from 'lucide-react';
 
@@ -183,6 +185,15 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
   };
 
   const ioPreview = useMemo(() => buildQuestionIOPreview(question), [question]);
+  const sixPillarRubric = useMemo(
+    () =>
+      evaluateArchitectureSixPillars({
+        nodes,
+        edges,
+        tradeOffRows,
+      }),
+    [nodes, edges, tradeOffRows]
+  );
 
   return (
     <div className="space-y-4">
@@ -591,9 +602,12 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
                   <span className="font-bold text-sm text-primary">
                     Staff Architecture Verdict: {reviewResult.verdict}
                   </span>
-                  <span className="font-mono font-bold text-sm text-accent tabular-nums">{reviewResult.score}/100</span>
+                  <span className="font-mono font-bold text-sm text-accent tabular-nums">
+                    {reviewResult.score}/100 · {sixPillarRubric.coveredCount}/6 Pillars
+                  </span>
                 </div>
                 <p className="text-primary/85">{renderCleanText(reviewResult.scaleAnalysis)}</p>
+                <SixPillarRubricPanel summary={sixPillarRubric} compact />
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <div className="font-semibold text-success mb-1">Strengths</div>
@@ -622,13 +636,15 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
       </div>
     </div>
 
+    <SixPillarRubricPanel summary={sixPillarRubric} />
+
     <SolveIOComparisonCard
       ioPreview={ioPreview}
       evaluationSummary={
         reviewResult
           ? {
-              passed: Number(reviewResult.score) >= 65,
-              label: `${reviewResult.verdict} · ${reviewResult.score}/100`,
+              passed: Number(reviewResult.score) >= 65 && sixPillarRubric.coveredCount >= 4,
+              label: `${reviewResult.verdict} · ${reviewResult.score}/100 · ${sixPillarRubric.coveredCount}/6 Pillars`,
               detail: reviewResult.scaleAnalysis,
             }
           : null

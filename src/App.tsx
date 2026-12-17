@@ -414,6 +414,7 @@ function applyThemeToDom(themeId: ThemeId, backdrop?: CanvasBackdropId): void {
   root.dataset.palette = meta.paletteSlug;
   root.dataset.theme = themeId;
   if (backdrop) {
+    root.dataset.backdrop = backdrop;
     root.dataset.canvasBg = backdrop;
   }
 
@@ -566,6 +567,7 @@ export default function App() {
   const handleSelectCanvasBackdrop = useCallback(
     (nextBackdrop: CanvasBackdropId) => {
       setCanvasBackdrop(nextBackdrop);
+      document.documentElement.dataset.backdrop = nextBackdrop;
       document.documentElement.dataset.canvasBg = nextBackdrop;
       saveCanvasBackdrop(nextBackdrop);
       saveThemeV3(selectedColorFamily, colorMode, nextBackdrop);
@@ -731,6 +733,7 @@ export default function App() {
   }, [selectedColorFamily, colorMode, canvasBackdrop]);
 
   useEffect(() => {
+    document.documentElement.setAttribute('data-backdrop', canvasBackdrop);
     document.documentElement.setAttribute('data-canvas-bg', canvasBackdrop);
     saveCanvasBackdrop(canvasBackdrop);
   }, [canvasBackdrop]);
@@ -3842,6 +3845,7 @@ export default function App() {
                                   isSolved={solvedSet.has(activeQuestion.id)}
                                   initialPlainTextDocMode={launchPlainTextDocMode}
                                   focusEditorMode={studyFocusMode}
+                                  disableEditorialAndSolutions={isMockLocked}
                                 />
                               )}
 

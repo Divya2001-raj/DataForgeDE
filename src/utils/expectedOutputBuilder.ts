@@ -194,12 +194,11 @@ export function buildQuestionIOPreview(
         wasmMatch && wasmMatch.columns.length > 0
           ? wasmMatch.columns
           : tbl.columns.map((c) => c.name);
-      const rows =
-        wasmMatch && wasmMatch.rows.length > 0 ? wasmMatch.rows : tbl.sampleRows;
+      const rows = wasmMatch ? wasmMatch.rows : tbl.sampleRows;
       return {
         tableName: tbl.tableName,
         columns: cols,
-        rows: rows.slice(0, 6),
+        rows: rows.slice(0, 8),
       };
     });
 

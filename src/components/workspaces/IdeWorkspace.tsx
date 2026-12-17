@@ -12,15 +12,18 @@ import {
   ExpectedSqlPreviewResult,
   getDatasetPreview,
   getExpectedSqlOutputPreview,
+  getSqlTestcaseFixturesPreview,
   runSqlExplainPlan,
   runSqlInBrowser,
   SqlDialectId,
   SqlExecutionResult,
   SqlExplainStep,
+  SqlTestcaseFixturePreview,
 } from '../../utils/sqlRunner';
 import { extractDatasetPreviewFromSql } from '../../utils/datasetPreviewExtractor';
 import { buildQuestionIOPreview } from '../../utils/expectedOutputBuilder';
 import { PythonExecutionResult, runPythonInBrowser } from '../../utils/pythonRunner';
+import { buildThreeDistinctTestCases } from '../../utils/strictGrader';
 import { CelebrationBurst } from '../visuals/CelebrationAndBadges';
 import { FollowUpsSection } from './FollowUpsSection';
 import { CompactClayTable } from './SolveIOComparisonCard';
@@ -33,10 +36,15 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Code2,
+  Database,
   FileText,
+  Layers,
   Lightbulb,
+  Moon,
   Play,
   RotateCcw,
+  Sun,
   Table2,
   Terminal,
   Trash2,
@@ -72,7 +80,53 @@ interface IdeWorkspaceProps {
   isSolved: boolean;
   initialPlainTextDocMode?: boolean;
   focusEditorMode?: boolean;
+  disableEditorialAndSolutions?: boolean;
 }
+
+const IDE_CHARCOAL_STORAGE_KEY = 'dataforge_ide_charcoal_v1';
+
+const IDE_CHARCOAL_STYLE: React.CSSProperties = {
+  '--bg-canvas': '#141414',
+  '--bg-frame': '#141414',
+  '--bg-surface': '#1A1A1A',
+  '--bg-surface-muted': '#262626',
+  '--bg-card': '#1E1E1E',
+  '--bg-elevated': '#262626',
+  '--bg-secondary': '#262626',
+  '--bg-editor': '#1A1A1A',
+  '--bg-pill': '#262626',
+  '--bg-strip': '#1E1E1E',
+  '--border-hairline': '#2E2E2E',
+  '--border-subtle': '#2E2E2E',
+  '--rim-highlight': '#2E2E2E',
+  '--text-primary': '#EFF1F6',
+  '--text-secondary': '#9CA3AF',
+  '--text-muted': '#9CA3AF',
+  '--ink': '#EFF1F6',
+  '--muted': '#9CA3AF',
+  '--accent-primary': '#2DB55D',
+  '--accent-primary-hover': '#26A352',
+  '--accent-text-on-primary': '#FFFFFF',
+  '--accent-contrast': '#FFFFFF',
+  '--accent-ink': '#FFA116',
+  '--accent-soft-bg': 'rgba(45, 181, 93, 0.14)',
+  '--accent-soft-border': 'rgba(45, 181, 93, 0.35)',
+  '--bg-btn': '#2DB55D',
+  '--bg-btn-explore': '#FFA116',
+  '--explore-contrast': '#141414',
+  '--status-success': '#2DB55D',
+  '--status-success-bg': 'rgba(45, 181, 93, 0.14)',
+  '--status-success-border': 'rgba(45, 181, 93, 0.34)',
+  '--status-warn': '#FFA116',
+  '--status-warn-bg': 'rgba(255, 161, 22, 0.14)',
+  '--status-warn-border': 'rgba(255, 161, 22, 0.34)',
+  '--shadow': '0 1px 3px rgba(0, 0, 0, 0.35)',
+  '--clay-shadow-card': '0 1px 3px rgba(0, 0, 0, 0.35)',
+  '--clay-shadow-pill': '0 1px 2px rgba(0, 0, 0, 0.3)',
+  color: '#EFF1F6',
+} as React.CSSProperties;
+
+type LeftPaneSubTab = 'description' | 'editorial' | 'solutions' | 'datamodel';
 
 export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
   question,
@@ -87,6 +141,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
   isSolved,
   initialPlainTextDocMode = false,
   focusEditorMode = false,
+  disableEditorialAndSolutions = false,
 }) => {
   const defaultLang: 'sql' | 'python' | 'pyspark' =
     question.language === 'pyspark'
@@ -99,6 +154,14 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
 
   const [selectedLang, setSelectedLang] = useState<'sql' | 'python' | 'pyspark'>(defaultLang);
   const [sqlDialect, setSqlDialect] = useState<SqlDialectId>('standard');
+  const [ideCharcoalMode, setIdeCharcoalMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(IDE_CHARCOAL_STORAGE_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [leftTab, setLeftTab] = useState<LeftPaneSubTab>('description');
   const [hintsOpen, setHintsOpen] = useState(false);
   const [revealedHintTier, setRevealedHintTier] = useState<number>(0);
   const isSql = selectedLang === 'sql';
@@ -117,12 +180,13 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
   const [selectedSchemaTab, setSelectedSchemaTab] = useState<string>('ALL');
 
   const [bottomTab, setBottomTab] = useState<'io' | 'result' | 'plan'>('io');
-  const [activeCaseIdx, setActiveCaseIdx] = useState(0);
+  const [activeCaseIdx, setActiveCaseIdx] = useState<0 | 1 | 2>(0);
 
   const [tablePreviews, setTablePreviews] = useState<
     Array<{ tableName: string; columns: string[]; rows: Array<Array<string | number | null>> }>
   >([]);
   const [expectedSqlPreview, setExpectedSqlPreview] = useState<ExpectedSqlPreviewResult | null>(null);
+  const [sqlFixtureBundle, setSqlFixtureBundle] = useState<SqlTestcaseFixturePreview[]>([]);
   const [running, setRunning] = useState(false);
   const [sqlResult, setSqlResult] = useState<SqlExecutionResult | null>(null);
   const [pyResult, setPyResult] = useState<PythonExecutionResult | null>(null);
@@ -132,6 +196,26 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
   const [showCelebration, setShowCelebration] = useState(false);
 
   const extractedTables = useMemo(() => extractDatasetPreviewFromSql(dataset), [dataset]);
+
+  const refSql = useMemo(
+    () =>
+      question.solutionCode ||
+      question.approaches?.find((a) => a.tier === 'Optimized')?.code ||
+      question.approaches?.[0]?.code,
+    [question.solutionCode, question.approaches]
+  );
+
+  const toggleIdeCharcoalMode = () => {
+    setIdeCharcoalMode((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem(IDE_CHARCOAL_STORAGE_KEY, String(next));
+      } catch {
+        // ignore storage quota
+      }
+      return next;
+    });
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -144,6 +228,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
         ? 'sql'
         : 'python';
     setSelectedLang(lang);
+    setLeftTab('description');
     setHintsOpen(false);
     setRevealedHintTier(0);
     setSqlResult(null);
@@ -158,6 +243,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
     setBottomTab('io');
     setActiveCaseIdx(0);
     setExpectedSqlPreview(null);
+    setSqlFixtureBundle([]);
     onExecutionSnapshot?.('');
 
     if (lang === 'sql' || Boolean(question.datasetId || question.customDataset)) {
@@ -169,11 +255,6 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
           if (!cancelled) setTablePreviews([]);
         });
 
-      const refSql =
-        question.solutionCode ||
-        question.approaches?.find((a) => a.tier === 'Optimized')?.code ||
-        question.approaches?.[0]?.code;
-
       getExpectedSqlOutputPreview(refSql, datasetId, question.customDataset)
         .then((res) => {
           if (!cancelled) setExpectedSqlPreview(res);
@@ -181,9 +262,18 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
         .catch(() => {
           if (!cancelled) setExpectedSqlPreview(null);
         });
+
+      getSqlTestcaseFixturesPreview(refSql, datasetId, question.customDataset)
+        .then((bundle) => {
+          if (!cancelled) setSqlFixtureBundle(bundle);
+        })
+        .catch(() => {
+          if (!cancelled) setSqlFixtureBundle([]);
+        });
     } else {
       setTablePreviews([]);
       setExpectedSqlPreview(null);
+      setSqlFixtureBundle([]);
     }
 
     return () => {
@@ -195,22 +285,41 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
     question.language,
     question.datasetId,
     question.customDataset,
-    question.solutionCode,
-    question.approaches,
+    refSql,
     initialPlainTextDocMode,
     onExecutionSnapshot,
   ]);
 
-  const ioPreview = useMemo(
+  const activeSqlFixture = sqlFixtureBundle[activeCaseIdx] || null;
+
+  const baseIoPreview = useMemo(
     () =>
       buildQuestionIOPreview(question, {
         isSql: hasSqlDataset,
         extractedSqlTables: extractedTables,
-        liveTablePreviews: tablePreviews,
-        liveSqlExpected: expectedSqlPreview,
+        liveTablePreviews: activeSqlFixture?.inputTables || tablePreviews,
+        liveSqlExpected: activeSqlFixture?.expectedOutput || expectedSqlPreview,
       }),
-    [question, hasSqlDataset, extractedTables, tablePreviews, expectedSqlPreview]
+    [question, hasSqlDataset, extractedTables, activeSqlFixture, tablePreviews, expectedSqlPreview]
   );
+
+  const coreTestCases = useMemo(() => buildThreeDistinctTestCases(question), [question]);
+  const testCases = coreTestCases;
+  const activeCase = coreTestCases[activeCaseIdx] || coreTestCases[0];
+
+  // For Python/PySpark questions, visibly update I/O preview when switching Testcase 1/2/3 tabs
+  const ioPreview = useMemo(() => {
+    if (hasSqlDataset) return baseIoPreview;
+    if (activeCaseIdx === 0) return baseIoPreview;
+    return {
+      ...baseIoPreview,
+      inputTables: [],
+      inputFallbackText: activeCase.inputExpr || baseIoPreview.inputFallbackText,
+      expectedOutputTable: null,
+      expectedOutputText:
+        activeCase.expectedJson || 'Evaluated dynamically during Run & Compare.',
+    };
+  }, [hasSqlDataset, activeCaseIdx, baseIoPreview, activeCase]);
 
   const triggerCelebration = () => {
     setShowCelebration(true);
@@ -233,8 +342,24 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
     setBottomTab('result');
 
     if (isSql) {
+      const fallbackExpected = question.examples?.[0]?.outputTable
+        ? {
+            columns: question.examples[0].outputTable.columns,
+            rows: question.examples[0].outputTable.rows,
+          }
+        : null;
+
       const [res, plan] = await Promise.all([
-        runSqlInBrowser(code, datasetId, question.testCases || [], question.customDataset, sqlDialect),
+        runSqlInBrowser(
+          code,
+          datasetId,
+          coreTestCases,
+          question.customDataset,
+          sqlDialect,
+          refSql,
+          activeCaseIdx,
+          fallbackExpected
+        ),
         runSqlExplainPlan(code, datasetId, question.customDataset),
       ]);
       setSqlResult(res);
@@ -250,11 +375,11 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
         ? `Failed SQL assertions: ${failedTests
             .map((t) => `${t.name} (${t.detail || 'mismatch'})`)
             .join('; ')}`
-        : `Passed SQL run (${res.rows.length} rows returned in ${res.executionMs}ms)`;
+        : `Passed all ${res.testResults.length} SQL test cases (${res.rows.length} rows returned in ${res.executionMs}ms)`;
       onExecutionSnapshot?.(sqlSnap);
 
       if (isSubmit) {
-        const failedHints = failedTests.map((t) => `${t.name} ${t.detail || ''}`);
+        const failedHints = failedTests.map((t) => `${t.name}: ${t.detail || ''}`);
         onRecordSubmission(allPassed, {
           runtimeMs: res.executionMs,
           language: selectedLang,
@@ -264,12 +389,17 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
         if (allPassed) triggerCelebration();
         setSubmitMessage(
           allPassed
-            ? 'Accepted — All SQLite assertions passed and logged to Dashboard.'
-            : 'Wrong Answer — One or more test assertions failed. Compare your output vs Expected Output below.'
+            ? 'Accepted — All 3 SQL test cases matched cell-by-cell and passed edge-case checks.'
+            : 'Wrong Answer — Cell values, row counts, or schema failed on one or more test cases. Inspect the Actual vs Expected diff below.'
         );
       }
     } else {
-      const res = await runPythonInBrowser(code, question.testCases || [], question.solutionCode);
+      const res = await runPythonInBrowser(
+        code,
+        coreTestCases,
+        question.solutionCode,
+        question.buggyCode
+      );
       setPyResult(res);
       setSqlResult(null);
       const allPassed = res.success && res.testResults.every((t) => t.passed);
@@ -292,7 +422,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
 
       if (isSubmit) {
         const failedHints = failedTests.map(
-          (t) => `${t.name} ${t.description || ''} ${t.expected || ''}`
+          (t) => `${t.name} ${t.detail || t.description || ''} ${t.expected || ''}`
         );
         onRecordSubmission(allPassed, {
           runtimeMs: res.executionMs,
@@ -312,41 +442,6 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
   };
 
   const approaches = question.approaches || [];
-  const rawTestCases = question.testCases || [];
-  const coreTestCases = useMemo(() => {
-    const base = [...rawTestCases];
-    if (base.length < 1) {
-      base.push({
-        name: 'Testcase 1: Happy Path',
-        description: `Standard input validation for ${question.title} on expected schema grain.`,
-      });
-    }
-    if (base.length < 2) {
-      base.push({
-        name: 'Testcase 2: Scale / Tie Check',
-        description:
-          'Verifies deterministic ordering, secondary tie-breakers, and aggregate behavior under duplicate timestamps or equal scores.',
-      });
-    }
-    if (base.length < 3) {
-      base.push({
-        name: 'Testcase 3: Production Edge Cases',
-        description:
-          'Checks NULLs (COALESCE/NULLIF), CDC duplicate rows, hot-key skew, empty partitions, and UTC timezone boundaries.',
-      });
-    }
-    return base.slice(0, 3).map((tc, idx) => ({
-      ...tc,
-      tabLabel:
-        idx === 0
-          ? 'Testcase 1: Happy Path'
-          : idx === 1
-          ? 'Testcase 2: Scale / Tie Check'
-          : 'Testcase 3: Production Edge Cases',
-    }));
-  }, [rawTestCases, question.title]);
-  const testCases = coreTestCases;
-  const activeCase = coreTestCases[activeCaseIdx] || coreTestCases[0];
 
   const progressiveHints = useMemo(
     () => [
@@ -372,19 +467,33 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
     return extractedTables.filter((t) => t.tableName === selectedSchemaTab);
   }, [extractedTables, selectedSchemaTab]);
 
-  const sqlColumnMatchInfo = useMemo(() => {
-    if (!sqlResult || !ioPreview.expectedOutputTable) return null;
-    const expectedCols = ioPreview.expectedOutputTable.columns.map((c) => c.toLowerCase());
-    const actualCols = sqlResult.columns.map((c) => c.toLowerCase());
-    const colsMatch =
-      expectedCols.length === actualCols.length &&
-      expectedCols.every((c, idx) => actualCols[idx] === c);
-    const rowCountMatch = sqlResult.rows.length === ioPreview.expectedOutputTable.rows.length;
-    return { colsMatch, rowCountMatch };
-  }, [sqlResult, ioPreview.expectedOutputTable]);
+  // Strict cell-by-cell comparison state for the currently selected SQL testcase
+  const activeSqlCaseResult = sqlResult?.caseResults?.[activeCaseIdx] || null;
+  const displayedSqlCols = activeSqlCaseResult
+    ? activeSqlCaseResult.columns
+    : sqlResult?.columns || [];
+  const displayedSqlRows = activeSqlCaseResult
+    ? activeSqlCaseResult.rows
+    : sqlResult?.rows || [];
+  const displayedSqlExpectedTable = activeSqlCaseResult?.expectedColumns
+    ? {
+        tableName: `Expected Output (${activeCase.tabLabel})`,
+        columns: activeSqlCaseResult.expectedColumns,
+        rows: activeSqlCaseResult.expectedRows || [],
+      }
+    : ioPreview.expectedOutputTable;
+  const activeSqlComparison = activeSqlCaseResult?.comparison ?? sqlResult?.comparison ?? null;
 
   return (
-    <div className="space-y-4 relative">
+    <div
+      data-ide-theme={ideCharcoalMode ? 'charcoal' : 'palette'}
+      style={ideCharcoalMode ? IDE_CHARCOAL_STYLE : undefined}
+      className={`space-y-4 relative ${
+        ideCharcoalMode
+          ? 'rounded-2xl p-3 bg-[#141414] border border-[#2E2E2E]'
+          : ''
+      }`}
+    >
       <CelebrationBurst
         visible={showCelebration}
         label="Accepted"
@@ -394,7 +503,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
       {/* Top 2-Column Split: Balanced 50/50 Proportions for Problem+Schemas & Code/SQL Editor */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
         {!focusEditorMode && (
-          <div className="lg:col-span-6 clay-card overflow-hidden flex flex-col lg:h-[520px]">
+          <div className="lg:col-span-6 clay-card overflow-hidden flex flex-col lg:h-[540px]">
             <div className="px-4 py-3 border-b border-subtle space-y-2 shrink-0">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex flex-wrap items-center gap-1.5 text-muted tabular-nums">
@@ -477,162 +586,361 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                   <span>{question.concept}</span>
                 </button>
               </div>
+
+              {/* Left Pane Sub-Tabs: Description | Editorial | Solutions | Data Model */}
+              <div className="flex flex-wrap items-center gap-1 pt-1 border-t border-subtle/60">
+                {[
+                  { id: 'description' as LeftPaneSubTab, label: 'Description', icon: FileText },
+                  { id: 'editorial' as LeftPaneSubTab, label: 'Editorial', icon: BookOpen },
+                  { id: 'solutions' as LeftPaneSubTab, label: 'Solutions', icon: Code2 },
+                  { id: 'datamodel' as LeftPaneSubTab, label: 'Data Model', icon: Database },
+                ].map((tabItem) => {
+                  const Icon = tabItem.icon;
+                  const active = leftTab === tabItem.id;
+                  return (
+                    <button
+                      key={tabItem.id}
+                      type="button"
+                      onClick={() => setLeftTab(tabItem.id)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                        active ? 'clay-btn-coral' : 'clay-pill text-muted hover:text-primary'
+                      }`}
+                    >
+                      <Icon className="w-3 h-3" />
+                      <span>{tabItem.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3.5 text-xs">
-              <p className="text-[13px] text-primary/90 leading-relaxed whitespace-pre-line">
-                {renderCleanText(question.prompt)}
-              </p>
+              {leftTab === 'description' && (
+                <>
+                  <p className="text-[13px] text-primary/90 leading-relaxed whitespace-pre-line">
+                    {renderCleanText(question.prompt)}
+                  </p>
 
-              {/* Inline SQL Schemas + Sample Seed Rows with Compact Padding & Table Switcher */}
-              {hasSqlDataset && extractedTables.length > 0 && (
-                <div className="space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="font-display font-bold text-primary text-[12.5px]">
-                      Input Schemas &amp; Sample Data
-                    </h3>
-                    {extractedTables.length > 1 && (
-                      <div className="flex flex-wrap items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setSelectedSchemaTab('ALL')}
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold cursor-pointer transition-colors ${
-                            selectedSchemaTab === 'ALL'
-                              ? 'bg-accent text-accent-contrast'
-                              : 'clay-pill text-muted hover:text-primary'
-                          }`}
-                        >
-                          All ({extractedTables.length})
-                        </button>
-                        {extractedTables.map((t) => (
-                          <button
-                            key={t.tableName}
-                            type="button"
-                            onClick={() => setSelectedSchemaTab(t.tableName)}
-                            className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold cursor-pointer transition-colors ${
-                              selectedSchemaTab === t.tableName
-                                ? 'bg-accent text-accent-contrast'
-                                : 'clay-pill text-muted hover:text-primary'
-                            }`}
-                          >
-                            {t.tableName}
-                          </button>
-                        ))}
+                  {/* Inline SQL Schemas + Sample Seed Rows with Compact Padding & Table Switcher */}
+                  {hasSqlDataset && extractedTables.length > 0 && (
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="font-display font-bold text-primary text-[12.5px]">
+                          Input Schemas &amp; Sample Data ({activeCase.tabLabel})
+                        </h3>
+                        {extractedTables.length > 1 && (
+                          <div className="flex flex-wrap items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setSelectedSchemaTab('ALL')}
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold cursor-pointer transition-colors ${
+                                selectedSchemaTab === 'ALL'
+                                  ? 'bg-accent text-accent-contrast'
+                                  : 'clay-pill text-muted hover:text-primary'
+                              }`}
+                            >
+                              All ({extractedTables.length})
+                            </button>
+                            {extractedTables.map((t) => (
+                              <button
+                                key={t.tableName}
+                                type="button"
+                                onClick={() => setSelectedSchemaTab(t.tableName)}
+                                className={`px-2 py-0.5 rounded-full font-mono text-[10px] font-bold cursor-pointer transition-colors ${
+                                  selectedSchemaTab === t.tableName
+                                    ? 'bg-accent text-accent-contrast'
+                                    : 'clay-pill text-muted hover:text-primary'
+                                }`}
+                              >
+                                {t.tableName}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
 
-                  {visibleTables.map((tbl) => {
-                    const wasmMatch = tablePreviews.find(
-                      (p) => p.tableName.toLowerCase() === tbl.tableName.toLowerCase()
-                    );
-                    const sampleCols =
-                      wasmMatch && wasmMatch.columns.length > 0
-                        ? wasmMatch.columns
-                        : tbl.columns.map((c) => c.name);
-                    const sampleRows =
-                      wasmMatch && wasmMatch.rows.length > 0 ? wasmMatch.rows : tbl.sampleRows;
-                    return (
-                      <div
-                        key={tbl.tableName}
-                        className="clay-inset overflow-hidden"
-                      >
-                        <div className="px-2.5 py-1.5 bg-card/70 font-mono text-[11px] font-bold text-accent border-b border-subtle flex items-center justify-between gap-2">
-                          <span>Table: {tbl.tableName}</span>
-                          <span className="text-[10px] font-normal text-muted tabular-nums">
-                            {tbl.columns.length} cols · {sampleRows.length} rows
-                          </span>
-                        </div>
-                        <div className="overflow-x-auto bg-card/45">
-                          <table className="w-full text-left font-mono text-[10.5px] leading-snug">
-                            <thead>
-                              <tr className="border-b border-subtle text-muted bg-secondary/35">
-                                <th className="px-2 py-1 font-semibold whitespace-nowrap">Column</th>
-                                <th className="px-2 py-1 font-semibold whitespace-nowrap">Type</th>
-                                <th className="px-2 py-1 font-semibold whitespace-nowrap">Notes</th>
-                              </tr>
-                            </thead>
-                            <tbody className="divide-y divide-subtle/60">
-                              {tbl.columns.map((col) => (
-                                <tr key={col.name}>
-                                  <td className="px-2 py-1 text-primary whitespace-nowrap font-semibold">
-                                    {col.name}
-                                  </td>
-                                  <td className="px-2 py-1 text-muted whitespace-nowrap">{col.type}</td>
-                                  <td className="px-2 py-1 text-muted/90 whitespace-nowrap font-sans text-[10px]">
-                                    {col.notes}
-                                  </td>
-                                </tr>
-                              ))}
-                            </tbody>
-                          </table>
-                        </div>
-
-                        {sampleRows.length > 0 && (
-                          <div className="border-t border-subtle bg-card/35">
-                            <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-muted border-b border-subtle/50">
-                              Sample Rows ({tbl.tableName})
+                      {visibleTables.map((tbl) => {
+                        const fixtureTable = activeSqlFixture?.inputTables.find(
+                          (p) => p.tableName.toLowerCase() === tbl.tableName.toLowerCase()
+                        );
+                        const wasmMatch =
+                          fixtureTable ||
+                          tablePreviews.find(
+                            (p) => p.tableName.toLowerCase() === tbl.tableName.toLowerCase()
+                          );
+                        const sampleCols =
+                          wasmMatch && wasmMatch.columns.length > 0
+                            ? wasmMatch.columns
+                            : tbl.columns.map((c) => c.name);
+                        const sampleRows = wasmMatch ? wasmMatch.rows : tbl.sampleRows;
+                        return (
+                          <div
+                            key={tbl.tableName}
+                            className="clay-inset overflow-hidden"
+                          >
+                            <div className="px-2.5 py-1.5 bg-card/70 font-mono text-[11px] font-bold text-accent border-b border-subtle flex items-center justify-between gap-2">
+                              <span>Table: {tbl.tableName}</span>
+                              <span className="text-[10px] font-normal text-muted tabular-nums">
+                                {tbl.columns.length} cols · {sampleRows.length} rows
+                              </span>
                             </div>
-                            <div className="overflow-x-auto">
-                              <table className="w-full text-left font-mono text-[10.5px] leading-snug tabular-nums">
+                            <div className="overflow-x-auto bg-card/45">
+                              <table className="w-full text-left font-mono text-[10.5px] leading-snug">
                                 <thead>
-                                  <tr className="border-b border-subtle text-muted bg-secondary/30">
-                                    {sampleCols.map((colName) => (
-                                      <th
-                                        key={colName}
-                                        className="px-2 py-1 font-semibold whitespace-nowrap"
-                                      >
-                                        {colName}
-                                      </th>
-                                    ))}
+                                  <tr className="border-b border-subtle text-muted bg-secondary/35">
+                                    <th className="px-2 py-1 font-semibold whitespace-nowrap">Column</th>
+                                    <th className="px-2 py-1 font-semibold whitespace-nowrap">Type</th>
+                                    <th className="px-2 py-1 font-semibold whitespace-nowrap">Notes</th>
                                   </tr>
                                 </thead>
                                 <tbody className="divide-y divide-subtle/60">
-                                  {sampleRows.slice(0, 6).map((row, rIdx) => (
-                                    <tr key={rIdx}>
-                                      {row.map((val, cIdx) => (
-                                        <td
-                                          key={cIdx}
-                                          className={`px-2 py-1 whitespace-nowrap ${
-                                            val === null ? 'text-muted italic' : 'text-primary/90'
-                                          }`}
-                                        >
-                                          {val === null ? 'NULL' : String(val)}
-                                        </td>
-                                      ))}
+                                  {tbl.columns.map((col) => (
+                                    <tr key={col.name}>
+                                      <td className="px-2 py-1 text-primary whitespace-nowrap font-semibold">
+                                        {col.name}
+                                      </td>
+                                      <td className="px-2 py-1 text-muted whitespace-nowrap">{col.type}</td>
+                                      <td className="px-2 py-1 text-muted/90 whitespace-nowrap font-sans text-[10px]">
+                                        {col.notes}
+                                      </td>
                                     </tr>
                                   ))}
                                 </tbody>
                               </table>
                             </div>
+
+                            {sampleRows.length > 0 && (
+                              <div className="border-t border-subtle bg-card/35">
+                                <div className="px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-muted border-b border-subtle/50">
+                                  Sample Rows ({tbl.tableName})
+                                </div>
+                                <div className="overflow-x-auto">
+                                  <table className="w-full text-left font-mono text-[10.5px] leading-snug tabular-nums">
+                                    <thead>
+                                      <tr className="border-b border-subtle text-muted bg-secondary/30">
+                                        {sampleCols.map((colName) => (
+                                          <th
+                                            key={colName}
+                                            className="px-2 py-1 font-semibold whitespace-nowrap"
+                                          >
+                                            {colName}
+                                          </th>
+                                        ))}
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-subtle/60">
+                                      {sampleRows.slice(0, 8).map((row, rIdx) => (
+                                        <tr key={rIdx}>
+                                          {row.map((val, cIdx) => (
+                                            <td
+                                              key={cIdx}
+                                              className={`px-2 py-1 whitespace-nowrap ${
+                                                val === null ? 'text-muted italic' : 'text-primary/90'
+                                              }`}
+                                            >
+                                              {val === null ? 'NULL' : String(val)}
+                                            </td>
+                                          ))}
+                                        </tr>
+                                      ))}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              </div>
+                            )}
                           </div>
-                        )}
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Constraints */}
+                  {question.constraints && question.constraints.length > 0 && (
+                    <div className="space-y-1.5">
+                      <h3 className="font-bold text-primary">Constraints</h3>
+                      <ul className="space-y-1 font-mono text-[11px] text-primary/80">
+                        {question.constraints.map((c, i) => (
+                          <li key={i} className="flex gap-2">
+                            <span className="text-accent">•</span>
+                            <span>{renderCleanText(c)}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
+
+                  {/* Mandatory Tier-1 Interviewer Follow-Ups */}
+                  <FollowUpsSection
+                    followUps={question.followUps || []}
+                    onPracticeWithAi={onAskCopilot}
+                  />
+                </>
+              )}
+
+              {leftTab === 'editorial' && (
+                <div className="space-y-3">
+                  {disableEditorialAndSolutions ? (
+                    <div className="clay-inset p-4 text-center space-y-1.5">
+                      <div className="font-bold text-primary">Locked During Timed Mock Round</div>
+                      <p className="text-muted">
+                        Editorial notes unlock automatically once you complete or submit the timed mock session.
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="clay-inset p-3 space-y-1.5">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-accent">
+                          Concept &amp; Syntax Intuition
+                        </div>
+                        <p className="text-primary/90 leading-relaxed">
+                          {renderCleanText(anatomy.conceptAndSyntaxGuide.definition)}
+                        </p>
+                        <p className="text-[11px] text-muted">
+                          {renderCleanText(anatomy.conceptAndSyntaxGuide.dialectNote)}
+                        </p>
                       </div>
-                    );
-                  })}
+
+                      <div className="clay-inset p-3 space-y-1.5">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-accent">
+                          Canonical Syntax Pattern
+                        </div>
+                        <pre className="p-2.5 rounded-xl bg-editor border border-subtle font-mono text-[11px] text-primary overflow-x-auto whitespace-pre-wrap">
+                          {anatomy.conceptAndSyntaxGuide.syntaxPattern}
+                        </pre>
+                      </div>
+
+                      <div className="clay-inset p-3 space-y-1.5">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-accent">
+                          Step-by-Step Engineering Approach
+                        </div>
+                        <ol className="space-y-1.5 list-decimal list-inside text-primary/90">
+                          {anatomy.engineerApproach.stepByStepPlan.map((step, i) => (
+                            <li key={i} className="leading-relaxed">
+                              {renderCleanText(step)}
+                            </li>
+                          ))}
+                        </ol>
+                      </div>
+
+                      {anatomy.engineerApproach.ambiguitiesToClarify.length > 0 && (
+                        <div className="clay-inset p-3 space-y-1.5">
+                          <div className="text-[11px] font-bold uppercase tracking-wider text-accent">
+                            Clarifying Questions &amp; Pitfalls
+                          </div>
+                          <ul className="space-y-1 text-primary/90">
+                            {anatomy.engineerApproach.ambiguitiesToClarify.map((m, i) => (
+                              <li key={i} className="flex gap-2">
+                                <span className="text-accent">•</span>
+                                <span>{renderCleanText(m)}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
               )}
 
-              {/* Constraints */}
-              {question.constraints && question.constraints.length > 0 && (
-                <div className="space-y-1.5">
-                  <h3 className="font-bold text-primary">Constraints</h3>
-                  <ul className="space-y-1 font-mono text-[11px] text-primary/80">
-                    {question.constraints.map((c, i) => (
-                      <li key={i} className="flex gap-2">
-                        <span className="text-accent">•</span>
-                        <span>{renderCleanText(c)}</span>
-                      </li>
-                    ))}
-                  </ul>
+              {leftTab === 'solutions' && (
+                <div className="space-y-3">
+                  {disableEditorialAndSolutions ? (
+                    <div className="clay-inset p-4 text-center space-y-1.5">
+                      <div className="font-bold text-primary">Locked During Timed Mock Round</div>
+                      <p className="text-muted">
+                        Reference solutions unlock after submitting the timed mock round.
+                      </p>
+                    </div>
+                  ) : (
+                    <>
+                      {(approaches.length > 0
+                        ? approaches
+                        : [
+                            {
+                              name: 'Reference Production Implementation',
+                              tier: 'Optimized' as const,
+                              intuition: 'Handles edge cases, NULL semantics, and deterministic tie-breakers.',
+                              walkthrough: [],
+                              complexity: 'O(N log N) / Partition-Pruned',
+                              costProfile: 'Minimal shuffle & memory footprint',
+                              code: question.solutionCode || '-- Solution pending',
+                            },
+                          ]
+                      ).map((app, idx) => (
+                        <div key={idx} className="clay-inset p-3 space-y-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-bold text-primary">
+                              {app.tier}: {renderCleanText(app.name)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => onChangeCode(app.code)}
+                              className="clay-pill px-2.5 py-0.5 text-[10.5px] font-bold text-accent cursor-pointer"
+                            >
+                              Load into Editor
+                            </button>
+                          </div>
+                          <div className="text-[11px] text-muted">
+                            {app.complexity} · {app.costProfile}
+                          </div>
+                          <p className="text-primary/90 leading-relaxed">
+                            {renderCleanText(app.intuition)}
+                          </p>
+                          <pre className="p-2.5 rounded-xl bg-editor border border-subtle font-mono text-[11px] text-primary overflow-x-auto whitespace-pre-wrap">
+                            {app.code}
+                          </pre>
+                        </div>
+                      ))}
+                    </>
+                  )}
                 </div>
               )}
 
-              {/* Mandatory Tier-1 Interviewer Follow-Ups */}
-              <FollowUpsSection
-                followUps={question.followUps || []}
-                onPracticeWithAi={onAskCopilot}
-              />
+              {leftTab === 'datamodel' && (
+                <div className="space-y-3">
+                  <div className="clay-inset p-3 space-y-1.5">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-accent">
+                      Output Grain &amp; Target Granularity
+                    </div>
+                    <p className="text-primary/90 leading-relaxed">
+                      {renderCleanText(anatomy.dataModellingBlueprint.grain)}
+                    </p>
+                  </div>
+
+                  <div className="clay-inset p-3 space-y-1.5">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-accent">
+                      Keys, Joins &amp; Schema Relationships
+                    </div>
+                    <p className="text-primary/90 leading-relaxed">
+                      {renderCleanText(anatomy.dataModellingBlueprint.relationships)}
+                    </p>
+                    {anatomy.dataModellingBlueprint.entities.length > 0 && (
+                      <div className="space-y-1 pt-1">
+                        {anatomy.dataModellingBlueprint.entities.map((ent, idx) => (
+                          <div key={idx} className="text-[11px] text-muted font-mono">
+                            <span className="font-bold text-accent">{ent.role}</span> {ent.name}:{' '}
+                            <span className="text-primary">{ent.keys}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="clay-inset p-3 space-y-1.5">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-accent">
+                      Data Quality &amp; Edge Cases
+                    </div>
+                    <ul className="space-y-1 text-primary/90">
+                      {anatomy.dataModellingBlueprint.edgeCases.map((eCase, idx) => (
+                        <li key={idx} className="flex gap-2">
+                          <span className="text-accent">•</span>
+                          <span>{renderCleanText(eCase)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -641,7 +949,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
         <div
           className={`${
             focusEditorMode ? 'lg:col-span-12' : 'lg:col-span-6'
-          } clay-card overflow-hidden flex flex-col lg:h-[520px]`}
+          } clay-card overflow-hidden flex flex-col lg:h-[540px]`}
         >
           {focusEditorMode && (
             <div className="px-4 py-2 border-b border-subtle bg-secondary/50 flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -720,6 +1028,23 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                 <FileText className="w-3 h-3" />
                 <span>{plainTextDocMode ? 'Doc Mode ON' : 'Doc Mode'}</span>
               </button>
+
+              <button
+                type="button"
+                onClick={toggleIdeCharcoalMode}
+                aria-pressed={ideCharcoalMode}
+                title="Toggle LeetCode-style IDE Charcoal Practice Theme (#141414 / #1A1A1A with #2DB55D & #FFA116)"
+                className={`px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                  ideCharcoalMode ? 'clay-btn-coral' : 'clay-pill text-primary'
+                }`}
+              >
+                {ideCharcoalMode ? (
+                  <Sun className="w-3 h-3" />
+                ) : (
+                  <Moon className="w-3 h-3 text-accent" />
+                )}
+                <span>{ideCharcoalMode ? 'IDE Charcoal ON' : 'IDE Charcoal'}</span>
+              </button>
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -761,7 +1086,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                 title={
                   plainTextDocMode
                     ? 'Run disabled in Google Doc Plain-Text Mode — mentally dry-run before Submit!'
-                    : 'Execute in-browser'
+                    : 'Execute across all 3 test cases in-browser'
                 }
                 className="clay-btn-teal px-3 py-1 text-[11px] font-bold disabled:opacity-35 disabled:cursor-not-allowed inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
               >
@@ -792,8 +1117,8 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                 {sqlDialect === 'bigquery'
                   ? 'Supports QUALIFY, DATE_TRUNC(dt, MONTH), UNNEST(arr), SAFE_DIVIDE(a, b) (auto-translated in sandbox).'
                   : sqlDialect === 'snowflake'
-                  ? 'Supports QUALIFY, DATE_TRUNC(\'month\', dt), LATERAL FLATTEN(input => arr), DIV0 / NULLIFZERO.'
-                  : 'Use CTE + outer WHERE instead of QUALIFY, DATE_TRUNC(\'month\', dt), UNNEST/jsonb_array_elements, NULLIF(b, 0).'}
+                  ? "Supports QUALIFY, DATE_TRUNC('month', dt), LATERAL FLATTEN(input => arr), DIV0 / NULLIFZERO."
+                  : "Use CTE + outer WHERE instead of QUALIFY, DATE_TRUNC('month', dt), UNNEST/jsonb_array_elements, NULLIF(b, 0)."}
               </span>
             </div>
           )}
@@ -923,12 +1248,49 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
 
           {(sqlResult || pyResult) && (
             <span className="font-mono text-[11px] text-muted tabular-nums">
-              Last run: {sqlResult ? `${sqlResult.rows.length} rows · ${sqlResult.executionMs} ms` : `${pyResult?.executionMs} ms`}
+              Last run: {sqlResult ? `${displayedSqlRows.length} rows · ${sqlResult.executionMs} ms` : `${pyResult?.executionMs} ms`}
             </span>
           )}
         </div>
 
-        {/* Tab 1: Explicit Side-by-Side Input & Expected Output Preview */}
+        {/* 3 Distinct Testcase Selector Bar (Shared across IO and Results) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="inline-flex items-center gap-1 font-bold text-muted mr-1">
+              <Layers className="w-3.5 h-3.5 text-accent" />
+              <span>Fixture:</span>
+            </span>
+            {coreTestCases.map((tc, i) => {
+              const caseExec = sqlResult?.caseResults?.[i] || pyResult?.testResults?.[i];
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => setActiveCaseIdx(i as 0 | 1 | 2)}
+                  className={`px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                    activeCaseIdx === i ? 'clay-btn-teal' : 'clay-pill text-primary'
+                  }`}
+                >
+                  <span>{tc.tabLabel}</span>
+                  {caseExec && (
+                    caseExec.passed ? (
+                      <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                    ) : (
+                      <XCircle className="w-3 h-3 text-rose-400" />
+                    )
+                  )}
+                </button>
+              );
+            })}
+          </div>
+          {activeCase && (
+            <span className="text-[11px] text-muted">
+              {renderCleanText(activeSqlFixture?.description || activeCase.description)}
+            </span>
+          )}
+        </div>
+
+        {/* Tab 1: Explicit Side-by-Side Input & Expected Output Preview for Selected Testcase */}
         {bottomTab === 'io' && (
           <div className="space-y-3 text-xs">
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-start">
@@ -936,7 +1298,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
               <div className="clay-inset p-3.5 space-y-2.5">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-muted">
-                    Input — Sample Tables &amp; Data
+                    Input — {activeCase.tabLabel}
                   </span>
                   <ArrowRight className="w-3.5 h-3.5 text-muted hidden lg:inline" />
                 </div>
@@ -958,7 +1320,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
               <div className="clay-inset p-3.5 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                    Expected Output — Target Columns &amp; Rows
+                    Expected Output — {activeCase.tabLabel}
                   </span>
                   {ioPreview.expectedOutputTable && (
                     <span className="font-mono text-[10px] text-muted tabular-nums">
@@ -995,69 +1357,26 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
               </div>
             </div>
 
-            {testCases.length > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-muted">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="font-semibold text-primary">Test Cases Ready:</span>
-                  {coreTestCases.map((tc, i) => (
-                    <button
-                      key={i}
-                      type="button"
-                      onClick={() => {
-                        setActiveCaseIdx(i);
-                        setBottomTab('result');
-                      }}
-                      className="clay-pill px-2.5 py-0.5 text-[10.5px] font-semibold text-primary cursor-pointer"
-                    >
-                      {tc.tabLabel}
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  disabled={running || plainTextDocMode}
-                  onClick={() => handleRun(false)}
-                  className="clay-btn-teal px-3 py-1 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
-                >
-                  <Play className="w-3 h-3" />
-                  <span>Run &amp; Compare Output</span>
-                </button>
-              </div>
-            )}
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={running || plainTextDocMode}
+                onClick={() => handleRun(false)}
+                className="clay-btn-teal px-3 py-1 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-40"
+              >
+                <Play className="w-3 h-3" />
+                <span>Run &amp; Compare All 3 Cases</span>
+              </button>
+            </div>
           </div>
         )}
 
         {/* Tab 2: Testcases + Run Result Comparison (Your Output vs Expected Output) */}
         {bottomTab === 'result' && (
           <div className="space-y-3.5 text-xs">
-            {/* 3 Core Testcase Tabs: Happy Path | Scale / Tie Check | Production Edge Cases */}
-            {coreTestCases.length > 0 && (
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {coreTestCases.map((tc, i) => (
-                    <button
-                      key={i}
-                      type="button"
-                      onClick={() => setActiveCaseIdx(i)}
-                      className={`px-2.5 py-1 text-[11px] font-bold cursor-pointer ${
-                        activeCaseIdx === i ? 'clay-btn-teal' : 'clay-pill text-primary'
-                      }`}
-                    >
-                      {tc.tabLabel}
-                    </button>
-                  ))}
-                </div>
-                {activeCase && (
-                  <span className="text-[11px] text-muted">
-                    {renderCleanText(activeCase.description)}
-                  </span>
-                )}
-              </div>
-            )}
-
             {activeCase && !sqlResult && !pyResult && (
               <div className="clay-inset p-3.5 space-y-2">
-                <div className="font-bold text-primary">{activeCase.name}</div>
+                <div className="font-bold text-primary">{activeCase.tabLabel}</div>
                 <p className="text-muted">{renderCleanText(activeCase.description)}</p>
                 {activeCase.inputExpr && (
                   <div className="rounded-xl border border-subtle bg-card/75 p-2.5 font-mono text-[11px] space-y-1">
@@ -1073,8 +1392,8 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                   </div>
                 )}
                 <p className="text-[11px] text-muted">
-                  Click <strong>Run</strong> above to execute against live in-browser{' '}
-                  {isSql ? 'SQLite WASM tables' : 'Python unit tests'}, or{' '}
+                  Click <strong>Run</strong> above to execute against all 3 live in-browser{' '}
+                  {isSql ? 'SQLite WASM fixtures' : 'Python unit tests'}, or{' '}
                   <strong>Submit</strong> to record completion.
                 </p>
               </div>
@@ -1097,72 +1416,113 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                     SQLite Error: {sqlResult.error}
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-start">
-                    {/* Your Query Output */}
-                    <div className="clay-inset p-3 space-y-2">
-                      <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="font-bold uppercase tracking-wider text-accent">
-                          Your Query Output ({sqlResult.rows.length} rows)
-                        </span>
-                        {sqlColumnMatchInfo && (
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              sqlColumnMatchInfo.colsMatch && sqlColumnMatchInfo.rowCountMatch
-                                ? 'badge-easy'
-                                : 'badge-medium'
-                            }`}
-                          >
-                            {sqlColumnMatchInfo.colsMatch
-                              ? sqlColumnMatchInfo.rowCountMatch
-                                ? 'Columns & Rows Match'
-                                : 'Columns Match'
-                              : 'Check Column Names'}
+                  <>
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-start">
+                      {/* Your Query Output */}
+                      <div className="clay-inset p-3 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <span className="font-bold uppercase tracking-wider text-accent">
+                            Your Output ({displayedSqlRows.length} rows)
                           </span>
+                          {activeSqlComparison ? (
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                activeSqlComparison.passed ? 'badge-easy' : 'badge-hard'
+                              }`}
+                            >
+                              {activeSqlComparison.statusLabel}
+                            </span>
+                          ) : (
+                            <span className="px-2 py-0.5 rounded-full text-[10px] font-bold badge-medium">
+                              Dialect Assertions Checked
+                            </span>
+                          )}
+                        </div>
+                        <CompactClayTable
+                          table={{
+                            tableName: `Actual (${activeCase.tabLabel})`,
+                            columns: displayedSqlCols.length > 0 ? displayedSqlCols : ['result'],
+                            rows: displayedSqlRows.slice(0, 15),
+                          }}
+                          accentTone="actual"
+                        />
+                      </div>
+
+                      {/* Expected Output Reference */}
+                      <div className="clay-inset p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                            Expected Output ({displayedSqlExpectedTable?.rows.length ?? 0} rows)
+                          </span>
+                          <span className="font-mono text-muted tabular-nums">
+                            {sqlResult.executionMs} ms
+                          </span>
+                        </div>
+                        {displayedSqlExpectedTable ? (
+                          <CompactClayTable
+                            table={displayedSqlExpectedTable}
+                            accentTone="expected"
+                          />
+                        ) : (
+                          <div className="rounded-xl border border-subtle bg-card/75 p-2.5 text-[11px] text-muted">
+                            Validated against SQL structural &amp; schema assertions below.
+                          </div>
                         )}
                       </div>
-                      <CompactClayTable
-                        table={{
-                          tableName: 'Actual Output',
-                          columns: sqlResult.columns.length > 0 ? sqlResult.columns : ['result'],
-                          rows: sqlResult.rows.slice(0, 15),
-                        }}
-                        accentTone="actual"
-                      />
                     </div>
 
-                    {/* Expected Output Reference */}
-                    <div className="clay-inset p-3 space-y-2">
-                      <div className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
-                          Expected Output
-                        </span>
-                        <span className="font-mono text-muted tabular-nums">
-                          {sqlResult.executionMs} ms
-                        </span>
-                      </div>
-                      {ioPreview.expectedOutputTable ? (
-                        <CompactClayTable
-                          table={ioPreview.expectedOutputTable}
-                          accentTone="expected"
-                        />
-                      ) : (
-                        <div className="rounded-xl border border-subtle bg-card/75 p-2.5 text-[11px] text-muted">
-                          Validated against SQL test assertions below.
+                    {/* Explicit Cell-by-Cell Diff Breakdown when Mismatched */}
+                    {activeSqlComparison && !activeSqlComparison.passed && activeSqlComparison.diffs.length > 0 && (
+                      <div className="clay-inset p-3 space-y-2 border border-rose-500/35">
+                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                          <span className="font-bold text-danger">
+                            Actual vs Expected Diff Breakdown ({activeSqlComparison.diffCount} mismatch
+                            {activeSqlComparison.diffCount === 1 ? '' : 'es'})
+                          </span>
+                          <span className="font-mono text-[10.5px] text-muted">
+                            {activeSqlComparison.detail}
+                          </span>
                         </div>
-                      )}
-                    </div>
-                  </div>
+                        <div className="overflow-x-auto rounded-lg border border-subtle bg-card/75">
+                          <table className="w-full text-left font-mono text-[10.5px] tabular-nums">
+                            <thead>
+                              <tr className="border-b border-subtle text-muted bg-secondary/40">
+                                <th className="px-2.5 py-1">Row</th>
+                                <th className="px-2.5 py-1">Column</th>
+                                <th className="px-2.5 py-1">Actual Value</th>
+                                <th className="px-2.5 py-1">Expected Value</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-subtle/60">
+                              {activeSqlComparison.diffs.slice(0, 8).map((d, idx) => (
+                                <tr key={idx}>
+                                  <td className="px-2.5 py-1 font-bold text-primary">#{d.rowIndex + 1}</td>
+                                  <td className="px-2.5 py-1 text-accent">{d.colName}</td>
+                                  <td className="px-2.5 py-1 text-danger font-semibold">{d.actualValue}</td>
+                                  <td className="px-2.5 py-1 text-emerald-700 dark:text-emerald-400 font-semibold">
+                                    {d.expectedValue}
+                                  </td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    )}
+                  </>
                 )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
                   {sqlResult.testResults.map((t, idx) => (
-                    <div
+                    <button
                       key={idx}
-                      className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl ${
+                      type="button"
+                      onClick={() => setActiveCaseIdx(idx as 0 | 1 | 2)}
+                      className={`text-left flex flex-col gap-1 px-3 py-2 rounded-xl cursor-pointer transition-all ${
                         t.passed ? 'badge-easy' : 'badge-hard animate-shake'
-                      }`}
+                      } ${activeCaseIdx === idx ? 'ring-2 ring-accent/60' : ''}`}
                     >
-                      <span className="flex items-center gap-1.5 font-semibold min-w-0 truncate">
+                      <span className="flex items-center gap-1.5 font-semibold min-w-0">
                         {t.passed ? (
                           <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                         ) : (
@@ -1170,10 +1530,10 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                         )}
                         <span className="truncate">{t.name}</span>
                       </span>
-                      <span className="font-mono text-[10.5px] shrink-0">
+                      <span className="font-mono text-[10.5px] opacity-90 line-clamp-2">
                         {renderCleanText(t.detail)}
                       </span>
-                    </div>
+                    </button>
                   ))}
                 </div>
               </div>
@@ -1213,6 +1573,9 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
                           </span>
                           <span>{t.passed ? 'Passed' : 'Wrong Answer'}</span>
                         </div>
+                        {t.detail && (
+                          <div className="text-[11px] font-mono opacity-90">{renderCleanText(t.detail)}</div>
+                        )}
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-2 font-mono text-[11px] bg-card/75 text-primary p-2 rounded-xl">
                           <div className="truncate" title={matchedCase?.inputExpr || ''}>
                             <span className="text-muted">Input: </span>

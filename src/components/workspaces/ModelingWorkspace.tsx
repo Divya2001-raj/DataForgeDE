@@ -5,7 +5,9 @@ import { reviewSchema } from '../../services/geminiAiService';
 import { CelebrationBurst } from '../visuals/CelebrationAndBadges';
 import { FollowUpsSection } from './FollowUpsSection';
 import { SolveIOComparisonCard } from './SolveIOComparisonCard';
+import { SixPillarRubricPanel } from './SixPillarRubricPanel';
 import { buildQuestionIOPreview } from '../../utils/expectedOutputBuilder';
+import { evaluateModelingSixPillars } from '../../utils/rubricEvaluator';
 import { renderCleanText } from '../CleanFormattedText';
 import { Code2, Copy, Link2, Plus, RefreshCw, Rocket, Trash2 } from 'lucide-react';
 
@@ -207,6 +209,15 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
   };
 
   const ioPreview = useMemo(() => buildQuestionIOPreview(question), [question]);
+  const sixPillarRubric = useMemo(
+    () =>
+      evaluateModelingSixPillars({
+        tables,
+        relations,
+        ddl: generatedDdl,
+      }),
+    [tables, relations, generatedDdl]
+  );
 
   return (
     <div className="space-y-4">
@@ -608,12 +619,13 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
                     Schema Grade: {reviewResult.verdict}
                   </span>
                   <span className="font-mono font-bold text-sm text-accent tabular-nums">
-                    {reviewResult.score}/100
+                    {reviewResult.score}/100 · {sixPillarRubric.coveredCount}/6 Pillars
                   </span>
                 </div>
                 <p className="text-primary/85">
                   <strong>Grain Check:</strong> {renderCleanText(reviewResult.grainCheck)}
                 </p>
+                <SixPillarRubricPanel summary={sixPillarRubric} compact />
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <div className="font-semibold text-[#10B981]">Strengths</div>
@@ -672,13 +684,15 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
       )}
       </div>
 
+      <SixPillarRubricPanel summary={sixPillarRubric} />
+
       <SolveIOComparisonCard
         ioPreview={ioPreview}
         evaluationSummary={
           reviewResult
             ? {
-                passed: Number(reviewResult.score) >= 65,
-                label: `${reviewResult.verdict} · ${reviewResult.score}/100`,
+                passed: Number(reviewResult.score) >= 65 && sixPillarRubric.coveredCount >= 4,
+                label: `${reviewResult.verdict} · ${reviewResult.score}/100 · ${sixPillarRubric.coveredCount}/6 Pillars`,
                 detail: reviewResult.grainCheck,
               }
             : null
