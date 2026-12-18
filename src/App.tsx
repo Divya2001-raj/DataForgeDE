@@ -147,6 +147,7 @@ import { IdeWorkspace } from './components/workspaces/IdeWorkspace';
 import { ArchitectureWorkspace } from './components/workspaces/ArchitectureWorkspace';
 import { ModelingWorkspace } from './components/workspaces/ModelingWorkspace';
 import { ConceptualWorkspace } from './components/workspaces/ConceptualWorkspace';
+import { ProgressiveChainBar } from './components/workspaces/ProgressiveChainBar';
 import { AnimatedConceptDiagram } from './components/visuals/AnimatedConceptDiagram';
 import {
   buildFivePartQuestionAnatomy,
@@ -3837,65 +3838,80 @@ export default function App() {
                           </div>
                         </div>
 
-                        {/* Connected Domain Project Arc Stepper Bar */}
-                        <div className="clay-card px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                          <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                            <span className="font-extrabold text-accent whitespace-nowrap">
-                              Connected Chain · {activeArcResolution.arc.domain.shortLabel}:
-                            </span>
-                            {activeArcResolution.steps.map((step, sIdx) => {
-                              const isCurrent = sIdx === activeArcResolution.activeStepIndex;
-                              const isStepSolved = solvedSet.has(step.question.id);
-                              return (
-                                <React.Fragment key={`ws-arc-step-${step.stepNumber}`}>
-                                  {sIdx > 0 && (
-                                    <span className="text-muted font-bold" aria-hidden="true">
-                                      →
-                                    </span>
-                                  )}
-                                  <button
-                                    type="button"
-                                    disabled={isMockLocked || isCurrent}
-                                    onClick={() =>
-                                      openQuestionInWorkspace(step.question, {
-                                        preserveBankScroll: true,
-                                        sourceTab: workspaceReturnTab,
-                                      })
-                                    }
-                                    title={`${step.discipline}: ${step.question.title}`}
-                                    className={`px-2.5 py-1 rounded-full font-bold inline-flex items-center gap-1 transition-all whitespace-nowrap ${
-                                      isCurrent
-                                        ? 'clay-btn-coral cursor-default'
-                                        : 'clay-pill text-primary hover:text-accent cursor-pointer disabled:opacity-50'
-                                    }`}
-                                  >
-                                    <span>
-                                      Step {step.stepNumber} ({step.shortTag})
-                                    </span>
-                                    {isStepSolved && !isCurrent && (
-                                      <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                        {/* Progressive Difficulty Layering Stepper (or fallback Connected Domain Project Arc) */}
+                        {activeQuestion.progressiveChain ? (
+                          <ProgressiveChainBar
+                            question={activeQuestion}
+                            allQuestions={ALL_QUESTIONS}
+                            solvedIds={solvedSet}
+                            disabled={isMockLocked}
+                            onSelectQuestion={(targetQ) =>
+                              openQuestionInWorkspace(targetQ, {
+                                preserveBankScroll: true,
+                                sourceTab: workspaceReturnTab,
+                              })
+                            }
+                          />
+                        ) : (
+                          <div className="clay-card px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                              <span className="font-extrabold text-accent whitespace-nowrap">
+                                Connected Chain · {activeArcResolution.arc.domain.shortLabel}:
+                              </span>
+                              {activeArcResolution.steps.map((step, sIdx) => {
+                                const isCurrent = sIdx === activeArcResolution.activeStepIndex;
+                                const isStepSolved = solvedSet.has(step.question.id);
+                                return (
+                                  <React.Fragment key={`ws-arc-step-${step.stepNumber}`}>
+                                    {sIdx > 0 && (
+                                      <span className="text-muted font-bold" aria-hidden="true">
+                                        →
+                                      </span>
                                     )}
-                                  </button>
-                                </React.Fragment>
-                              );
-                            })}
+                                    <button
+                                      type="button"
+                                      disabled={isMockLocked || isCurrent}
+                                      onClick={() =>
+                                        openQuestionInWorkspace(step.question, {
+                                          preserveBankScroll: true,
+                                          sourceTab: workspaceReturnTab,
+                                        })
+                                      }
+                                      title={`${step.discipline}: ${step.question.title}`}
+                                      className={`px-2.5 py-1 rounded-full font-bold inline-flex items-center gap-1 transition-all whitespace-nowrap ${
+                                        isCurrent
+                                          ? 'clay-btn-coral cursor-default'
+                                          : 'clay-pill text-primary hover:text-accent cursor-pointer disabled:opacity-50'
+                                      }`}
+                                    >
+                                      <span>
+                                        Step {step.stepNumber} ({step.shortTag})
+                                      </span>
+                                      {isStepSolved && !isCurrent && (
+                                        <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                                      )}
+                                    </button>
+                                  </React.Fragment>
+                                );
+                              })}
+                            </div>
+                            {activeArcResolution.nextStep && !isMockLocked && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openQuestionInWorkspace(activeArcResolution.nextStep!.question, {
+                                    preserveBankScroll: true,
+                                    sourceTab: workspaceReturnTab,
+                                  })
+                                }
+                                className="clay-pill px-2.5 py-1 text-[10.5px] font-bold text-accent hover:text-primary inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                              >
+                                <span>Next in Chain</span>
+                                <ChevronRight className="w-3 h-3" />
+                              </button>
+                            )}
                           </div>
-                          {activeArcResolution.nextStep && !isMockLocked && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                openQuestionInWorkspace(activeArcResolution.nextStep!.question, {
-                                  preserveBankScroll: true,
-                                  sourceTab: workspaceReturnTab,
-                                })
-                              }
-                              className="clay-pill px-2.5 py-1 text-[10.5px] font-bold text-accent hover:text-primary inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                            >
-                              <span>Next in Chain</span>
-                              <ChevronRight className="w-3 h-3" />
-                            </button>
-                          )}
-                        </div>
+                        )}
 
                         {/* 45-Min Timed Mock Live Control Bar / Post-Mock Scorecard */}
                         {timedMockSession?.active && !timedMockSession.finished && (

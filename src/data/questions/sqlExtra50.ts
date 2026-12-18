@@ -112,7 +112,7 @@ export const SQL_EXTRA_50_SEEDS: QuestionSeed[] = [
   {
     title: 'Preserve Zero-Revenue Customers via LEFT JOIN ON Filter Placement',
     company: 'Google',
-    difficulty: 'Easy',
+    difficulty: 'Medium',
     concept: 'Window Frames & Sessionization',
     tags: ['LEFT JOIN', 'ON vs WHERE', 'COALESCE'],
     datasetId: 'ecommerce_orders',
@@ -265,7 +265,7 @@ export const SQL_EXTRA_50_SEEDS: QuestionSeed[] = [
   {
     title: 'Detect Duplicate Natural Keys Before Running Warehouse MERGE',
     company: 'Databricks',
-    difficulty: 'Easy',
+    difficulty: 'Medium',
     concept: 'dbt Incremental & Snapshots',
     tags: ['MERGE Safety', 'HAVING COUNT', 'Data Quality'],
     datasetId: 'ad_events_stream',
@@ -340,7 +340,7 @@ export const SQL_EXTRA_50_SEEDS: QuestionSeed[] = [
   {
     title: 'Compare Ad Channels Using Zero-Safe Conversion Value per Click',
     company: 'Meta',
-    difficulty: 'Easy',
+    difficulty: 'Medium',
     concept: 'Window Frames & Sessionization',
     tags: ['NULLIF', 'Channel ROI', 'LEFT JOIN'],
     datasetId: 'ad_events_stream',

@@ -9,7 +9,7 @@ const SNOWFLAKE_EXTRA: Array<[string, string, 'Easy' | 'Medium' | 'Hard', string
   ['Cortex AI COMPLETE & EMBED_TEXT_768 SQL Pipeline Over Governed Support Logs', 'Snowflake', 'Medium', 'rag_telemetry'],
   ['Automatic Clustering Credit Burn Diagnosis & Clustering Depth Optimization', 'Snowflake', 'Hard', 'cloud_billing_usage'],
   ['Search Optimization Service vs Clustering Keys for Selective Point Lookups', 'Stripe', 'Medium', 'ecommerce_orders'],
-  ['Zero-Copy Cloning & Time Travel Storage Cost Mechanics During Dev Refresh', 'Airbnb', 'Easy', 'ecommerce_orders'],
+  ['Zero-Copy Cloning & Time Travel Storage Cost Mechanics During Dev Refresh', 'Airbnb', 'Easy', 'cloud_billing_usage'],
   ['Virtual Warehouse Multi-Cluster Scaling (Standard vs Economy) Under BI Concurrency', 'Snowflake', 'Medium', 'cloud_billing_usage'],
   ['Preventing Query Spill to Remote Storage (S3/GCS) in Large Hash Joins', 'Netflix', 'Hard', 'ad_events_stream'],
   ['Row Access Policies & Dynamic Data Masking Pushdown Without Performance Regression', 'Snowflake', 'Medium', 'ecommerce_orders'],
@@ -18,7 +18,7 @@ const SNOWFLAKE_EXTRA: Array<[string, string, 'Easy' | 'Medium' | 'Hard', string
   ['Result Cache, Local Disk Warehouse Cache & Remote Storage Cache Hierarchy', 'Snowflake', 'Easy', 'cloud_billing_usage'],
   ['Implementing Idempotent MERGE Into Target Partition Without Full Table Lock', 'Stripe', 'Medium', 'ecommerce_orders'],
   ['Handling Semi-Structured VARIANT JSON Schema Evolution With FLATTEN & Schema Detection', 'Uber', 'Medium', 'rag_telemetry'],
-  ['Snowpipe Auto-Ingest via SQS/PubSub Event Notifications vs Copy Into Batch', 'Amazon', 'Easy', 'ad_events_stream'],
+  ['Snowpipe Auto-Ingest via SQS/PubSub Event Notifications vs Copy Into Batch', 'Amazon', 'Medium', 'ad_events_stream'],
   ['Cross-Cloud Data Sharing & Clean Rooms Without Data Movement Egress', 'Snowflake', 'Medium', 'ecommerce_orders'],
   ['Query Acceleration Service (QAS) Eligibility & Outlier Scan Offloading', 'Snowflake', 'Medium', 'cloud_billing_usage'],
   ['Account Usage Metering Views to Catch Runaway Unbounded Cross Joins', 'Google', 'Easy', 'cloud_billing_usage'],
@@ -100,7 +100,7 @@ const SNOWFLAKE_SEEDS: QuestionSeed[] = [
   ...SNOWFLAKE_MORE.map((title, i) => ({
     title,
     company: ['Snowflake', 'Google', 'Stripe', 'Netflix', 'Databricks', 'Airbnb'][i % 6],
-    difficulty: (i % 4 === 0 ? 'Hard' : i % 3 === 0 ? 'Easy' : 'Medium') as 'Easy' | 'Medium' | 'Hard',
+    difficulty: (i % 4 === 0 ? 'Hard' : 'Medium') as 'Easy' | 'Medium' | 'Hard',
     datasetId: i % 3 === 0 ? 'rag_telemetry' : i % 2 === 0 ? 'cloud_billing_usage' : 'ecommerce_orders',
     concept: 'Snowflake Micro-Partitions & Cortex AI',
     tags: ['Snowflake', 'Warehouse Tuning'],
@@ -134,6 +134,38 @@ const SNOWFLAKE_SEEDS: QuestionSeed[] = [
     concept: 'Snowflake Micro-Partitions & Cortex AI',
     tags: ['Snowflake', 'Cortex AI', 'SQL'],
   })),
+  {
+    title: 'Total Warehouse Spend Per Project (Snowflake Basics)',
+    company: 'Snowflake',
+    difficulty: 'Easy',
+    datasetId: 'cloud_billing_usage',
+    concept: 'Warehouse Aggregation Basics',
+    tags: ['Snowflake', 'SQL', 'Warm-Up'],
+    goalSummary: 'Sum cloud warehouse spend per project using a single billing table.',
+    prompt: 'From gcp_billing_export, calculate total cost_usd per project_id rounded to 2 decimals, ordered by total_cost DESC.',
+    starterCode: `SELECT\n  project_id,\n  ROUND(SUM(COALESCE(cost_usd, 0)), 2) AS total_cost\nFROM gcp_billing_export\nGROUP BY project_id\nORDER BY total_cost DESC;`,
+    solutionCode: `SELECT\n  project_id,\n  ROUND(SUM(COALESCE(cost_usd, 0)), 2) AS total_cost\nFROM gcp_billing_export\nGROUP BY project_id\nORDER BY total_cost DESC;`,
+    testCases: [
+      { name: 'Testcase 1: Happy Path', description: 'Sums total spend per project', checkSqlContains: ['GROUP BY', 'SUM'] },
+      { name: 'Testcase 2: NULL / Empty Check', description: 'Handles NULL costs cleanly', checkSqlContains: ['COALESCE'] },
+    ],
+  },
+  {
+    title: 'Count Orders By Status on Single Staging Table',
+    company: 'Snowflake',
+    difficulty: 'Easy',
+    datasetId: 'easy_store_orders',
+    concept: 'Basic Grouping & Counting',
+    tags: ['Snowflake', 'SQL', 'Warm-Up'],
+    goalSummary: 'Count how many store orders fall into each order status.',
+    prompt: 'Using simple_orders, return status and order_count sorted by order_count DESC, status ASC.',
+    starterCode: `SELECT\n  status,\n  COUNT(*) AS order_count\nFROM simple_orders\nGROUP BY status\nORDER BY order_count DESC, status ASC;`,
+    solutionCode: `SELECT\n  status,\n  COUNT(*) AS order_count\nFROM simple_orders\nGROUP BY status\nORDER BY order_count DESC, status ASC;`,
+    testCases: [
+      { name: 'Testcase 1: Happy Path', description: 'Counts orders by status cleanly', checkSqlContains: ['COUNT', 'GROUP BY'] },
+      { name: 'Testcase 2: NULL / Empty Check', description: 'Returns 0 rows cleanly on empty table', checkSqlContains: ['SELECT'] },
+    ],
+  }
 ];
 
 // Track 6: Databricks & Delta Lake (100 Authentic Tier-1 Questions)
@@ -240,14 +272,48 @@ const DATABRICKS_TITLES: string[] = [
   'Benchmarking Liquid Clustering Query Pruning Against Z-Order on 50TB Tables',
 ];
 
-const DATABRICKS_SEEDS: QuestionSeed[] = DATABRICKS_TITLES.map((title, i) => ({
-  title,
-  company: ['Databricks', 'Google', 'Uber', 'Netflix', 'Meta', 'Stripe'][i % 6],
-  difficulty: (i % 4 === 0 ? 'Hard' : i % 3 === 0 ? 'Easy' : 'Medium') as 'Easy' | 'Medium' | 'Hard',
-  datasetId: i % 2 === 0 ? 'ecommerce_orders' : 'ad_events_stream',
-  concept: 'Delta Lake ACID & Liquid Clustering',
-  tags: ['Databricks', 'Delta Lake', 'Lakehouse'],
-}));
+const DATABRICKS_SEEDS: QuestionSeed[] = [
+  ...DATABRICKS_TITLES.map((title, i) => ({
+    title,
+    company: ['Databricks', 'Google', 'Uber', 'Netflix', 'Meta', 'Stripe'][i % 6],
+    difficulty: (i % 4 === 0 ? 'Hard' : 'Medium') as 'Easy' | 'Medium' | 'Hard',
+    datasetId: i % 2 === 0 ? 'ecommerce_orders' : 'ad_events_stream',
+    concept: 'Delta Lake ACID & Liquid Clustering',
+    tags: ['Databricks', 'Delta Lake', 'Lakehouse'],
+  })),
+  {
+    title: 'Filter Completed Delta Lake Orders by Product',
+    company: 'Databricks',
+    difficulty: 'Easy',
+    datasetId: 'easy_store_orders',
+    concept: 'Delta Table Filtering Basics',
+    tags: ['Databricks', 'Delta Lake', 'Warm-Up'],
+    goalSummary: 'Sum completed order amounts for each product in a simple orders table.',
+    prompt: 'Query simple_orders for rows where status equals COMPLETED and return product and total_revenue sorted highest first.',
+    starterCode: `SELECT\n  product,\n  ROUND(SUM(COALESCE(amount, 0)), 2) AS total_revenue\nFROM simple_orders\nWHERE status = 'COMPLETED'\nGROUP BY product\nORDER BY total_revenue DESC;`,
+    solutionCode: `SELECT\n  product,\n  ROUND(SUM(COALESCE(amount, 0)), 2) AS total_revenue\nFROM simple_orders\nWHERE status = 'COMPLETED'\nGROUP BY product\nORDER BY total_revenue DESC;`,
+    testCases: [
+      { name: 'Testcase 1: Happy Path', description: 'Sums completed product revenue cleanly', checkSqlContains: ['WHERE', 'GROUP BY'] },
+      { name: 'Testcase 2: NULL / Empty Check', description: 'Handles NULL amounts with COALESCE', checkSqlContains: ['SUM'] },
+    ],
+  },
+  {
+    title: 'Total Ad Clicks Per Channel in Lakehouse Table',
+    company: 'Databricks',
+    difficulty: 'Easy',
+    datasetId: 'easy_ad_summary',
+    concept: 'Basic Two-Table Aggregation',
+    tags: ['Databricks', 'SQL', 'Warm-Up'],
+    goalSummary: 'Sum total clicks across each marketing channel.',
+    prompt: 'Join simple_campaigns and simple_ad_events to return channel and total_clicks ordered from highest to lowest.',
+    starterCode: `SELECT\n  c.channel,\n  COALESCE(SUM(e.clicks), 0) AS total_clicks\nFROM simple_campaigns c\nLEFT JOIN simple_ad_events e ON c.campaign_id = e.campaign_id\nGROUP BY c.channel\nORDER BY total_clicks DESC;`,
+    solutionCode: `SELECT\n  c.channel,\n  COALESCE(SUM(e.clicks), 0) AS total_clicks\nFROM simple_campaigns c\nLEFT JOIN simple_ad_events e ON c.campaign_id = e.campaign_id\nGROUP BY c.channel\nORDER BY total_clicks DESC;`,
+    testCases: [
+      { name: 'Testcase 1: Happy Path', description: 'Aggregates clicks per channel cleanly', checkSqlContains: ['JOIN', 'GROUP BY'] },
+      { name: 'Testcase 2: NULL / Empty Check', description: 'Handles empty events cleanly', checkSqlContains: ['COALESCE'] },
+    ],
+  },
+];
 
 // Track 7: Multi-Cloud Architecture — GCP, AWS & Azure (100 Authentic Tier-1 Questions)
 const CLOUD_TITLES: string[] = [
@@ -495,11 +561,51 @@ const CLOUD_SEEDS: QuestionSeed[] = [
   ...CLOUD_TITLES.map((title, i) => ({
     title,
     company: ['Google', 'Amazon', 'Microsoft', 'Snowflake', 'Databricks', 'Stripe'][i % 6],
-    difficulty: (i % 3 === 0 ? 'Hard' : i % 4 === 0 ? 'Easy' : 'Medium') as 'Easy' | 'Medium' | 'Hard',
+    difficulty: (i % 3 === 0 ? 'Hard' : 'Medium') as 'Easy' | 'Medium' | 'Hard',
     concept: 'BigQuery Slot Reservations & Clustering',
     tags: [title.includes('AWS') ? 'AWS' : title.includes('Azure') ? 'Azure' : 'GCP', 'Architecture'],
   })),
   ...CLOUD_CONSULTING_SEEDS,
+  {
+    title: 'Simple Cloud Storage CSV to BigQuery Daily Load Pipeline',
+    company: 'Google',
+    difficulty: 'Easy',
+    concept: 'Batch Cloud Ingestion Basics',
+    tags: ['Cloud Storage', 'BigQuery', 'Warm-Up'],
+    goalSummary: 'Connect daily CSV files in Cloud Storage to a partitioned BigQuery analytics table.',
+    architectureSpec: {
+      scenario: 'Every morning at 6 AM, a partner uploads yesterday’s orders CSV file into a Cloud Storage bucket. Analysts want it queryable in BigQuery.',
+      task: 'Design a simple 3-step batch flow moving the file from Cloud Storage into a clean BigQuery table.',
+      scaleConstraints: ['Once-daily scheduled batch (~50 MB CSV)'],
+      approachGuide: [
+        '1. Land daily CSV files in a Cloud Storage raw bucket.',
+        '2. Trigger a scheduled BigQuery Load job or Cloud Scheduler job.',
+        '3. Write clean rows into a date-partitioned BigQuery table.',
+      ],
+      hints: ['No streaming broker or Kafka cluster is needed for a once-a-day CSV file.'],
+      recommendedComponents: ['Cloud Storage', 'Cloud Scheduler', 'BigQuery Table'],
+    },
+  },
+  {
+    title: 'Basic Pub/Sub Event Stream to BigQuery Analytics Table',
+    company: 'Google',
+    difficulty: 'Easy',
+    concept: 'Streaming Ingestion Basics',
+    tags: ['Pub/Sub', 'BigQuery', 'Warm-Up'],
+    goalSummary: 'Stream JSON app events from Pub/Sub into a BigQuery analytics table with a dead-letter topic.',
+    architectureSpec: {
+      scenario: 'A web backend publishes signup JSON events to Cloud Pub/Sub and wants them queryable in BigQuery within a minute.',
+      task: 'Connect Pub/Sub to BigQuery cleanly using managed subscriptions and a dead-letter fallback.',
+      scaleConstraints: ['Steady ~1,000 events/minute', 'Bad JSON payloads routed to a Dead-Letter Topic'],
+      approachGuide: [
+        '1. Receive JSON events in a Cloud Pub/Sub topic.',
+        '2. Configure a Pub/Sub BigQuery Subscription (or simple Dataflow template).',
+        '3. Attach a Dead-Letter Topic so malformed JSON never blocks valid events.',
+      ],
+      hints: ['Keep the pipeline to 3–4 simple managed blocks without complex custom windowing.'],
+      recommendedComponents: ['Cloud Pub/Sub', 'BigQuery Subscription', 'BigQuery Table', 'Dead-Letter Topic'],
+    },
+  },
 ];
 
 // Track 8: Geospatial & Petabyte-Scale Data (100 Authentic Tier-1 Questions)
@@ -606,13 +712,54 @@ const GEOSPATIAL_TITLES: string[] = [
   'End-to-End Google Maps / Mobility Geospatial Data Platform Architecture Review',
 ];
 
-const GEOSPATIAL_SEEDS: QuestionSeed[] = GEOSPATIAL_TITLES.map((title, i) => ({
-  title,
-  company: ['Google', 'Uber', 'Airbnb', 'Amazon', 'Apple', 'Databricks'][i % 6],
-  difficulty: (i % 3 === 0 ? 'Hard' : i % 5 === 0 ? 'Easy' : 'Medium') as 'Easy' | 'Medium' | 'Hard',
-  concept: 'S2 & H3 Spatial Indexing',
-  tags: ['Geospatial', i % 2 === 0 ? 'H3 / S2' : 'BigQuery GIS', 'PB-Scale'],
-}));
+const GEOSPATIAL_SEEDS: QuestionSeed[] = [
+  ...GEOSPATIAL_TITLES.map((title, i) => ({
+    title,
+    company: ['Google', 'Uber', 'Airbnb', 'Amazon', 'Apple', 'Databricks'][i % 6],
+    difficulty: (i % 3 === 0 ? 'Hard' : 'Medium') as 'Easy' | 'Medium' | 'Hard',
+    concept: 'S2 & H3 Spatial Indexing',
+    tags: ['Geospatial', i % 2 === 0 ? 'H3 / S2' : 'BigQuery GIS', 'PB-Scale'],
+  })),
+  {
+    title: 'City-Level Completed Ride Summary (No Spatial Indexing Needed)',
+    company: 'Uber',
+    difficulty: 'Easy',
+    workspaceType: 'ide',
+    language: 'sql',
+    datasetId: 'easy_city_trips',
+    concept: 'City Grouping Basics',
+    tags: ['Geospatial', 'SQL', 'Warm-Up'],
+    goalSummary: 'Group completed rides by city name to compute trip count and average fare.',
+    prompt: 'Group city_trips by city to return completed trip_count and avg_fare rounded to 2 decimal places.',
+    starterCode: `-- Group completed rides by city\nSELECT\n  city\nFROM city_trips;`,
+    solutionCode: `SELECT\n  city,\n  COUNT(*) AS trip_count,\n  ROUND(AVG(fare_usd), 2) AS avg_fare\nFROM city_trips\nWHERE status = 'COMPLETED'\nGROUP BY city\nORDER BY trip_count DESC;`,
+    testCases: [
+      { name: 'Testcase 1: Happy Path', description: 'Summarizes completed trips by city', checkSqlContains: ['GROUP BY', 'AVG'] },
+      { name: 'Testcase 2: NULL / Empty Check', description: 'Handles NULL fares cleanly', checkSqlContains: ['WHERE'] },
+    ],
+  },
+  {
+    title: 'Store Latitude/Longitude Events in a Clean Spatial Pipeline',
+    company: 'Google',
+    difficulty: 'Easy',
+    workspaceType: 'architecture',
+    concept: 'Geospatial Ingestion Basics',
+    tags: ['Geospatial', 'Coordinates', 'Warm-Up'],
+    goalSummary: 'Design a simple flow that validates latitude/longitude coordinates and loads valid points into BigQuery.',
+    architectureSpec: {
+      scenario: 'Delivery vans send GPS pings (vehicle_id, lat, lon, ping_ts) once a minute and you want to filter out missing coordinates before saving to BigQuery.',
+      task: 'Outline a 3-step location ingestion pipeline that checks coordinate ranges (-90..90 lat, -180..180 lon) and stores clean points.',
+      scaleConstraints: ['Low-volume fleet pings (~500 vehicles)'],
+      approachGuide: [
+        '1. Receive JSON GPS pings in a stream or bucket.',
+        '2. Filter out invalid NULL or out-of-range coordinates.',
+        '3. Write clean GEOGRAPHY points into a BigQuery table.',
+      ],
+      hints: ['Focus on clean coordinate validation before introducing H3/S2 spatial grid partitioning.'],
+      recommendedComponents: ['GPS Stream', 'Coordinate Validator', 'BigQuery GIS Table'],
+    },
+  },
+];
 
 export const TRACKS_5_TO_8_QUESTIONS: Question[] = [
   ...buildTrackQuestions('snowflake', 'ide', 'sql', 'ecommerce_orders', SNOWFLAKE_SEEDS),

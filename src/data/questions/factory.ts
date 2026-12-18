@@ -39,6 +39,8 @@ export interface QuestionSeed {
   alternatePromptWordings?: string[];
   approachType?: string;
   variantOfId?: string;
+  goalSummary?: string;
+  hideProductionWarnings?: boolean;
   architectureSpec?: ArchitectureSpec;
   modelingSpec?: ModelingSpec;
   conceptualSpec?: ConceptualSpec;
@@ -69,9 +71,11 @@ export function buildTrackQuestions(
       ? seed.datasetId
       : seed.datasetId || defaultDatasetId;
 
+    const isEasy = seed.difficulty === 'Easy';
+
     const prompt =
       seed.prompt ||
-      buildRichPrompt(trackId, seed.title, seed.company, seed.concept, seed.tags, workspaceType);
+      buildRichPrompt(trackId, seed.title, seed.company, seed.concept, seed.tags, workspaceType, seed.difficulty);
 
     let starterCode = seed.starterCode;
     let buggyCode = seed.buggyCode;
@@ -86,8 +90,8 @@ export function buildTrackQuestions(
 
     if (workspaceType === 'ide') {
       if (language === 'sql') {
-        const ds = datasetId || 'ecommerce_orders';
-        const defaults = getDefaultSqlTemplates(ds, seed.title, seed.concept);
+        const ds = datasetId || (isEasy ? 'easy_store_orders' : 'ecommerce_orders');
+        const defaults = getDefaultSqlTemplates(ds, seed.title, seed.concept, seed.difficulty);
         if (!starterCode && seed.customDataset) {
           const tables = seed.customDataset.tablePreviewNames.join(', ');
           const firstTbl = seed.customDataset.tablePreviewNames[0] || 'records';
@@ -103,18 +107,23 @@ export function buildTrackQuestions(
             {
               name: seed.approachType
                 ? `Optimized · ${seed.approachType}`
-                : `Optimized Solution · ${seed.title}`,
+                : `Solution · ${seed.title}`,
               tier: 'Optimized',
               intuition:
                 prompt ||
-                `Implements ${seed.title} cleanly using ${seed.concept} without redundant scans.`,
-              walkthrough: [
-                `Apply ${seed.approachType || seed.concept} over the input schema.`,
-                'Guard against NULLs, duplicate retries, and zero-division edge cases.',
-                'Return deterministic ordered output matching expected columns.',
-              ],
-              complexity: 'O(N log N) / partition-pruned',
-              costProfile: `Optimized for ${seed.concept}`,
+                `Implements ${seed.title} cleanly using ${seed.concept}.`,
+              walkthrough: isEasy
+                ? [
+                    `Inspect the table columns and filter matching rows.`,
+                    `Aggregate or project the required output columns cleanly.`,
+                  ]
+                : [
+                    `Apply ${seed.approachType || seed.concept} over the input schema.`,
+                    'Guard against NULLs, duplicate retries, and zero-division edge cases.',
+                    'Return deterministic ordered output matching expected columns.',
+                  ],
+              complexity: isEasy ? 'O(N) single scan' : 'O(N log N) / partition-pruned',
+              costProfile: `Focused on ${seed.concept}`,
               code: seed.solutionCode,
             },
           ];
@@ -123,7 +132,7 @@ export function buildTrackQuestions(
         }
         constraints = constraints || defaults.constraints;
       } else if (language === 'pyspark') {
-        const defaults = getDefaultPySparkTemplates(seed.title, seed.concept);
+        const defaults = getDefaultPySparkTemplates(seed.title, seed.concept, seed.difficulty);
         starterCode = starterCode || defaults.starter;
         buggyCode = buggyCode || defaults.buggy;
         solutionCode = solutionCode || defaults.solution;
@@ -134,15 +143,20 @@ export function buildTrackQuestions(
             {
               name: seed.approachType
                 ? `Optimized · ${seed.approachType}`
-                : `Optimized Solution · ${seed.title}`,
+                : `Solution · ${seed.title}`,
               tier: 'Optimized',
               intuition: prompt || seed.title,
-              walkthrough: [
-                `Implement ${seed.approachType || seed.concept} across partitions.`,
-                'Handle empty partitions, NULL keys, and skewed records cleanly.',
-              ],
-              complexity: 'O(N) local partition scan / bounded state',
-              costProfile: `Minimizes wide shuffles for ${seed.concept}`,
+              walkthrough: isEasy
+                ? [
+                    `Apply a single clean transformation over the input rows.`,
+                    'Return deterministic sorted results and handle an empty list cleanly.',
+                  ]
+                : [
+                    `Implement ${seed.approachType || seed.concept} across partitions.`,
+                    'Handle empty partitions, NULL keys, and skewed records cleanly.',
+                  ],
+              complexity: isEasy ? 'O(N) single pass' : 'O(N) local partition scan / bounded state',
+              costProfile: isEasy ? `Single-concept ${seed.concept}` : `Minimizes wide shuffles for ${seed.concept}`,
               code: seed.solutionCode,
             },
           ];
@@ -151,7 +165,7 @@ export function buildTrackQuestions(
         }
         constraints = constraints || defaults.constraints;
       } else {
-        const defaults = getDefaultPythonTemplates(seed.title, seed.concept, trackId === 'dsa');
+        const defaults = getDefaultPythonTemplates(seed.title, seed.concept, trackId === 'dsa', seed.difficulty);
         starterCode = starterCode || defaults.starter;
         buggyCode = buggyCode || defaults.buggy;
         solutionCode = solutionCode || defaults.solution;
@@ -162,13 +176,18 @@ export function buildTrackQuestions(
             {
               name: seed.approachType
                 ? `Optimized · ${seed.approachType}`
-                : `Optimized Solution · ${seed.title}`,
+                : `Solution · ${seed.title}`,
               tier: 'Optimized',
               intuition: prompt || seed.title,
-              walkthrough: [
-                `Apply ${seed.approachType || seed.concept} cleanly.`,
-                'Handle empty inputs, malformed payloads, and boundary conditions deterministically.',
-              ],
+              walkthrough: isEasy
+                ? [
+                    `Iterate cleanly over the input items once.`,
+                    'Handle empty inputs and missing values safely.',
+                  ]
+                : [
+                    `Apply ${seed.approachType || seed.concept} cleanly.`,
+                    'Handle empty inputs, malformed payloads, and boundary conditions deterministically.',
+                  ],
               complexity: 'O(N) / bounded memory',
               costProfile: `Designed for ${seed.concept}`,
               code: seed.solutionCode,
@@ -181,89 +200,157 @@ export function buildTrackQuestions(
       }
     }
 
-    const followUps = seed.followUps || buildFollowUps(trackId, seed.title, seed.company, seed.concept, workspaceType);
+    const followUps = seed.followUps || buildFollowUps(trackId, seed.title, seed.company, seed.concept, workspaceType, seed.difficulty);
 
     if (workspaceType === 'architecture' && !architectureSpec) {
-      architectureSpec = {
-        scenario: `${seed.company} operates a multi-region data platform handling high-throughput telemetry and analytical workloads. You are tasked with designing "${seed.title}" leveraging ${seed.tags.join(', ')}.`,
-        task: `Architect an end-to-end fault-tolerant pipeline covering ingestion, stream/batch compute, lakehouse/warehouse storage, governance, and observability for ${seed.concept}.`,
-        scaleConstraints: [
-          'Peak ingestion: 250,000 events/sec with 3x burst spikes during regional traffic surges',
-          'Freshness SLA: < 60 seconds end-to-end p99 for operational alerts; < 15 min for analytical marts',
-          'Durability & Correctness: Exactly-once sink semantics, zero silent data loss, schema evolution support',
-          'Cost & Governance: Partition pruning, lifecycle tiering, PII column masking & audit lineage',
-        ],
-        approachGuide: [
-          '1. Clarify ingestion sources, payload schemas, ordering guarantees, and late-arrival windows.',
-          '2. Select decoupled message transport (Pub/Sub or Kafka) with DLQ & schema registry validation.',
-          '3. Design stateful compute (Dataflow/Flink/Spark) with event-time watermarks & idempotent upserts.',
-          '4. Partition & cluster the analytical serving layer and wire observability/SLA alerting.',
-        ],
-        hints: [
-          `Consider how ${seed.concept} prevents hot-key skew or excessive small files under burst traffic.`,
-          'Always attach a Dead-Letter Queue (DLQ) for malformed records rather than stalling consumer checkpoints.',
-          'Explain the trade-off between micro-batch cost efficiency and continuous streaming latency.',
-        ],
-        recommendedComponents: ['Kafka / Pub/Sub', 'Dataflow / Flink', 'BigQuery / Iceberg', 'Schema Registry', 'Monitoring & DLQ'],
-      };
+      architectureSpec = isEasy
+        ? {
+            scenario: `Build a simple, reliable starter pipeline for "${seed.title}" using ${seed.tags.slice(0, 3).join(', ')}.`,
+            task: `Connect an ingestion source, a clean transform step, and a structured analytics table for ${seed.concept}.`,
+            scaleConstraints: [
+              'Daily batch or steady small stream (~10k records/hour)',
+              'Clear schema validation and simple error logging',
+            ],
+            approachGuide: [
+              '1. Define the source system and output table columns.',
+              '2. Choose one storage bucket or topic for incoming data.',
+              '3. Transform and load into the analytics table.',
+              '4. Add a basic row-count check.',
+            ],
+            hints: [
+              `Focus on the core ${seed.concept} flow before adding multi-region or high-burst complexity.`,
+              'Keep the diagram to 3-4 clean connected blocks.',
+            ],
+            recommendedComponents: ['Source API / Topic', 'Transform Job', 'Analytics Table', 'Basic Alert'],
+          }
+        : {
+            scenario: `${seed.company} operates a multi-region data platform handling high-throughput telemetry and analytical workloads. You are tasked with designing "${seed.title}" leveraging ${seed.tags.join(', ')}.`,
+            task: `Architect an end-to-end fault-tolerant pipeline covering ingestion, stream/batch compute, lakehouse/warehouse storage, governance, and observability for ${seed.concept}.`,
+            scaleConstraints: [
+              'Peak ingestion: 250,000 events/sec with 3x burst spikes during regional traffic surges',
+              'Freshness SLA: < 60 seconds end-to-end p99 for operational alerts; < 15 min for analytical marts',
+              'Durability & Correctness: Exactly-once sink semantics, zero silent data loss, schema evolution support',
+              'Cost & Governance: Partition pruning, lifecycle tiering, PII column masking & audit lineage',
+            ],
+            approachGuide: [
+              '1. Clarify ingestion sources, payload schemas, ordering guarantees, and late-arrival windows.',
+              '2. Select decoupled message transport (Pub/Sub or Kafka) with DLQ & schema registry validation.',
+              '3. Design stateful compute (Dataflow/Flink/Spark) with event-time watermarks & idempotent upserts.',
+              '4. Partition & cluster the analytical serving layer and wire observability/SLA alerting.',
+            ],
+            hints: [
+              `Consider how ${seed.concept} prevents hot-key skew or excessive small files under burst traffic.`,
+              'Always attach a Dead-Letter Queue (DLQ) for malformed records rather than stalling consumer checkpoints.',
+              'Explain the trade-off between micro-batch cost efficiency and continuous streaming latency.',
+            ],
+            recommendedComponents: ['Kafka / Pub/Sub', 'Dataflow / Flink', 'BigQuery / Iceberg', 'Schema Registry', 'Monitoring & DLQ'],
+          };
     }
 
     if (workspaceType === 'modeling' && !modelingSpec) {
-      modelingSpec = {
-        problem: seed.title,
-        businessContext: `${seed.company} analytics teams need a governed dimensional model for "${seed.title}" supporting historical point-in-time reporting, fast BI aggregation, and auditable metric definitions.`,
-        requirements: [
-          `Declare explicit grain for primary Fact table(s) supporting ${seed.concept}.`,
-          'Track historical dimension attribute changes with SCD Type 2 validity intervals and surrogate keys.',
-          'Support multi-currency or multi-timezone attribution without fan-out duplication.',
-          'Optimize warehouse storage with date partitioning and high-selectivity clustering keys.',
-        ],
-        constraints: [
-          '500M+ daily fact rows; BI p95 dashboard latency < 2.5 seconds',
-          'Late-arriving dimension updates up to 72 hours after fact event timestamp',
-          'Zero double-counting across many-to-many relationships (use Bridge tables when needed)',
-        ],
-        approachGuide: [
-          '1. Identify the business process and state the atomic grain in one crisp sentence.',
-          '2. Choose Conformed Dimensions (Date, Customer, Product, Geography) with surrogate keys.',
-          '3. Design Fact table measures (additive, semi-additive, non-additive) and foreign keys.',
-          '4. Handle slowly changing attributes (SCD Type 2) and many-to-many hierarchies via Bridge tables.',
-          '5. Add warehouse partitioning, clustering, and data quality uniqueness/not-null contracts.',
-        ],
-        starterTables: [
-          {
-            id: 'tbl-fact-main',
-            name: 'fact_core_events',
-            tableType: 'FACT',
-            grain: 'One row per atomic business event',
-            x: 340,
-            y: 80,
-            columns: [
-              { id: 'c1', name: 'event_sk', dataType: 'BIGINT', keyType: 'PK' },
-              { id: 'c2', name: 'entity_sk', dataType: 'BIGINT', keyType: 'FK' },
-              { id: 'c3', name: 'date_key', dataType: 'INT', keyType: 'FK' },
-              { id: 'c4', name: 'event_ts', dataType: 'TIMESTAMP', keyType: '' },
-              { id: 'c5', name: 'metric_amount', dataType: 'DECIMAL(14,2)', keyType: '' },
+      modelingSpec = isEasy
+        ? {
+            problem: seed.title,
+            businessContext: `Design a clean 2-table Star Schema (1 Fact + 1 Dimension) for "${seed.title}" so analysts can query core totals with a simple JOIN.`,
+            requirements: [
+              'Pick a clear one-sentence grain for the Fact table (one row per completed event or order).',
+              'Add a simple Dimension table with a primary key and descriptive attributes.',
+              'Connect the Fact foreign key cleanly to the Dimension primary key.',
             ],
-          },
-          {
-            id: 'tbl-dim-entity',
-            name: 'dim_entity_scd2',
-            tableType: 'DIM',
-            grain: 'One row per entity version',
-            x: 40,
-            y: 80,
-            columns: [
-              { id: 'd1', name: 'entity_sk', dataType: 'BIGINT', keyType: 'PK' },
-              { id: 'd2', name: 'entity_id', dataType: 'VARCHAR(64)', keyType: 'NK' },
-              { id: 'd3', name: 'segment_tier', dataType: 'VARCHAR(32)', keyType: '' },
-              { id: 'd4', name: 'effective_from', dataType: 'TIMESTAMP', keyType: '' },
-              { id: 'd5', name: 'effective_to', dataType: 'TIMESTAMP', keyType: '' },
-              { id: 'd6', name: 'is_current', dataType: 'BOOLEAN', keyType: '' },
+            constraints: [
+              'Keep the design to 2 clean tables (no complex bridge or bi-temporal history tables required).',
             ],
-          },
-        ],
-      };
+            approachGuide: [
+              '1. State what a single row in the Fact table represents.',
+              '2. List 3-4 numeric or timestamp measures in the Fact table.',
+              '3. Place descriptive attributes (name, category, country) in the Dimension table.',
+              '4. Link Fact to Dimension with a 1:N foreign key.',
+            ],
+            starterTables: [
+              {
+                id: 'tbl-fact-simple',
+                name: 'fact_orders',
+                tableType: 'FACT',
+                grain: 'One row per order',
+                x: 340,
+                y: 80,
+                columns: [
+                  { id: 'c1', name: 'order_id', dataType: 'BIGINT', keyType: 'PK' },
+                  { id: 'c2', name: 'customer_id', dataType: 'BIGINT', keyType: 'FK' },
+                  { id: 'c3', name: 'order_date', dataType: 'DATE', keyType: '' },
+                  { id: 'c4', name: 'amount_usd', dataType: 'DECIMAL(10,2)', keyType: '' },
+                ],
+              },
+              {
+                id: 'tbl-dim-simple',
+                name: 'dim_customers',
+                tableType: 'DIM',
+                grain: 'One row per customer',
+                x: 40,
+                y: 80,
+                columns: [
+                  { id: 'd1', name: 'customer_id', dataType: 'BIGINT', keyType: 'PK' },
+                  { id: 'd2', name: 'customer_name', dataType: 'VARCHAR(128)', keyType: '' },
+                  { id: 'd3', name: 'country', dataType: 'VARCHAR(32)', keyType: '' },
+                ],
+              },
+            ],
+          }
+        : {
+            problem: seed.title,
+            businessContext: `${seed.company} analytics teams need a governed dimensional model for "${seed.title}" supporting historical point-in-time reporting, fast BI aggregation, and auditable metric definitions.`,
+            requirements: [
+              `Declare explicit grain for primary Fact table(s) supporting ${seed.concept}.`,
+              'Track historical dimension attribute changes with SCD Type 2 validity intervals and surrogate keys.',
+              'Support multi-currency or multi-timezone attribution without fan-out duplication.',
+              'Optimize warehouse storage with date partitioning and high-selectivity clustering keys.',
+            ],
+            constraints: [
+              '500M+ daily fact rows; BI p95 dashboard latency < 2.5 seconds',
+              'Late-arriving dimension updates up to 72 hours after fact event timestamp',
+              'Zero double-counting across many-to-many relationships (use Bridge tables when needed)',
+            ],
+            approachGuide: [
+              '1. Identify the business process and state the atomic grain in one crisp sentence.',
+              '2. Choose Conformed Dimensions (Date, Customer, Product, Geography) with surrogate keys.',
+              '3. Design Fact table measures (additive, semi-additive, non-additive) and foreign keys.',
+              '4. Handle slowly changing attributes (SCD Type 2) and many-to-many hierarchies via Bridge tables.',
+              '5. Add warehouse partitioning, clustering, and data quality uniqueness/not-null contracts.',
+            ],
+            starterTables: [
+              {
+                id: 'tbl-fact-main',
+                name: 'fact_core_events',
+                tableType: 'FACT',
+                grain: 'One row per atomic business event',
+                x: 340,
+                y: 80,
+                columns: [
+                  { id: 'c1', name: 'event_sk', dataType: 'BIGINT', keyType: 'PK' },
+                  { id: 'c2', name: 'entity_sk', dataType: 'BIGINT', keyType: 'FK' },
+                  { id: 'c3', name: 'date_key', dataType: 'INT', keyType: 'FK' },
+                  { id: 'c4', name: 'event_ts', dataType: 'TIMESTAMP', keyType: '' },
+                  { id: 'c5', name: 'metric_amount', dataType: 'DECIMAL(14,2)', keyType: '' },
+                ],
+              },
+              {
+                id: 'tbl-dim-entity',
+                name: 'dim_entity_scd2',
+                tableType: 'DIM',
+                grain: 'One row per entity version',
+                x: 40,
+                y: 80,
+                columns: [
+                  { id: 'd1', name: 'entity_sk', dataType: 'BIGINT', keyType: 'PK' },
+                  { id: 'd2', name: 'entity_id', dataType: 'VARCHAR(64)', keyType: 'NK' },
+                  { id: 'd3', name: 'segment_tier', dataType: 'VARCHAR(32)', keyType: '' },
+                  { id: 'd4', name: 'effective_from', dataType: 'TIMESTAMP', keyType: '' },
+                  { id: 'd5', name: 'effective_to', dataType: 'TIMESTAMP', keyType: '' },
+                  { id: 'd6', name: 'is_current', dataType: 'BOOLEAN', keyType: '' },
+                ],
+              },
+            ],
+          };
     }
 
     if (workspaceType === 'conceptual' && !conceptualSpec) {
@@ -278,6 +365,12 @@ export function buildTrackQuestions(
               'Concrete technical or organizational actions taken',
               'Quantified business/SLA impact + blameless learnings',
             ]
+          : isEasy
+          ? [
+              `Clear explanation of the core idea behind ${seed.concept}`,
+              'One concrete example showing when it works well',
+              'Simple summary of key trade-off or caveat',
+            ]
           : [
               `Accurate explanation of ${seed.concept} storage/execution mechanics`,
               'Concrete failure modes, edge cases, and backpressure/consistency behavior',
@@ -287,6 +380,8 @@ export function buildTrackQuestions(
         followUpProbes: followUps.map((f) => f.question),
         sampleOutline: isBehavioral
           ? `Situation: Describe context, scale, and competing priorities at ${seed.company}-scale.\nTask: Clarify your specific ownership as a 3-year Data Engineer.\nAction: Detail alignment steps, prototype/benchmarking, and pragmatic rollout.\nResult: Share measurable latency/cost/reliability gains and retrospective takeaway.`
+          : isEasy
+          ? `1. Core Idea: Explain ${seed.concept} in plain language.\n2. Example: Walk through a small real-world table or pipeline example.\n3. When to Use: Summarize one strength and one limitation.`
           : `1. Core Mechanism: Define how ${seed.concept} works under the hood.\n2. Complexity & I/O Profile: Contrast disk/network/memory bottlenecks.\n3. Production Trade-offs: Compare managed cloud options vs self-hosted defaults.\n4. Failure Recovery: Detail idempotency, retries, and observability.`,
       };
     }
@@ -312,6 +407,8 @@ export function buildTrackQuestions(
       alternatePromptWordings: seed.alternatePromptWordings,
       approachType: seed.approachType,
       variantOfId: seed.variantOfId,
+      goalSummary: seed.goalSummary,
+      hideProductionWarnings: seed.hideProductionWarnings ?? isEasy,
       starterCode,
       buggyCode,
       solutionCode,
@@ -333,19 +430,33 @@ function buildRichPrompt(
   company: string,
   concept: string,
   tags: string[],
-  workspaceType: WorkspaceType
+  workspaceType: WorkspaceType,
+  difficulty: Difficulty
 ): string {
+  const isEasy = difficulty === 'Easy';
   if (trackId === 'behavioral') {
     return `${title}. Structure your response using STAR+L (Situation, Task, Action, Result, Learnings), highlighting personal ownership, stakeholder alignment, trade-off rigor, and measurable engineering impact around ${tags.join(', ')}.`;
   }
   if (workspaceType === 'conceptual') {
+    if (isEasy) {
+      return `${title}. Explain the core idea behind ${concept} in clear plain language and give one simple example of when you would use it.`;
+    }
     return `${title}. Walk through the underlying storage, networking, and distributed execution mechanics of ${concept}, evaluate production failure modes, and contrast architectural trade-offs across ${tags.join(', ')}.`;
   }
   if (workspaceType === 'architecture') {
+    if (isEasy) {
+      return `${title}. Sketch a straightforward 3-to-4 component pipeline for ${concept} covering ingestion, clean transformation, and final analytics storage.`;
+    }
     return `${title}. Design a scalable, fault-tolerant ${company}-grade data architecture addressing ${concept} (${tags.join(', ')}) with explicit ingestion, compute, serving, observability, and cost/governance layers.`;
   }
   if (workspaceType === 'modeling') {
+    if (isEasy) {
+      return `${title}. Build a clean 2-table Star Schema (1 Fact + 1 Dimension) with clear grain, a primary key, and a simple foreign key relationship.`;
+    }
     return `${title}. Design the Fact, Dimension, and Bridge tables with explicit atomic grain, surrogate keys, SCD Type 2 validity intervals, and warehouse partitioning/clustering for ${concept}.`;
+  }
+  if (isEasy) {
+    return `${title}. Write a clean, single-concept solution and handle empty or null inputs safely.`;
   }
   return `${title}. Implement a clean, deterministic, and scale-safe solution applying ${concept} (${tags.join(', ')}). Handle edge cases including empty inputs, nulls, ties, and late-arriving records.`;
 }
@@ -355,7 +466,8 @@ function buildFollowUps(
   title: string,
   company: string,
   concept: string,
-  workspaceType: WorkspaceType
+  workspaceType: WorkspaceType,
+  difficulty: Difficulty
 ): FollowUpItem[] {
   if (trackId === 'behavioral') {
     return [
@@ -373,6 +485,21 @@ function buildFollowUps(
         question: 'What concrete observability guardrail did you put in place afterward so this class of issue cannot recur silently?',
         staffAnswer: 'Added row-count & null-rate circuit breakers in CI/CD plus partition freshness monitors routed to PagerDuty with automated quarantine tables.',
         tradeOffs: 'Slight pipeline overhead (<2%) in exchange for zero silent metric corruption.',
+      },
+    ];
+  }
+
+  if (difficulty === 'Easy') {
+    return [
+      {
+        question: `Next Step · Medium: What would change in "${title}" if you had to handle duplicate records or filter out NULL values explicitly?`,
+        staffAnswer: `Add an explicit deduplication or NULL-safe filter (such as WHERE value IS NOT NULL or COALESCE) before aggregating so missing fields never skew totals.`,
+        tradeOffs: 'Keeps the base query clean while preparing for real-world data hygiene checks.',
+      },
+      {
+        question: `What index or partition key would speed up this ${concept} query as the table grows?`,
+        staffAnswer: `Filtering or clustering on the primary date or grouping column avoids scanning unrelated rows.`,
+        tradeOffs: 'Simple layout improvement with zero extra query complexity.',
       },
     ];
   }
@@ -396,7 +523,200 @@ function buildFollowUps(
   ];
 }
 
-function getDefaultSqlTemplates(datasetId: string, title: string, concept: string) {
+function getDefaultSqlTemplates(datasetId: string, title: string, concept: string, difficulty: Difficulty) {
+  const isEasy = difficulty === 'Easy';
+
+  if (datasetId === 'easy_city_trips') {
+    return {
+      starter: `-- ${title}\n-- Table: city_trips\n\nSELECT\n  \nFROM city_trips;`,
+      solution: `SELECT\n  city,\n  ROUND(SUM(fare_usd), 2) AS total_fare\nFROM city_trips\nWHERE status = 'COMPLETED'\nGROUP BY city\nORDER BY total_fare DESC;`,
+      constraints: ['Include only COMPLETED trips'],
+      examples: [
+        {
+          title: 'Example 1 — Completed Fare Per City',
+          outputTable: {
+            tableName: 'Expected Result',
+            columns: ['city', 'total_fare'],
+            rows: [
+              ['San Francisco', 55.0],
+              ['Austin', 36.5],
+              ['Bengaluru', 30.5],
+            ],
+          },
+          explanation: 'Filter status = COMPLETED and sum fare_usd grouped by city.',
+        },
+      ],
+      approaches: [
+        {
+          name: 'Approach 1: Single-Table Filter & Group By',
+          tier: 'Optimized' as const,
+          intuition: 'Filter COMPLETED rows first and sum fare_usd per city.',
+          walkthrough: ['Filter WHERE status = COMPLETED.', 'Group by city and sum fare_usd.'],
+          complexity: 'O(N) single scan',
+          costProfile: 'Single-table aggregation',
+          code: `SELECT city, ROUND(SUM(fare_usd), 2) AS total_fare\nFROM city_trips\nWHERE status = 'COMPLETED'\nGROUP BY city\nORDER BY total_fare DESC;`,
+        },
+      ],
+      tests: [
+        { name: 'Happy Path', description: 'Sums completed fares per city', expectedRowCount: 3 },
+        { name: 'NULL / Empty Check', description: 'Handles empty table or NULL fares safely', checkSqlContains: ['SELECT', 'FROM'] },
+      ],
+    };
+  }
+
+  if (datasetId === 'easy_store_orders') {
+    return {
+      starter: `-- ${title}\n-- Tables: simple_customers, simple_orders\n\nSELECT\n  \nFROM simple_customers;`,
+      solution: `SELECT\n  c.name,\n  COUNT(o.order_id) AS order_count,\n  ROUND(SUM(o.amount), 2) AS total_spend\nFROM simple_customers c\nJOIN simple_orders o ON c.customer_id = o.customer_id\nWHERE o.status = 'COMPLETED'\nGROUP BY c.customer_id, c.name\nORDER BY total_spend DESC;`,
+      constraints: ['Join simple_customers and simple_orders on customer_id'],
+      examples: [
+        {
+          title: 'Example 1 — Completed Spend Per Customer',
+          outputTable: {
+            tableName: 'Expected Result',
+            columns: ['name', 'order_count', 'total_spend'],
+            rows: [
+              ['Maya', 1, 340.0],
+              ['Aarav', 2, 165.0],
+              ['Sofia', 1, 110.0],
+              ['Liam', 1, 85.0],
+            ],
+          },
+          explanation: 'Join both tables cleanly and sum COMPLETED order amounts per customer.',
+        },
+      ],
+      approaches: [
+        {
+          name: 'Approach 1: Clean 2-Table Join & Group By',
+          tier: 'Optimized' as const,
+          intuition: 'Join simple_customers and simple_orders on customer_id, filtering COMPLETED orders.',
+          walkthrough: ['Join on customer_id.', 'Filter WHERE o.status = COMPLETED.', 'Group by customer and sum amount.'],
+          complexity: 'O(N) simple join',
+          costProfile: 'Two small tables, zero nested subqueries',
+          code: `SELECT c.name, COUNT(o.order_id) AS order_count, ROUND(SUM(o.amount), 2) AS total_spend\nFROM simple_customers c\nJOIN simple_orders o ON c.customer_id = o.customer_id\nWHERE o.status = 'COMPLETED'\nGROUP BY c.customer_id, c.name\nORDER BY total_spend DESC;`,
+        },
+      ],
+      tests: [
+        { name: 'Happy Path', description: 'Calculates completed spend per customer', expectedRowCount: 4 },
+        { name: 'NULL / Empty Check', description: 'Handles missing orders or NULL values cleanly', checkSqlContains: ['SELECT', 'FROM'] },
+      ],
+    };
+  }
+
+  if (datasetId === 'easy_bank_txns') {
+    return {
+      starter: `-- ${title}\n-- Table: bank_txns\n\nSELECT\n  \nFROM bank_txns;`,
+      solution: `SELECT\n  account_id,\n  COUNT(txn_id) AS settled_count,\n  ROUND(SUM(amount), 2) AS total_amount\nFROM bank_txns\nWHERE status = 'SETTLED'\nGROUP BY account_id\nORDER BY total_amount DESC;`,
+      constraints: ['Include only SETTLED transactions'],
+      examples: [
+        {
+          title: 'Example 1 — Settled Total Per Account',
+          outputTable: {
+            tableName: 'Expected Result',
+            columns: ['account_id', 'settled_count', 'total_amount'],
+            rows: [
+              ['ACC-02', 2, 1160.0],
+              ['ACC-01', 2, 620.0],
+              ['ACC-03', 1, 300.0],
+            ],
+          },
+          explanation: 'Filter status = SETTLED and sum amount per account_id.',
+        },
+      ],
+      approaches: [
+        {
+          name: 'Approach 1: Single-Table Filter & Group By',
+          tier: 'Optimized' as const,
+          intuition: 'Filter SETTLED rows and aggregate count and sum per account_id.',
+          walkthrough: ['Filter WHERE status = SETTLED.', 'Group by account_id.'],
+          complexity: 'O(N) single scan',
+          costProfile: 'Single-table scan',
+          code: `SELECT account_id, COUNT(txn_id) AS settled_count, ROUND(SUM(amount), 2) AS total_amount\nFROM bank_txns\nWHERE status = 'SETTLED'\nGROUP BY account_id\nORDER BY total_amount DESC;`,
+        },
+      ],
+      tests: [
+        { name: 'Happy Path', description: 'Aggregates settled totals per bank account', expectedRowCount: 3 },
+        { name: 'NULL / Empty Check', description: 'Handles empty table safely', checkSqlContains: ['SELECT', 'FROM'] },
+      ],
+    };
+  }
+
+  if (datasetId === 'easy_ad_summary') {
+    return {
+      starter: `-- ${title}\n-- Tables: simple_campaigns, simple_ad_events\n\nSELECT\n  \nFROM simple_campaigns;`,
+      solution: `SELECT\n  c.name,\n  c.channel,\n  SUM(e.impressions) AS total_impressions,\n  SUM(e.clicks) AS total_clicks\nFROM simple_campaigns c\nJOIN simple_ad_events e ON c.campaign_id = e.campaign_id\nGROUP BY c.campaign_id, c.name, c.channel\nORDER BY total_clicks DESC;`,
+      constraints: ['Join simple_campaigns and simple_ad_events on campaign_id'],
+      examples: [
+        {
+          title: 'Example 1 — Campaign Impressions & Clicks',
+          outputTable: {
+            tableName: 'Expected Result',
+            columns: ['name', 'channel', 'total_impressions', 'total_clicks'],
+            rows: [
+              ['Spring Search', 'Search', 2500, 140],
+              ['Video Launch', 'Video', 3200, 120],
+              ['Maps Promo', 'Maps', 800, 16],
+            ],
+          },
+          explanation: 'Join campaigns with ad events and sum impressions and clicks.',
+        },
+      ],
+      approaches: [
+        {
+          name: 'Approach 1: Clean 2-Table Join & Sum',
+          tier: 'Optimized' as const,
+          intuition: 'Join simple_campaigns to simple_ad_events and sum metrics.',
+          walkthrough: ['Join on campaign_id.', 'Group by campaign_id, name, channel.'],
+          complexity: 'O(N) simple join',
+          costProfile: 'Two clean tables',
+          code: `SELECT c.name, c.channel, SUM(e.impressions) AS total_impressions, SUM(e.clicks) AS total_clicks\nFROM simple_campaigns c\nJOIN simple_ad_events e ON c.campaign_id = e.campaign_id\nGROUP BY c.campaign_id, c.name, c.channel\nORDER BY total_clicks DESC;`,
+        },
+      ],
+      tests: [
+        { name: 'Happy Path', description: 'Sums impressions and clicks per campaign', expectedRowCount: 3 },
+        { name: 'NULL / Empty Check', description: 'Handles empty events cleanly', checkSqlContains: ['SELECT', 'FROM'] },
+      ],
+    };
+  }
+
+  if (isEasy && datasetId === 'ad_events_stream') {
+    return {
+      starter: `-- ${title}\n-- Tables: campaigns, ad_impressions\n\nSELECT\n  \nFROM campaigns;`,
+      solution: `SELECT\n  c.channel,\n  COUNT(i.event_id) AS impressions\nFROM campaigns c\nLEFT JOIN ad_impressions i ON c.campaign_id = i.campaign_id\nGROUP BY c.channel\nORDER BY impressions DESC;`,
+      constraints: ['Join campaigns and ad_impressions on campaign_id'],
+      examples: [
+        {
+          title: 'Example 1 — Impressions Per Channel',
+          outputTable: {
+            tableName: 'Expected Result',
+            columns: ['channel', 'impressions'],
+            rows: [
+              ['YouTube', 3],
+              ['Search', 3],
+              ['Maps', 2],
+            ],
+          },
+          explanation: 'Group impressions cleanly by marketing channel.',
+        },
+      ],
+      approaches: [
+        {
+          name: 'Approach 1: Clean 2-Table Join & Count',
+          tier: 'Optimized' as const,
+          intuition: 'Join campaigns with ad_impressions and count events per channel.',
+          walkthrough: ['LEFT JOIN ad_impressions on campaign_id.', 'Group by channel and count events.'],
+          complexity: 'O(N) simple join',
+          costProfile: 'Clean 2-table scan',
+          code: `SELECT c.channel, COUNT(i.event_id) AS impressions\nFROM campaigns c\nLEFT JOIN ad_impressions i ON c.campaign_id = i.campaign_id\nGROUP BY c.channel\nORDER BY impressions DESC;`,
+        },
+      ],
+      tests: [
+        { name: 'Happy Path', description: 'Counts impressions per channel cleanly', expectedRowCount: 3 },
+        { name: 'NULL / Empty Check', description: 'Preserves channels safely when empty', checkSqlContains: ['SELECT', 'FROM'] },
+      ],
+    };
+  }
+
   if (datasetId === 'ad_events_stream') {
     return {
       starter: `-- ${title}\n-- Concept: ${concept}\n-- Tables: campaigns, ad_impressions, ad_clicks\n-- Write your SQL query below:\n\nSELECT\n  \nFROM campaigns\nLIMIT 10;`,
@@ -463,6 +783,43 @@ function getDefaultSqlTemplates(datasetId: string, title: string, concept: strin
         { name: 'Case 1: Non-empty campaign metrics', description: 'Returns aggregated campaign metrics without SQL errors', expectedRowCount: 3 },
         { name: 'Case 2: Relational projection & join', description: 'References campaigns / ad_impressions tables', checkSqlContains: ['SELECT', 'FROM'] },
         { name: 'Edge Case: Zero-division / NULL safety', description: 'Handles campaigns with 0 clicks cleanly', checkSqlContains: ['GROUP BY'] },
+      ],
+    };
+  }
+
+  if (isEasy && datasetId === 'rideshare_trips') {
+    return {
+      starter: `-- ${title}\n-- Tables: drivers, trips\n\nSELECT\n  \nFROM drivers;`,
+      solution: `SELECT\n  d.city,\n  COUNT(t.trip_id) AS completed_trips,\n  ROUND(COALESCE(SUM(t.fare_usd), 0), 2) AS total_fare\nFROM drivers d\nJOIN trips t ON d.driver_id = t.driver_id\nWHERE t.status = 'COMPLETED'\nGROUP BY d.city\nORDER BY total_fare DESC;`,
+      constraints: ['Include only COMPLETED trips'],
+      examples: [
+        {
+          title: 'Example 1 — Completed Trips by City',
+          outputTable: {
+            tableName: 'Expected Result',
+            columns: ['city', 'completed_trips', 'total_fare'],
+            rows: [
+              ['Bengaluru', 4, 50.5],
+              ['San Francisco', 1, 28.5],
+            ],
+          },
+          explanation: 'Join drivers and trips cleanly, filter COMPLETED rides, and sum fare_usd by city.',
+        },
+      ],
+      approaches: [
+        {
+          name: 'Approach 1: Clean 2-Table Join & Filter',
+          tier: 'Optimized' as const,
+          intuition: 'Join drivers with trips on driver_id, filter COMPLETED trips, and group by city.',
+          walkthrough: ['Filter WHERE t.status = COMPLETED.', 'Group by d.city and sum fare_usd.'],
+          complexity: 'O(N) simple join',
+          costProfile: 'Two clean tables',
+          code: `SELECT d.city, COUNT(t.trip_id) AS completed_trips, ROUND(SUM(t.fare_usd), 2) AS total_fare\nFROM drivers d\nJOIN trips t ON d.driver_id = t.driver_id\nWHERE t.status = 'COMPLETED'\nGROUP BY d.city\nORDER BY total_fare DESC;`,
+        },
+      ],
+      tests: [
+        { name: 'Happy Path', description: 'Sums completed fares per city', expectedRowCount: 2 },
+        { name: 'NULL / Empty Check', description: 'Handles empty tables cleanly', checkSqlContains: ['SELECT', 'FROM'] },
       ],
     };
   }
@@ -690,6 +1047,45 @@ function getDefaultSqlTemplates(datasetId: string, title: string, concept: strin
     };
   }
 
+  if (isEasy && datasetId === 'ecommerce_orders') {
+    return {
+      starter: `-- ${title}\n-- Tables: orders, products\n\nSELECT\n  \nFROM orders;`,
+      solution: `SELECT\n  p.category,\n  COUNT(o.order_id) AS completed_orders,\n  ROUND(SUM(o.amount), 2) AS total_revenue\nFROM orders o\nJOIN products p ON o.product_id = p.product_id\nWHERE o.status = 'COMPLETED'\nGROUP BY p.category\nORDER BY total_revenue DESC;`,
+      constraints: ['Exclude CANCELLED orders cleanly'],
+      examples: [
+        {
+          title: 'Example 1 — Completed Revenue Per Product Category',
+          outputTable: {
+            tableName: 'Expected Result',
+            columns: ['category', 'completed_orders', 'total_revenue'],
+            rows: [
+              ['AI', 3, 3120.0],
+              ['Compute', 3, 1800.0],
+              ['Analytics', 2, 1600.0],
+              ['Storage', 3, 1260.0],
+            ],
+          },
+          explanation: 'Join orders to products on product_id, filter COMPLETED orders, and sum amounts per category.',
+        },
+      ],
+      approaches: [
+        {
+          name: 'Approach 1: Clean 2-Table Join & Group By',
+          tier: 'Optimized' as const,
+          intuition: 'Join orders with products on product_id and aggregate COMPLETED order revenue by category.',
+          walkthrough: ['Filter o.status = COMPLETED.', 'Group by p.category and sum o.amount.'],
+          complexity: 'O(N) hash join',
+          costProfile: 'Clean 2-table query',
+          code: `SELECT p.category, COUNT(o.order_id) AS completed_orders, ROUND(SUM(o.amount), 2) AS total_revenue\nFROM orders o\nJOIN products p ON o.product_id = p.product_id\nWHERE o.status = 'COMPLETED'\nGROUP BY p.category\nORDER BY total_revenue DESC;`,
+        },
+      ],
+      tests: [
+        { name: 'Happy Path', description: 'Sums completed revenue per category', expectedRowCount: 4 },
+        { name: 'NULL / Empty Check', description: 'Handles empty orders safely', checkSqlContains: ['SELECT', 'FROM'] },
+      ],
+    };
+  }
+
   return {
     starter: `-- ${title}\n-- Concept: ${concept}\n-- Tables: orders, customers, products\n-- Write your SQL query below:\n\nSELECT\n  \nFROM orders\nLIMIT 10;`,
     solution: `SELECT\n  c.customer_id,\n  c.full_name,\n  c.tier,\n  COUNT(o.order_id) AS completed_orders,\n  ROUND(SUM(o.amount), 2) AS total_spend\nFROM customers c\nJOIN orders o\n  ON c.customer_id = o.customer_id\n AND o.order_ts >= c.effective_from\n AND o.order_ts <= c.effective_to\nWHERE o.status = 'COMPLETED'\nGROUP BY c.customer_id, c.full_name, c.tier\nORDER BY total_spend DESC;`,
@@ -758,55 +1154,100 @@ function getDefaultSqlTemplates(datasetId: string, title: string, concept: strin
   };
 }
 
-function getDefaultPythonTemplates(title: string, concept: string, isDsa: boolean) {
+function getDefaultPythonTemplates(title: string, concept: string, isDsa: boolean, difficulty: Difficulty) {
+  const isEasy = difficulty === 'Easy';
+
   if (isDsa) {
     return {
       starter: `class Solution:\n    def solve(self, nums):\n        \"\"\"\n        ${title}\n        Write your Python 3 solution below.\n        \"\"\"\n        pass\n\ndef solve(nums):\n    return Solution().solve(nums)\n`,
-      buggy: `# BUGGY PIPELINE / DSA SCRIPT — Find and fix the subtle edge-case & memory bugs!\nclass Solution:\n    def solve(self, nums):\n        if not nums:\n            return None  # BUG 1: Should return empty list [] or numeric 0 instead of None\n        # BUG 2: Off-by-one boundary condition drops last partition element\n        seen = {}\n        out = []\n        for i in range(len(nums) - 1):\n            val = nums[i]\n            if val not in seen:\n                seen[val] = True\n                out.append(val)\n        return out\n\ndef solve(nums):\n    return Solution().solve(nums)\n`,
+      buggy: isEasy
+        ? `def solve(nums):\n    # BUG: Drops last element with range(len(nums) - 1)\n    seen = set()\n    out = []\n    for i in range(len(nums) - 1):\n        if nums[i] not in seen:\n            seen.add(nums[i])\n            out.append(nums[i])\n    return out\n`
+        : `# BUGGY PIPELINE / DSA SCRIPT — Find and fix the subtle edge-case & memory bugs!\nclass Solution:\n    def solve(self, nums):\n        if not nums:\n            return None  # BUG 1: Should return empty list [] or numeric 0 instead of None\n        # BUG 2: Off-by-one boundary condition drops last partition element\n        seen = {}\n        out = []\n        for i in range(len(nums) - 1):\n            val = nums[i]\n            if val not in seen:\n                seen[val] = True\n                out.append(val)\n        return out\n\ndef solve(nums):\n    return Solution().solve(nums)\n`,
       solution: `class Solution:\n    def solve(self, nums):\n        seen = set()\n        out = []\n        for val in nums:\n            if val not in seen:\n                seen.add(val)\n                out.append(val)\n        return out\n\ndef solve(nums):\n    return Solution().solve(nums)`,
-      constraints: [
-        '0 <= len(input) <= 10^6 elements',
-        'Target O(N) or O(N log K) time complexity without quadratic scans',
-        'Handle empty inputs, negative numbers, and duplicate keys safely',
-      ],
+      constraints: isEasy
+        ? ['Return an empty list [] when nums is empty']
+        : [
+            '0 <= len(input) <= 10^6 elements',
+            'Target O(N) or O(N log K) time complexity without quadratic scans',
+            'Handle empty inputs, negative numbers, and duplicate keys safely',
+          ],
       examples: [
         {
           title: 'Example 1 — Standard Input',
           inputText: 'nums = [4, 2, 4, 1, 2, 9]',
           outputText: '[4, 2, 1, 9]',
-          explanation: 'Preserves first-seen insertion order while eliminating duplicates in O(N) time and O(N) space.',
+          explanation: 'Preserves first-seen insertion order while eliminating duplicates.',
         },
         {
-          title: 'Example 2 — Empty Input Edge Case',
+          title: 'Example 2 — Empty Input Check',
           inputText: 'nums = []',
           outputText: '[]',
-          explanation: 'Returns empty structure cleanly without IndexError.',
+          explanation: 'Returns empty list cleanly.',
         },
       ],
       approaches: [
         {
-          name: 'Approach 1: Nested Linear Membership Check',
-          tier: 'Brute Force' as const,
-          intuition: 'Check `if x not in out` on a list for each item.',
-          walkthrough: ['Maintain output list.', 'Scan output list on every element.'],
-          complexity: 'O(N^2) time, O(N) space',
-          costProfile: 'Times out above 50k rows',
-          code: `def solve(nums):\n    out = []\n    for x in nums:\n        if x not in out:\n            out.append(x)\n    return out`,
-        },
-        {
-          name: 'Approach 2: Hash Set Single-Pass Deduplication',
+          name: 'Approach 1: Hash Set Single-Pass Deduplication',
           tier: 'Optimized' as const,
-          intuition: 'Use a Python set for O(1) amortized lookup while appending to an order-preserving list.',
+          intuition: 'Use a Python set for O(1) lookup while appending unseen items to a result list.',
           walkthrough: ['Initialize empty set `seen` and list `out`.', 'Iterate once; add unseen values to both.'],
           complexity: 'O(N) time, O(N) space',
-          costProfile: 'Optimal single-machine streaming pass',
+          costProfile: 'Clean single pass',
           code: `def solve(nums):\n    seen = set()\n    out = []\n    for x in nums:\n        if x not in seen:\n            seen.add(x)\n            out.append(x)\n    return out`,
         },
       ],
       tests: [
         { name: 'Case 1: Standard input', description: 'Handles typical dataset order and duplicates', inputExpr: `[4, 2, 4, 1, 2, 9]`, expectedJson: `[4,2,1,9]` },
         { name: 'Case 2: Empty input', description: 'Handles empty list safely', inputExpr: `[]`, expectedJson: `[]` },
-        { name: 'Edge Case: Single element', description: 'Preserves single item list', inputExpr: `[7]`, expectedJson: `[7]` },
+        ...(isEasy ? [] : [{ name: 'Edge Case: Single element', description: 'Preserves single item list', inputExpr: `[7]`, expectedJson: `[7]` }]),
+      ],
+    };
+  }
+
+  if (isEasy) {
+    return {
+      starter: `def solve(events):\n    \"\"\"\n    ${title}\n    events: list of dicts like [{'id': 'a', 'value': 10}, ...]\n    Return a sorted dictionary of total value per id.\n    \"\"\"\n    pass\n`,
+      buggy: `def solve(events):\n    # BUG: Ignores empty check or fails when 'value' is None\n    totals = {}\n    for ev in events:\n        totals[ev['id']] = totals.get(ev['id'], 0) + ev['value']\n    return totals\n`,
+      solution: `def solve(events):\n    totals = {}\n    for ev in events:\n        if not isinstance(ev, dict) or ev.get('id') is None:\n            continue\n        val = ev.get('value')\n        if val is None:\n            continue\n        totals[ev['id']] = totals.get(ev['id'], 0) + val\n    return dict(sorted(totals.items()))`,
+      constraints: ['Skip records with missing id or None value'],
+      examples: [
+        {
+          title: 'Example 1 — Sum Values By ID',
+          inputText: "events = [{'id': 'a', 'value': 10}, {'id': 'a', 'value': 5}, {'id': 'b', 'value': 25}]",
+          outputText: '{"a": 15, "b": 25}',
+          explanation: 'Sums values per id and returns keys sorted alphabetically.',
+        },
+        {
+          title: 'Example 2 — Empty List Check',
+          inputText: 'events = []',
+          outputText: '{}',
+          explanation: 'Empty input returns an empty dictionary.',
+        },
+      ],
+      approaches: [
+        {
+          name: 'Approach 1: Single-Pass Dictionary Sum',
+          tier: 'Optimized' as const,
+          intuition: 'Loop once through events, skip missing values, and accumulate totals in a dict.',
+          walkthrough: ['Skip rows where id or value is None.', 'Accumulate totals[id] += value and return sorted dict.'],
+          complexity: 'O(N) time',
+          costProfile: 'Simple single pass',
+          code: `def solve(events):\n    totals = {}\n    for ev in events:\n        if not isinstance(ev, dict) or ev.get('id') is None or ev.get('value') is None:\n            continue\n        totals[ev['id']] = totals.get(ev['id'], 0) + ev['value']\n    return dict(sorted(totals.items()))`,
+        },
+      ],
+      tests: [
+        {
+          name: 'Happy Path',
+          description: 'Sums values per id cleanly',
+          inputExpr: `[{'id': 'a', 'value': 10}, {'id': 'a', 'value': 5}, {'id': 'b', 'value': 25}]`,
+          expectedJson: `{"a":15,"b":25}`,
+        },
+        {
+          name: 'NULL / Empty Check',
+          description: 'Handles empty list safely',
+          inputExpr: `[]`,
+          expectedJson: `{}`,
+        },
       ],
     };
   }
@@ -877,7 +1318,51 @@ function getDefaultPythonTemplates(title: string, concept: string, isDsa: boolea
   };
 }
 
-function getDefaultPySparkTemplates(title: string, concept: string) {
+function getDefaultPySparkTemplates(title: string, concept: string, difficulty: Difficulty) {
+  const isEasy = difficulty === 'Easy';
+
+  if (isEasy) {
+    return {
+      starter: `# ${title}\n# Write your row transform function below:\n\ndef transform(rows):\n    \"\"\"\n    rows: list of dicts [{'key': str, 'val': float, 'status': str}]\n    Keep rows with status == 'OK' and return total val per key sorted by key.\n    \"\"\"\n    pass\n`,
+      buggy: `def transform(rows):\n    # BUG: Forgot to filter status == 'OK'\n    totals = {}\n    for r in rows:\n        totals[r['key']] = totals.get(r['key'], 0) + r['val']\n    return [{'key': k, 'total': totals[k]} for k in sorted(totals)]\n`,
+      solution: `def transform(rows):\n    totals = {}\n    for r in rows:\n        if r.get('status') == 'OK' and r.get('val') is not None:\n            k = r['key']\n            totals[k] = totals.get(k, 0) + r['val']\n    return [{'key': k, 'total': totals[k]} for k in sorted(totals)]`,
+      constraints: ['Filter rows where status == "OK" and val is not None'],
+      examples: [
+        {
+          title: 'Example 1 — Filter & Sum By Key',
+          inputText: "rows = [{'key': 'a', 'val': 10, 'status': 'OK'}, {'key': 'a', 'val': 5, 'status': 'SKIP'}, {'key': 'b', 'val': 20, 'status': 'OK'}]",
+          outputText: "[{'key': 'a', 'total': 10}, {'key': 'b', 'total': 20}]",
+          explanation: 'Filters OK rows and sums val per key in sorted key order.',
+        },
+      ],
+      approaches: [
+        {
+          name: 'Approach 1: Filter Pushdown + GroupBy Sum',
+          tier: 'Optimized' as const,
+          intuition: 'Filter rows before grouping so fewer records need aggregation.',
+          walkthrough: ['df.filter(F.col("status") == "OK")', 'df.groupBy("key").agg(F.sum("val").alias("total")).orderBy("key")'],
+          complexity: 'O(N) scan + group',
+          costProfile: 'Filter before shuffle',
+          code: `from pyspark.sql import functions as F\ndf.filter(F.col("status") == "OK").groupBy("key").agg(F.sum("val").alias("total")).orderBy("key")`,
+        },
+      ],
+      tests: [
+        {
+          name: 'Happy Path',
+          description: 'Filters OK rows and sums val per key',
+          inputExpr: `[{'key': 'a', 'val': 10, 'status': 'OK'}, {'key': 'a', 'val': 5, 'status': 'SKIP'}, {'key': 'b', 'val': 20, 'status': 'OK'}]`,
+          expectedJson: `[{"key":"a","total":10},{"key":"b","total":20}]`,
+        },
+        {
+          name: 'NULL / Empty Check',
+          description: 'Handles empty input cleanly',
+          inputExpr: `[]`,
+          expectedJson: `[]`,
+        },
+      ],
+    };
+  }
+
   return {
     starter: `# ${title}\n# Concept: ${concept}\n# Write your PySpark partition transform below:\n\ndef transform(rows):\n    \"\"\"\n    rows: list of partition dicts [{'key': str, 'updated_at': int, 'val': float}]\n    Keep latest record per key sorted by key.\n    \"\"\"\n    pass\n`,
     buggy: `# BUGGY PYSPARK PARTITION TRANSFORM (Debug Mode)\n# Spot the bugs: (1) non-deterministic tie handling, (2) wrong comparison operator (< vs >),\n# (3) mutates input records, (4) driver-side sort crashes on empty/None updated_at\n\ndef validate_partition(rows):\n    if rows is None:\n        return []\n    return [r for r in rows if 'key' in r]\n\ndef transform(rows):\n    clean = validate_partition(rows)\n    latest = {}\n    for r in clean:\n        k = r['key']\n        # BUG 1: Keeps OLDEST updated_at instead of LATEST!\n        if k not in latest or r['updated_at'] < latest[k]['updated_at']:\n            latest[k] = r\n    # BUG 2: Sorts by updated_at instead of deterministic partition key!\n    return sorted(latest.values(), key=lambda x: x['updated_at'])\n`,

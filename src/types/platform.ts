@@ -236,6 +236,17 @@ export interface Question {
   sourceType?: ProvenanceTag;
   industryDomain?: string;
   dataFormat?: string;
+  goalSummary?: string;
+  hideProductionWarnings?: boolean;
+  progressiveChain?: {
+    chainId: string;
+    chainTitle: string;
+    stage: 0 | 1 | 2;
+    stageLabel: string;
+    addedConstraint: string;
+    prevQuestionId?: string;
+    nextQuestionId?: string;
+  };
   starterCode?: string;
   buggyCode?: string;
   solutionCode?: string;

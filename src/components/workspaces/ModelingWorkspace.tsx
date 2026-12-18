@@ -9,6 +9,7 @@ import { SixPillarRubricPanel } from './SixPillarRubricPanel';
 import { buildQuestionIOPreview } from '../../utils/expectedOutputBuilder';
 import { evaluateModelingSixPillars } from '../../utils/rubricEvaluator';
 import { renderCleanText } from '../CleanFormattedText';
+import { getPlainEnglishGoal } from '../../utils/questionGoal';
 import { Code2, Copy, Link2, Plus, RefreshCw, Rocket, Trash2 } from 'lucide-react';
 
 interface ModelingWorkspaceProps {
@@ -208,6 +209,8 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
     }
   };
 
+  const hideHeavyWarnings = question.difficulty === 'Easy' || Boolean(question.hideProductionWarnings);
+  const plainEnglishGoal = useMemo(() => getPlainEnglishGoal(question), [question]);
   const ioPreview = useMemo(() => buildQuestionIOPreview(question), [question]);
   const sixPillarRubric = useMemo(
     () =>
@@ -265,6 +268,21 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
           </div>
         </div>
 
+        <div
+          className="rounded-xl border px-3 py-2 space-y-0.5"
+          style={{
+            backgroundColor: 'var(--accent-soft-bg)',
+            borderColor: 'var(--accent-soft-border)',
+          }}
+        >
+          <div className="text-[10px] font-extrabold uppercase tracking-wider text-accent">
+            Goal
+          </div>
+          <p className="text-[12.5px] font-medium text-primary leading-snug">
+            {plainEnglishGoal}
+          </p>
+        </div>
+
         <div className="space-y-1">
           <h3 className="font-semibold text-primary">Business Context</h3>
           <p className="text-primary/85 leading-relaxed">{renderCleanText(spec.businessContext)}</p>
@@ -282,17 +300,19 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
           </ul>
         </div>
 
-        <div className="space-y-1">
-          <h3 className="font-semibold text-primary">Constraints</h3>
-          <ul className="space-y-1 text-primary/85">
-            {spec.constraints.map((c, i) => (
-              <li key={i} className="flex gap-2">
-                <span className="text-amber-500">•</span>
-                <span>{renderCleanText(c)}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        {!hideHeavyWarnings && spec.constraints && spec.constraints.length > 0 && (
+          <div className="space-y-1">
+            <h3 className="font-semibold text-primary">Constraints</h3>
+            <ul className="space-y-1 text-primary/85">
+              {spec.constraints.map((c, i) => (
+                <li key={i} className="flex gap-2">
+                  <span className="text-amber-500">•</span>
+                  <span>{renderCleanText(c)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {spec.starterTables && spec.starterTables.length > 0 && (
           <div className="space-y-2.5 pt-2 border-t border-subtle">

@@ -557,21 +557,34 @@ export function buildFivePartQuestionAnatomy(q: Question): FivePartQuestionAnato
       ? 'def solve(data): state = {}; for item in data: ... ; return result'
       : 'Source Ingestion -> Idempotent Transform / Validation -> Partitioned Sink & Observability';
 
+  const isEasy = q.difficulty === 'Easy';
+
   const dialectNote =
     q.language === 'sql'
-      ? 'Standard SQL uses an outer CTE WHERE filter; BigQuery and Snowflake also support QUALIFY directly in the window query.'
+      ? isEasy
+        ? 'Focus on clean SELECT, WHERE, JOIN, and GROUP BY clauses.'
+        : 'Standard SQL uses an outer CTE WHERE filter; BigQuery and Snowflake also support QUALIFY directly in the window query.'
       : q.language === 'pyspark'
-      ? 'Keep DataFrame expressions vectorized with pyspark.sql.functions; avoid row-by-row Python UDFs.'
+      ? isEasy
+        ? 'Keep your row transformation simple: filter valid records first, then aggregate.'
+        : 'Keep DataFrame expressions vectorized with pyspark.sql.functions; avoid row-by-row Python UDFs.'
+      : isEasy
+      ? 'Walk through one item at a time and return an empty result cleanly when input is empty.'
       : 'Ensure deterministic edge-case checks for empty inputs, duplicates, and null values.';
 
-  const edgeCases = [
-    'NULL or missing attribute values inside join, filter, or division denominators (guard with COALESCE / NULLIF).',
-    'Duplicate CDC events or tied timestamps sharing the exact same sort key (add deterministic secondary tie-breaker).',
-    'Missing time buckets or zero-activity entities requiring LEFT JOIN preservation or date spine.',
-    dataFormat.id === 'geospatial'
-      ? 'Hot-cell spatial skew in dense city centers requiring adaptive H3/S2 sub-partitioning.'
-      : 'Boundary skew on extreme volume keys or empty input partitions returning empty rather than crashing.',
-  ];
+  const edgeCases = isEasy
+    ? [
+        'Empty input list or 0 matching rows returning cleanly without an error.',
+        'NULL or missing values handled safely with IS NOT NULL or COALESCE.',
+      ]
+    : [
+        'NULL or missing attribute values inside join, filter, or division denominators (guard with COALESCE / NULLIF).',
+        'Duplicate CDC events or tied timestamps sharing the exact same sort key (add deterministic secondary tie-breaker).',
+        'Missing time buckets or zero-activity entities requiring LEFT JOIN preservation or date spine.',
+        dataFormat.id === 'geospatial'
+          ? 'Hot-cell spatial skew in dense city centers requiring adaptive H3/S2 sub-partitioning.'
+          : 'Boundary skew on extreme volume keys or empty input partitions returning empty rather than crashing.',
+      ];
 
   const codeSkeleton =
     q.starterCode && q.starterCode.trim().length > 0
@@ -605,21 +618,32 @@ export function buildFivePartQuestionAnatomy(q: Question): FivePartQuestionAnato
       entities: tableEntities,
       relationships:
         tableEntities.length > 1
-          ? `${tableEntities[0].name} joins to ${tableEntities[1].name} via shared entity/surrogate key respecting ${dataFormat.label} invariants.`
-          : `Single-entity transform over ${tableEntities[0].name} (${tableEntities[0].keys}).`,
+          ? `${tableEntities[0].name} joins to ${tableEntities[1].name} via shared key.`
+          : `Single-table focus on ${tableEntities[0].name} (${tableEntities[0].keys}).`,
       edgeCases,
     },
     engineerApproach: {
-      ambiguitiesToClarify: [
-        `Confirm exact output grain and tie-breaking behavior when timestamps or metrics are equal in ${domain.shortLabel}.`,
-        `Clarify whether NULLs, cancelled records, or late-arriving ${dataFormat.label} events should be excluded or zero-filled.`,
-        `Verify expected data scale (skewed hot keys, daily vs streaming latency SLA, partition pruning column).`,
-      ],
-      stepByStepPlan: [
-        `Inspect the ${tableEntities.map((e) => e.name).join(', ')} schema and lock down the exact grain before writing logic.`,
-        `Clean malformed/NULL inputs early and deduplicate repeat events on deterministic keys.`,
-        `Apply the ${cleanConcept} transformation cleanly, then verify against Happy Path, Scale/Tie, and Edge-Case inputs.`,
-      ],
+      ambiguitiesToClarify: isEasy
+        ? [
+            `Confirm which column(s) to filter and how to sort the final output.`,
+            `Check whether NULL or missing rows should be skipped.`,
+          ]
+        : [
+            `Confirm exact output grain and tie-breaking behavior when timestamps or metrics are equal in ${domain.shortLabel}.`,
+            `Clarify whether NULLs, cancelled records, or late-arriving ${dataFormat.label} events should be excluded or zero-filled.`,
+            `Verify expected data scale (skewed hot keys, daily vs streaming latency SLA, partition pruning column).`,
+          ],
+      stepByStepPlan: isEasy
+        ? [
+            `Look at the ${tableEntities.map((e) => e.name).join(', ')} columns first.`,
+            `Apply the core filter or condition cleanly before grouping or returning.`,
+            `Test your solution against both Happy Path and NULL / Empty Check.`,
+          ]
+        : [
+            `Inspect the ${tableEntities.map((e) => e.name).join(', ')} schema and lock down the exact grain before writing logic.`,
+            `Clean malformed/NULL inputs early and deduplicate repeat events on deterministic keys.`,
+            `Apply the ${cleanConcept} transformation cleanly, then verify against Happy Path, Scale/Tie, and Edge-Case inputs.`,
+          ],
       codeSkeleton,
     },
     howThisConnectsNext: (() => {

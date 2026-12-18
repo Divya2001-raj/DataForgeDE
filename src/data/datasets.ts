@@ -287,4 +287,116 @@ INSERT INTO bi_query_audit VALUES
 ('bq-105', 'Regional Freshness Scorecard', 1, 1, 15000000, 145, '2026-11-20 09:25:00'),
 ('bq-106', 'Regional Freshness Scorecard', 0, 0, 52000000000, 4800, '2026-11-20 09:30:00');`,
   },
+
+  easy_city_trips: {
+    id: 'easy_city_trips',
+    name: 'Simple City Trips (1 Table)',
+    tablePreviewNames: ['city_trips'],
+    ddl: `
+CREATE TABLE city_trips (
+  trip_id INT,
+  city TEXT,
+  driver_id INT,
+  fare_usd REAL,
+  status TEXT
+);`,
+    seedSql: `
+INSERT INTO city_trips VALUES
+(1, 'Bengaluru', 10, 12.50, 'COMPLETED'),
+(2, 'Bengaluru', 11, 18.00, 'COMPLETED'),
+(3, 'Bengaluru', 10, 9.50, 'CANCELLED'),
+(4, 'Austin', 12, 22.00, 'COMPLETED'),
+(5, 'Austin', 13, 14.50, 'COMPLETED'),
+(6, 'San Francisco', 14, 31.00, 'COMPLETED'),
+(7, 'San Francisco', 14, 15.00, 'CANCELLED'),
+(8, 'San Francisco', 15, 24.00, 'COMPLETED');`,
+  },
+
+  easy_store_orders: {
+    id: 'easy_store_orders',
+    name: 'Simple Store Customers & Orders (2 Tables)',
+    tablePreviewNames: ['simple_customers', 'simple_orders'],
+    ddl: `
+CREATE TABLE simple_customers (
+  customer_id INT,
+  name TEXT,
+  country TEXT
+);
+CREATE TABLE simple_orders (
+  order_id INT,
+  customer_id INT,
+  product TEXT,
+  amount REAL,
+  status TEXT
+);`,
+    seedSql: `
+INSERT INTO simple_customers VALUES
+(1, 'Aarav', 'IN'),
+(2, 'Maya', 'SG'),
+(3, 'Liam', 'US'),
+(4, 'Sofia', 'DE');
+
+INSERT INTO simple_orders VALUES
+(101, 1, 'Keyboard', 120.0, 'COMPLETED'),
+(102, 1, 'Mouse', 45.0, 'COMPLETED'),
+(103, 2, 'Monitor', 340.0, 'COMPLETED'),
+(104, 2, 'Cable', 20.0, 'CANCELLED'),
+(105, 3, 'Laptop Stand', 85.0, 'COMPLETED'),
+(106, 4, 'Webcam', 110.0, 'COMPLETED'),
+(107, 2, 'Tablet Case', NULL, 'PENDING');`,
+  },
+
+  easy_bank_txns: {
+    id: 'easy_bank_txns',
+    name: 'Simple Bank Transactions (1 Table)',
+    tablePreviewNames: ['bank_txns'],
+    ddl: `
+CREATE TABLE bank_txns (
+  txn_id INT,
+  account_id TEXT,
+  txn_date TEXT,
+  txn_type TEXT,
+  amount REAL,
+  status TEXT
+);`,
+    seedSql: `
+INSERT INTO bank_txns VALUES
+(501, 'ACC-01', '2026-11-01', 'DEPOSIT', 500.0, 'SETTLED'),
+(502, 'ACC-01', '2026-11-02', 'PAYMENT', 120.0, 'SETTLED'),
+(503, 'ACC-01', '2026-11-03', 'PAYMENT', 80.0, 'FAILED'),
+(504, 'ACC-02', '2026-11-01', 'DEPOSIT', 950.0, 'SETTLED'),
+(505, 'ACC-02', '2026-11-02', 'PAYMENT', 210.0, 'SETTLED'),
+(506, 'ACC-03', '2026-11-02', 'DEPOSIT', 300.0, 'SETTLED'),
+(507, 'ACC-03', '2026-11-03', 'PAYMENT', 45.0, 'PENDING');`,
+  },
+
+  easy_ad_summary: {
+    id: 'easy_ad_summary',
+    name: 'Simple Ad Campaigns & Events (2 Tables)',
+    tablePreviewNames: ['simple_campaigns', 'simple_ad_events'],
+    ddl: `
+CREATE TABLE simple_campaigns (
+  campaign_id INT,
+  name TEXT,
+  channel TEXT
+);
+CREATE TABLE simple_ad_events (
+  event_id INT,
+  campaign_id INT,
+  impressions INT,
+  clicks INT
+);`,
+    seedSql: `
+INSERT INTO simple_campaigns VALUES
+(1, 'Spring Search', 'Search'),
+(2, 'Video Launch', 'Video'),
+(3, 'Maps Promo', 'Maps');
+
+INSERT INTO simple_ad_events VALUES
+(10, 1, 1000, 50),
+(11, 1, 1500, 90),
+(12, 2, 2000, 80),
+(13, 2, 1200, 40),
+(14, 3, 800, 16);`,
+  },
 };

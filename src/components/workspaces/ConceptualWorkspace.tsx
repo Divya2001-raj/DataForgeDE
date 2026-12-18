@@ -7,6 +7,7 @@ import { CelebrationBurst } from '../visuals/CelebrationAndBadges';
 import { FollowUpsSection } from './FollowUpsSection';
 import { SolveIOComparisonCard } from './SolveIOComparisonCard';
 import { buildQuestionIOPreview } from '../../utils/expectedOutputBuilder';
+import { getPlainEnglishGoal } from '../../utils/questionGoal';
 import {
   renderCleanMultiline,
   renderCleanText,
@@ -127,6 +128,7 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
     }
   };
 
+  const plainEnglishGoal = useMemo(() => getPlainEnglishGoal(question), [question]);
   const ioPreview = useMemo(() => buildQuestionIOPreview(question), [question]);
 
   return (
@@ -170,6 +172,21 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
           >
             {question.concept}
           </button>
+        </div>
+
+        <div
+          className="rounded-xl border px-3 py-2 space-y-0.5"
+          style={{
+            backgroundColor: 'var(--accent-soft-bg)',
+            borderColor: 'var(--accent-soft-border)',
+          }}
+        >
+          <div className="text-[10px] font-extrabold uppercase tracking-wider text-accent">
+            Goal
+          </div>
+          <p className="text-[12.5px] font-medium text-primary leading-snug">
+            {plainEnglishGoal}
+          </p>
         </div>
 
         <p className="text-sm text-primary/85 leading-relaxed">

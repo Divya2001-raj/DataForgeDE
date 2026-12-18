@@ -9,6 +9,7 @@ import { SixPillarRubricPanel } from './SixPillarRubricPanel';
 import { buildQuestionIOPreview } from '../../utils/expectedOutputBuilder';
 import { evaluateArchitectureSixPillars } from '../../utils/rubricEvaluator';
 import { renderCleanText } from '../CleanFormattedText';
+import { getPlainEnglishGoal } from '../../utils/questionGoal';
 import { ArrowRight, Calculator, ChevronDown, ChevronUp, Eye, Link2, Plus, RefreshCw, Rocket, Scale, Trash2 } from 'lucide-react';
 
 interface ArchitectureWorkspaceProps {
@@ -184,6 +185,8 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
     }
   };
 
+  const hideHeavyWarnings = question.difficulty === 'Easy' || Boolean(question.hideProductionWarnings);
+  const plainEnglishGoal = useMemo(() => getPlainEnglishGoal(question), [question]);
   const ioPreview = useMemo(() => buildQuestionIOPreview(question), [question]);
   const sixPillarRubric = useMemo(
     () =>
@@ -294,6 +297,21 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
           )}
         </div>
 
+        <div
+          className="rounded-xl border px-3 py-2 space-y-0.5"
+          style={{
+            backgroundColor: 'var(--accent-soft-bg)',
+            borderColor: 'var(--accent-soft-border)',
+          }}
+        >
+          <div className="text-[10px] font-extrabold uppercase tracking-wider text-accent">
+            Goal
+          </div>
+          <p className="text-[12.5px] font-medium text-primary leading-snug">
+            {plainEnglishGoal}
+          </p>
+        </div>
+
         <div className="space-y-1.5">
           <h3 className="font-semibold text-primary">Scenario</h3>
           <p className="text-primary/85 leading-relaxed">{renderCleanText(spec.scenario)}</p>
@@ -304,17 +322,19 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
           <p className="text-primary/85 leading-relaxed">{renderCleanText(spec.task)}</p>
         </div>
 
-        <div className="space-y-1.5">
-          <h3 className="font-semibold text-primary">Scale &amp; Constraints</h3>
-          <ul className="space-y-1 text-primary/85">
-            {spec.scaleConstraints.map((c, i) => (
-              <li key={i} className="flex gap-2">
-                <span className="text-accent">•</span>
-                <span>{renderCleanText(c)}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        {!hideHeavyWarnings && spec.scaleConstraints && spec.scaleConstraints.length > 0 && (
+          <div className="space-y-1.5">
+            <h3 className="font-semibold text-primary">Scale &amp; Constraints</h3>
+            <ul className="space-y-1 text-primary/85">
+              {spec.scaleConstraints.map((c, i) => (
+                <li key={i} className="flex gap-2">
+                  <span className="text-accent">•</span>
+                  <span>{renderCleanText(c)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         <div className="space-y-1.5">
           <h3 className="font-semibold text-primary">4-Step Approach Guide</h3>

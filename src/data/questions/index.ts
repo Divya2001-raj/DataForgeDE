@@ -1,4 +1,5 @@
 import { Question, TrackId } from '../../types/platform';
+import { applyProgressiveChains } from '../progressiveChains';
 import { TRACKS_1_TO_4_QUESTIONS } from './tracks1to4';
 import { TRACK_DSA_QUESTIONS } from './trackDsa';
 import { TRACKS_5_TO_8_QUESTIONS } from './tracks5to8';
@@ -8,7 +9,7 @@ import { LEETCODE_SQL_QUESTIONS } from './leetcodeSql';
 import { NEETCODE_SQL_QUESTIONS } from './neetcodeSql';
 import { LEETNEET_QUESTIONS } from './leetneet';
 
-export const ALL_QUESTIONS: Question[] = [
+export const ALL_QUESTIONS: Question[] = applyProgressiveChains([
   ...TRACKS_1_TO_4_QUESTIONS,
   ...TRACK_DSA_QUESTIONS,
   ...TRACKS_5_TO_8_QUESTIONS,
@@ -17,7 +18,7 @@ export const ALL_QUESTIONS: Question[] = [
   ...LEETCODE_SQL_QUESTIONS,
   ...NEETCODE_SQL_QUESTIONS,
   ...LEETNEET_QUESTIONS,
-];
+]);
 
 export const QUESTIONS_BY_TRACK: Record<TrackId, Question[]> = ALL_QUESTIONS.reduce(
   (acc, q) => {

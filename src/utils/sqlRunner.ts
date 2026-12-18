@@ -108,7 +108,8 @@ function getTableColumns(db: Database, tableName: string): ColInfo[] {
 function applySqlCaseMutation(
   db: Database,
   dataset: DatasetSpec,
-  caseIndex: 0 | 1 | 2
+  caseIndex: 0 | 1 | 2,
+  isEasyMode: boolean = false
 ): void {
   if (caseIndex === 0) return;
 
@@ -119,6 +120,33 @@ function applySqlCaseMutation(
   const existingRes = db.exec(`SELECT * FROM "${primaryTable}" LIMIT 6;`);
   const existingRows = (existingRes[0]?.values || []) as CellScalar[][];
   if (cols.length === 0 || existingRows.length === 0) return;
+
+  if (isEasyMode && caseIndex === 1) {
+    // Easy Testcase 2: Add one clean row with a nullable non-key metric/label set to NULL
+    const baseRow = existingRows[existingRows.length - 1];
+    const nullCheckRow = baseRow.map((cell, cIdx) => {
+      const col = cols[cIdx];
+      if (!col) return cell;
+      const lowerName = col.name.toLowerCase();
+      if (cIdx === 0 || col.pk > 0) {
+        if (typeof cell === 'number') return cell + 900;
+        if (typeof cell === 'string') return `${cell}_nullcheck`;
+      }
+      if (lowerName.endsWith('_id') || lowerName.includes('status') || lowerName.includes('date')) {
+        return cell;
+      }
+      if (col.notnull === 0 && (col.type.includes('REAL') || col.type.includes('FLOAT') || col.type.includes('INT') || lowerName.includes('amount') || lowerName.includes('fare'))) {
+        return null;
+      }
+      return cell;
+    });
+    try {
+      db.run(`INSERT OR IGNORE INTO "${primaryTable}" VALUES (${nullCheckRow.map(sqlLiteral).join(', ')});`);
+    } catch {
+      // Safe skip
+    }
+    return;
+  }
 
   if (caseIndex === 1) {
     // Case 2 (Scale / Tie Check): add tied metric/timestamp rows + bumped IDs & fan-out rows
@@ -276,13 +304,14 @@ function executeSingleQuery(
 function createFixtureDatabase(
   SQL: SqlJsStatic,
   dataset: DatasetSpec,
-  caseIndex: 0 | 1 | 2 | 'empty'
+  caseIndex: 0 | 1 | 2 | 'empty',
+  isEasyMode: boolean = false
 ): Database {
   const db = new SQL.Database();
   db.run(dataset.ddl);
   if (caseIndex !== 'empty') {
     db.run(dataset.seedSql);
-    applySqlCaseMutation(db, dataset, caseIndex);
+    applySqlCaseMutation(db, dataset, caseIndex, isEasyMode);
   }
   return db;
 }
@@ -295,7 +324,8 @@ export async function runSqlInBrowser(
   sqlDialect: SqlDialectId = 'standard',
   solutionSql?: string,
   activeCaseIdx: 0 | 1 | 2 = 0,
-  fallbackExpectedCase0?: { columns: string[]; rows: CellScalar[][] } | null
+  fallbackExpectedCase0?: { columns: string[]; rows: CellScalar[][] } | null,
+  isEasyMode: boolean = false
 ): Promise<SqlExecutionResult> {
   const start = performance.now();
   try {
@@ -309,28 +339,41 @@ export async function runSqlInBrowser(
       solutionSql && /\bORDER\s+BY\b/i.test(solutionSql)
     );
 
-    const caseLabels: Array<{ idx: 0 | 1 | 2; label: string; desc: string }> = [
-      {
-        idx: 0,
-        label: 'Testcase 1: Happy Path',
-        desc: testCases[0]?.description || 'Standard baseline input & exact cell-by-cell relational output',
-      },
-      {
-        idx: 1,
-        label: 'Testcase 2: Scale / Tie Check',
-        desc: testCases[1]?.description || 'Duplicate timestamps, tied metrics/ranks & join fan-out check',
-      },
-      {
-        idx: 2,
-        label: 'Testcase 3: Production Edge Cases',
-        desc: testCases[2]?.description || 'NULL handling, 0-boundary values, duplicate CDC events & 0-row empty safeguard',
-      },
-    ];
+    const caseLabels: Array<{ idx: 0 | 1 | 2; label: string; desc: string }> = isEasyMode
+      ? [
+          {
+            idx: 0,
+            label: 'Testcase 1: Happy Path',
+            desc: testCases[0]?.description || 'Standard baseline records and clean output',
+          },
+          {
+            idx: 1,
+            label: 'Testcase 2: NULL / Empty Check',
+            desc: testCases[1]?.description || 'Checks NULL fields and empty 0-row table safeguard',
+          },
+        ]
+      : [
+          {
+            idx: 0,
+            label: 'Testcase 1: Happy Path',
+            desc: testCases[0]?.description || 'Standard baseline input & exact cell-by-cell relational output',
+          },
+          {
+            idx: 1,
+            label: 'Testcase 2: Scale / Tie Check',
+            desc: testCases[1]?.description || 'Duplicate timestamps, tied metrics/ranks & join fan-out check',
+          },
+          {
+            idx: 2,
+            label: 'Testcase 3: Production Edge Cases',
+            desc: testCases[2]?.description || 'NULL handling, 0-boundary values, duplicate CDC events & 0-row empty safeguard',
+          },
+        ];
 
     const caseResults: SqlCaseExecutionDetail[] = [];
 
     for (const meta of caseLabels) {
-      const db = createFixtureDatabase(SQL, dataset, meta.idx);
+      const db = createFixtureDatabase(SQL, dataset, meta.idx, isEasyMode);
       try {
         const userOut = executeSingleQuery(db, sqlQuery, dataset, sqlDialect);
         let expectedCols: string[] | undefined;
@@ -341,7 +384,7 @@ export async function runSqlInBrowser(
 
         if (canRunReferenceSql && solutionSql) {
           // Run reference solution on a clean identical fixture DB (in case query uses DML)
-          const refDb = createFixtureDatabase(SQL, dataset, meta.idx);
+          const refDb = createFixtureDatabase(SQL, dataset, meta.idx, isEasyMode);
           try {
             const refOut = executeSingleQuery(refDb, solutionSql, dataset, sqlDialect);
             if (refOut.columns.length > 0) {
@@ -406,10 +449,10 @@ export async function runSqlInBrowser(
           }
         }
 
-        // On Case 3 (Production Edge Cases), also run Empty 0-Row Input Safeguard check
-        if (meta.idx === 2 && canRunReferenceSql && solutionSql) {
-          const emptyUserDb = createFixtureDatabase(SQL, dataset, 'empty');
-          const emptyRefDb = createFixtureDatabase(SQL, dataset, 'empty');
+        // On final edge/NULL case, also run Empty 0-Row Input Safeguard check
+        if (((isEasyMode && meta.idx === 1) || (!isEasyMode && meta.idx === 2)) && canRunReferenceSql && solutionSql) {
+          const emptyUserDb = createFixtureDatabase(SQL, dataset, 'empty', isEasyMode);
+          const emptyRefDb = createFixtureDatabase(SQL, dataset, 'empty', isEasyMode);
           try {
             const emptyUserOut = executeSingleQuery(emptyUserDb, sqlQuery, dataset, sqlDialect);
             const emptyRefOut = executeSingleQuery(emptyRefDb, solutionSql, dataset, sqlDialect);
@@ -490,11 +533,14 @@ export async function runSqlInBrowser(
       executionMs,
       error: helpfulMsg,
       comparison: null,
-      testResults: [
-        'Testcase 1: Happy Path',
-        'Testcase 2: Scale / Tie Check',
-        'Testcase 3: Production Edge Cases',
-      ].map((name, idx) => ({
+      testResults: (isEasyMode
+        ? ['Testcase 1: Happy Path', 'Testcase 2: NULL / Empty Check']
+        : [
+            'Testcase 1: Happy Path',
+            'Testcase 2: Scale / Tie Check',
+            'Testcase 3: Production Edge Cases',
+          ]
+      ).map((name, idx) => ({
         name,
         description: testCases[idx]?.description || 'SQL execution failed',
         passed: false,
@@ -525,7 +571,8 @@ export async function getDatasetPreview(datasetId: string, customDataset?: Datas
 export async function getSqlTestcaseFixturesPreview(
   solutionSql: string | undefined,
   datasetId: string,
-  customDataset?: DatasetSpec
+  customDataset?: DatasetSpec,
+  isEasyMode: boolean = false
 ): Promise<SqlTestcaseFixturePreview[]> {
   const dataset = customDataset || DATASETS[datasetId] || DATASETS.ecommerce_orders;
   const SQL = await getSqlEngine();
@@ -533,28 +580,41 @@ export async function getSqlTestcaseFixturesPreview(
     solutionSql && solutionSql.trim() && !isNonSqliteDialectOnly(solutionSql)
   );
 
-  const specs: Array<{ idx: 0 | 1 | 2; tabLabel: string; description: string }> = [
-    {
-      idx: 0,
-      tabLabel: 'Testcase 1: Happy Path',
-      description: 'Standard valid baseline records across all source tables.',
-    },
-    {
-      idx: 1,
-      tabLabel: 'Testcase 2: Scale / Tie Check',
-      description: 'Injected tied metrics, identical timestamps & multi-row fan-out keys.',
-    },
-    {
-      idx: 2,
-      tabLabel: 'Testcase 3: Production Edge Cases',
-      description: 'NULL attributes, 0-boundary metrics, duplicate CDC rows + 0-row safeguard.',
-    },
-  ];
+  const specs: Array<{ idx: 0 | 1 | 2; tabLabel: string; description: string }> = isEasyMode
+    ? [
+        {
+          idx: 0,
+          tabLabel: 'Testcase 1: Happy Path',
+          description: 'Standard baseline records across source table(s).',
+        },
+        {
+          idx: 1,
+          tabLabel: 'Testcase 2: NULL / Empty Check',
+          description: 'Handles NULL values and empty input cleanly.',
+        },
+      ]
+    : [
+        {
+          idx: 0,
+          tabLabel: 'Testcase 1: Happy Path',
+          description: 'Standard valid baseline records across all source tables.',
+        },
+        {
+          idx: 1,
+          tabLabel: 'Testcase 2: Scale / Tie Check',
+          description: 'Injected tied metrics, identical timestamps & multi-row fan-out keys.',
+        },
+        {
+          idx: 2,
+          tabLabel: 'Testcase 3: Production Edge Cases',
+          description: 'NULL attributes, 0-boundary metrics, duplicate CDC rows + 0-row safeguard.',
+        },
+      ];
 
   const out: SqlTestcaseFixturePreview[] = [];
 
   for (const s of specs) {
-    const db = createFixtureDatabase(SQL, dataset, s.idx);
+    const db = createFixtureDatabase(SQL, dataset, s.idx, isEasyMode);
     try {
       const inputTables: TablePreviewData[] = dataset.tablePreviewNames.map((table) => {
         const res = db.exec(`SELECT * FROM "${table}" LIMIT 8;`);

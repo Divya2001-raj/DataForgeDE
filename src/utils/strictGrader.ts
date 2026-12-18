@@ -377,10 +377,11 @@ function tryMutatePythonScaleInput(inputExpr?: string): string | undefined {
 }
 
 export function buildThreeDistinctTestCases(
-  question: Pick<Question, 'title' | 'testCases' | 'examples' | 'language'>
+  question: Pick<Question, 'title' | 'testCases' | 'examples' | 'language' | 'difficulty'>
 ): NormalizedTestCase[] {
   const raw = question.testCases || [];
   const isSql = question.language === 'sql';
+  const isEasy = question.difficulty === 'Easy';
 
   const case1Base: IdeTestCase = raw[0] || {
     name: 'Happy Path',
@@ -388,6 +389,46 @@ export function buildThreeDistinctTestCases(
     inputExpr: isSql ? undefined : question.examples?.[0]?.inputText || '[1, 2, 3]',
     expectedJson: isSql ? undefined : question.examples?.[0]?.outputText,
   };
+
+  const existingEdge =
+    raw.find(
+      (tc, idx) =>
+        idx > 0 &&
+        (tc.name.toLowerCase().includes('edge') ||
+          tc.name.toLowerCase().includes('empty') ||
+          tc.name.toLowerCase().includes('null') ||
+          tc.inputExpr === '[]')
+    ) || raw[raw.length > 1 ? raw.length - 1 : 0];
+
+  if (isEasy) {
+    const easyCheckBase: IdeTestCase =
+      raw.length >= 2 && raw[1]
+        ? {
+            ...raw[1],
+            description:
+              raw[1].description ||
+              'Checks standard behavior cleanly with empty inputs or NULL fields.',
+          }
+        : {
+            name: 'NULL / Empty Check',
+            description: 'Checks standard behavior cleanly with empty inputs or NULL fields.',
+            inputExpr: isSql
+              ? undefined
+              : existingEdge?.inputExpr && existingEdge.inputExpr !== case1Base.inputExpr
+              ? existingEdge.inputExpr
+              : '[]',
+            expectedJson: isSql
+              ? undefined
+              : existingEdge?.inputExpr && existingEdge.inputExpr !== case1Base.inputExpr
+              ? existingEdge.expectedJson
+              : '[]',
+          };
+
+    return [
+      { ...case1Base, tabLabel: 'Testcase 1: Happy Path' },
+      { ...easyCheckBase, tabLabel: 'Testcase 2: NULL / Empty Check' },
+    ];
+  }
 
   const existingSecond = raw.find((tc, idx) => idx > 0 && tc.inputExpr !== case1Base.inputExpr);
   const scaleInput =
@@ -410,16 +451,6 @@ export function buildThreeDistinctTestCases(
           expectedJson:
             scaleInput === existingSecond?.inputExpr ? existingSecond?.expectedJson : undefined,
         };
-
-  const existingEdge =
-    raw.find(
-      (tc, idx) =>
-        idx > 0 &&
-        (tc.name.toLowerCase().includes('edge') ||
-          tc.name.toLowerCase().includes('empty') ||
-          tc.name.toLowerCase().includes('null') ||
-          tc.inputExpr === '[]')
-    ) || raw[raw.length > 1 ? raw.length - 1 : 0];
 
   const case3Base: IdeTestCase =
     raw.length >= 3 && raw[2]

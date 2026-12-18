@@ -36,6 +36,7 @@ import {
   INDUSTRY_DOMAINS,
   resolveQuestionDomainAndFormat,
 } from '../data/industryDomainCatalog';
+import { getPlainEnglishGoal } from '../utils/questionGoal';
 import {
   BookOpen,
   Check,
@@ -1451,7 +1452,15 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                                   Variant · {q.approachType || 'Alternate Approach'}
                                 </span>
                               )}
+                              {q.progressiveChain && (
+                                <span className="px-2 py-0.5 rounded-md border border-subtle bg-secondary text-[10px] font-semibold text-accent whitespace-nowrap">
+                                  Progressive · Step {q.progressiveChain.stage}
+                                </span>
+                              )}
                             </div>
+                            <p className="mt-0.5 text-[11.5px] text-secondary line-clamp-1 leading-snug">
+                              {getPlainEnglishGoal(q)}
+                            </p>
                             {q.alternateTitles && q.alternateTitles.length > 0 && (
                               <p className="mt-1 text-[11px] text-muted leading-relaxed">
                                 <span className="font-medium text-primary/80">Also known as:</span>{' '}
@@ -1517,9 +1526,11 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                               <span className="px-2 py-0.5 rounded-full bg-secondary border border-subtle text-[10px] font-bold text-primary whitespace-nowrap">
                                 {domain.shortLabel}
                               </span>
-                              <span className="px-2 py-0.5 rounded-full bg-canvas border border-subtle text-[10px] font-bold text-accent whitespace-nowrap">
-                                {dataFormat.shortLabel}
-                              </span>
+                              {q.difficulty !== 'Easy' && (
+                                <span className="px-2 py-0.5 rounded-full bg-canvas border border-subtle text-[10px] font-bold text-accent whitespace-nowrap">
+                                  {dataFormat.shortLabel}
+                                </span>
+                              )}
                             </div>
                           </td>
                           <td className="px-4 py-3 align-middle whitespace-nowrap">
@@ -1644,6 +1655,11 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                               Variant · {q.approachType || 'Alternate Approach'}
                             </span>
                           )}
+                          {q.progressiveChain && (
+                            <span className="px-2 py-0.5 rounded-full border border-subtle bg-secondary text-[10px] font-semibold text-accent whitespace-nowrap">
+                              Progressive · Step {q.progressiveChain.stage}
+                            </span>
+                          )}
                           {(() => {
                             const prov = getQuestionProvenance(q);
                             const st = getResolvedQuestionStatus(progress, q.id);
@@ -1672,6 +1688,10 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                             );
                           })()}
                         </div>
+
+                        <p className="mt-1 text-[12px] text-secondary line-clamp-1 leading-snug">
+                          {getPlainEnglishGoal(q)}
+                        </p>
 
                         {q.alternateTitles && q.alternateTitles.length > 0 && (
                           <p className="mt-1 text-[11px] text-muted leading-relaxed">
@@ -1706,14 +1726,16 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                             title={domain.datasetFlavor}
                             className="px-2.5 py-0.5 rounded-full bg-secondary border border-subtle text-[10.5px] font-bold text-primary whitespace-nowrap"
                           >
-                            {domain.label}
+                            {q.difficulty === 'Easy' ? domain.shortLabel : domain.label}
                           </span>
-                          <span
-                            title={dataFormat.formatQuirks}
-                            className="px-2.5 py-0.5 rounded-full bg-canvas border border-subtle text-[10.5px] font-bold text-accent whitespace-nowrap"
-                          >
-                            {dataFormat.label}
-                          </span>
+                          {q.difficulty !== 'Easy' && (
+                            <span
+                              title={dataFormat.formatQuirks}
+                              className="px-2.5 py-0.5 rounded-full bg-canvas border border-subtle text-[10.5px] font-bold text-accent whitespace-nowrap"
+                            >
+                              {dataFormat.label}
+                            </span>
+                          )}
                           <button
                             type="button"
                             onClick={() => onOpenConcept(q.concept)}
@@ -1723,7 +1745,9 @@ export const QuestionBankView: React.FC<QuestionBankViewProps> = ({
                             <BookOpen className="w-3 h-3" />
                             <span>{q.concept}</span>
                           </button>
-                          <span className="text-[11px] text-muted">{q.tags.join(' · ')}</span>
+                          <span className="text-[11px] text-muted">
+                            {(q.difficulty === 'Easy' ? q.tags.slice(0, 2) : q.tags).join(' · ')}
+                          </span>
                         </div>
                       </div>
 

@@ -59,7 +59,7 @@ const DSA_TOPICS: Array<[string, string, 'Easy' | 'Medium' | 'Hard', DsaPattern]
   ['Container With Most Capacity Across Latency Checkpoints', 'Google', 'Medium', 'Two Pointers'],
   ['3Sum Partition Weight Balancing Without Duplicates', 'Meta', 'Medium', 'Two Pointers'],
   ['Trapping Rainwater Buffer Backpressure Capacity Calculation', 'Amazon', 'Hard', 'Two Pointers'],
-  ['Merge Two Sorted SCD2 Timeline Arrays In-Place', 'Stripe', 'Easy', 'Two Pointers'],
+  ['Merge Two Sorted SCD2 Timeline Arrays In-Place', 'Stripe', 'Medium', 'Two Pointers'],
   ['Find Duplicate Number in Read-Only Partition Array (O(1) Space)', 'Meta', 'Medium', 'Two Pointers'],
   ['Sort Colors: 3-Way Dutch National Flag Partitioning (Low/Med/High)', 'Snowflake', 'Medium', 'Two Pointers'],
 
@@ -203,6 +203,41 @@ for (const [title, company, difficulty, pattern] of DSA_TOPICS) {
     tags: [pattern, 'Python 3', company],
   });
 }
+
+DSA_SEEDS.push(
+  {
+    title: 'Find Maximum Value in an Integer Array',
+    company: 'Google',
+    difficulty: 'Easy',
+    dsaPattern: 'Arrays & Hashing',
+    concept: 'Single-Pass Array Scan',
+    tags: ['Arrays & Hashing', 'Warm-Up', 'Python 3'],
+    goalSummary: 'Return the largest integer in a list, or None if the list is empty.',
+    prompt: 'Write solve(nums) to find the maximum value in a single pass without sorting.',
+    starterCode: `def solve(nums):\n    if not nums:\n        return None\n    return nums[0]`,
+    solutionCode: `def solve(nums):\n    if not nums:\n        return None\n    best = nums[0]\n    for n in nums[1:]:\n        if n > best:\n            best = n\n    return best`,
+    testCases: [
+      { name: 'Testcase 1: Happy Path', description: 'Finds the largest value cleanly', inputExpr: `[3, 9, 2, 7]`, expectedJson: `9` },
+      { name: 'Testcase 2: NULL / Empty Check', description: 'Returns null for empty array', inputExpr: `[]`, expectedJson: `null` },
+    ],
+  },
+  {
+    title: 'Count Occurrences of a Target Key',
+    company: 'Amazon',
+    difficulty: 'Easy',
+    dsaPattern: 'Arrays & Hashing',
+    concept: 'Single-Pass Counting',
+    tags: ['Arrays & Hashing', 'Warm-Up', 'Python 3'],
+    goalSummary: 'Count how many times a given item appears in a list.',
+    prompt: 'Write solve(pair) where pair is [items, target], returning how many times target appears in items.',
+    starterCode: `def solve(pair):\n    if not pair:\n        return 0\n    items, target = pair\n    return 0`,
+    solutionCode: `def solve(pair):\n    if not pair:\n        return 0\n    items, target = pair\n    return sum(1 for x in items if x == target)`,
+    testCases: [
+      { name: 'Testcase 1: Happy Path', description: 'Counts matching target entries', inputExpr: `[['a','b','a','c'],'a']`, expectedJson: `2` },
+      { name: 'Testcase 2: NULL / Empty Check', description: 'Handles empty list safely', inputExpr: `[[],'a']`, expectedJson: `0` },
+    ],
+  }
+);
 
 export const TRACK_DSA_QUESTIONS: Question[] = buildTrackQuestions(
   'dsa',

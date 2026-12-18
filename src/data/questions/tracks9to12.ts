@@ -372,11 +372,111 @@ const MODELING_SEEDS: QuestionSeed[] = [
   ...MODELING_TITLES.map((title, i) => ({
     title,
     company: ['Google', 'Amazon', 'Uber', 'Stripe', 'Airbnb', 'Netflix'][i % 6],
-    difficulty: (i % 3 === 0 ? 'Hard' : i % 4 === 0 ? 'Easy' : 'Medium') as 'Easy' | 'Medium' | 'Hard',
+    difficulty: (i % 3 === 0 ? 'Hard' : 'Medium') as 'Easy' | 'Medium' | 'Hard',
     concept: 'SCD Type 2 & Bi-Temporal Modeling',
     tags: ['Kimball', 'SCD Type 2', 'Star Schema'],
   })),
   ...MODELING_OPS_BI_SEEDS,
+  {
+    title: 'Simple Store Orders & Customers Star Schema',
+    company: 'Amazon',
+    difficulty: 'Easy',
+    concept: 'Two-Table Star Schema Basics',
+    tags: ['Star Schema', 'Fact & Dim', 'Warm-Up'],
+    goalSummary: 'Connect one orders fact table to one customers dimension table with a clean primary-foreign key link.',
+    modelingSpec: {
+      problem: 'Simple Store Orders & Customers Star Schema',
+      businessContext: 'An online store wants analysts to check total spend per customer country using one Fact table and one Dimension table.',
+      requirements: [
+        'Keep one row per order in fact_orders with order_id (PK), customer_id (FK), and amount.',
+        'Keep one row per customer in dim_customers with customer_id (PK), name, and country.',
+      ],
+      constraints: ['Keep it to 2 clean tables with zero SCD2 or bridge tables.'],
+      approachGuide: [
+        '1. Confirm fact_orders has one row per order.',
+        '2. Link fact_orders.customer_id to dim_customers.customer_id.',
+      ],
+      starterTables: [
+        {
+          id: 'tbl-easy-fact-orders',
+          name: 'fact_orders',
+          tableType: 'FACT',
+          grain: 'One row per order',
+          x: 340,
+          y: 80,
+          columns: [
+            { id: 'eo1', name: 'order_id', dataType: 'BIGINT', keyType: 'PK' },
+            { id: 'eo2', name: 'customer_id', dataType: 'BIGINT', keyType: 'FK' },
+            { id: 'eo3', name: 'order_date', dataType: 'DATE', keyType: '' },
+            { id: 'eo4', name: 'amount', dataType: 'DECIMAL(10,2)', keyType: '' },
+          ],
+        },
+        {
+          id: 'tbl-easy-dim-cust',
+          name: 'dim_customers',
+          tableType: 'DIM',
+          grain: 'One row per customer',
+          x: 40,
+          y: 80,
+          columns: [
+            { id: 'ec1', name: 'customer_id', dataType: 'BIGINT', keyType: 'PK' },
+            { id: 'ec2', name: 'name', dataType: 'VARCHAR(128)', keyType: '' },
+            { id: 'ec3', name: 'country', dataType: 'VARCHAR(32)', keyType: '' },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    title: 'Simple City Trips & Drivers Star Schema',
+    company: 'Uber',
+    difficulty: 'Easy',
+    concept: 'Two-Table Star Schema Basics',
+    tags: ['Star Schema', 'Mobility', 'Warm-Up'],
+    goalSummary: 'Model completed city rides in a single fact table linked to a drivers dimension table.',
+    modelingSpec: {
+      problem: 'Simple City Trips & Drivers Star Schema',
+      businessContext: 'A mobility ops team wants to count completed rides and total fares by driver rating tier using a clean 2-table schema.',
+      requirements: [
+        'Store one row per completed trip in fact_trips with trip_id (PK), driver_id (FK), city, and fare_usd.',
+        'Store one row per driver in dim_drivers with driver_id (PK), driver_name, and vehicle_type.',
+      ],
+      constraints: ['Keep the schema simple with 2 tables and 1 foreign key join.'],
+      approachGuide: [
+        '1. Set the grain of fact_trips to one row per ride.',
+        '2. Join dim_drivers on driver_id.',
+      ],
+      starterTables: [
+        {
+          id: 'tbl-easy-fact-trips',
+          name: 'fact_trips',
+          tableType: 'FACT',
+          grain: 'One row per ride',
+          x: 340,
+          y: 80,
+          columns: [
+            { id: 'et1', name: 'trip_id', dataType: 'BIGINT', keyType: 'PK' },
+            { id: 'et2', name: 'driver_id', dataType: 'BIGINT', keyType: 'FK' },
+            { id: 'et3', name: 'city', dataType: 'VARCHAR(64)', keyType: '' },
+            { id: 'et4', name: 'fare_usd', dataType: 'DECIMAL(10,2)', keyType: '' },
+          ],
+        },
+        {
+          id: 'tbl-easy-dim-drv',
+          name: 'dim_drivers',
+          tableType: 'DIM',
+          grain: 'One row per driver',
+          x: 40,
+          y: 80,
+          columns: [
+            { id: 'ed1', name: 'driver_id', dataType: 'BIGINT', keyType: 'PK' },
+            { id: 'ed2', name: 'driver_name', dataType: 'VARCHAR(128)', keyType: '' },
+            { id: 'ed3', name: 'vehicle_type', dataType: 'VARCHAR(32)', keyType: '' },
+          ],
+        },
+      ],
+    },
+  },
 ];
 
 // Track 10: Data System Design & Streaming Pipelines (100 Authentic Tier-1 Questions)
@@ -483,13 +583,55 @@ const SYSDESIGN_TITLES: string[] = [
   'Architect Real-Time Global Payments Fraud Detection & Ledger System (Stripe/Google)',
 ];
 
-const SYSDESIGN_SEEDS: QuestionSeed[] = SYSDESIGN_TITLES.map((title, i) => ({
-  title,
-  company: ['Google', 'Uber', 'Netflix', 'Stripe', 'Amazon', 'Meta'][i % 6],
-  difficulty: (i % 3 === 0 ? 'Hard' : i % 5 === 0 ? 'Easy' : 'Medium') as 'Easy' | 'Medium' | 'Hard',
-  concept: 'Kafka Exactly-Once & Watermarking',
-  tags: ['Streaming', 'System Design', i % 2 === 0 ? 'Kafka / Flink' : 'Pub/Sub / Dataflow'],
-}));
+const SYSDESIGN_SEEDS: QuestionSeed[] = [
+  ...SYSDESIGN_TITLES.map((title, i) => ({
+    title,
+    company: ['Google', 'Uber', 'Netflix', 'Stripe', 'Amazon', 'Meta'][i % 6],
+    difficulty: (i % 3 === 0 ? 'Hard' : 'Medium') as 'Easy' | 'Medium' | 'Hard',
+    concept: 'Kafka Exactly-Once & Watermarking',
+    tags: ['Streaming', 'System Design', i % 2 === 0 ? 'Kafka / Flink' : 'Pub/Sub / Dataflow'],
+  })),
+  {
+    title: 'Basic Daily Orders Batch Ingestion Pipeline',
+    company: 'Amazon',
+    difficulty: 'Easy',
+    concept: 'Starter Batch Pipeline',
+    tags: ['Batch', 'System Design', 'Warm-Up'],
+    goalSummary: 'Connect an app database export to object storage and load clean rows into a warehouse table nightly.',
+    architectureSpec: {
+      scenario: 'A storefront database exports daily orders as JSON files each night. Analysts want those orders in a single warehouse table by 8 AM.',
+      task: 'Draw a simple 3-step pipeline: source export, staging bucket, and clean warehouse table.',
+      scaleConstraints: ['Once-daily nightly run (~100k rows/day)'],
+      approachGuide: [
+        '1. Export daily orders to an object storage staging bucket.',
+        '2. Run a scheduled load and deduplicate by order_id.',
+        '3. Write clean rows to the analytics warehouse table.',
+      ],
+      hints: ['Keep it to 3–4 blocks without multi-region active-active failover.'],
+      recommendedComponents: ['App DB Export', 'Object Storage Bucket', 'Warehouse Load Job', 'Analytics Table'],
+    },
+  },
+  {
+    title: 'Simple Event Stream Logger to Analytics Warehouse',
+    company: 'Google',
+    difficulty: 'Easy',
+    concept: 'Starter Event Stream',
+    tags: ['Streaming', 'Pub/Sub', 'Warm-Up'],
+    goalSummary: 'Send app click events through a managed message queue into an analytics table.',
+    architectureSpec: {
+      scenario: 'A web app emits page-view events and needs them stored safely in an analytics table with basic bad-message handling.',
+      task: 'Wire a simple event producer -> message queue -> warehouse table flow with a dead-letter queue.',
+      scaleConstraints: ['Steady ~500 events/sec'],
+      approachGuide: [
+        '1. Publish JSON events into Pub/Sub or Kafka.',
+        '2. Stream valid events directly into the warehouse table.',
+        '3. Send invalid payloads to a Dead-Letter Queue.',
+      ],
+      hints: ['Focus on clean flow and dead-letter safety before advanced watermarks.'],
+      recommendedComponents: ['Web App Producer', 'Pub/Sub / Kafka', 'Analytics Table', 'Dead-Letter Queue'],
+    },
+  },
+];
 
 // Track 11: GenAI, RAG & LLM Data Engineering (100 Authentic Tier-1 Questions)
 const GENAI_TITLES: string[] = [
@@ -595,16 +737,57 @@ const GENAI_TITLES: string[] = [
   'Compute RRF Score & Groundedness Pass Rate Across Hybrid RAG Logs in SQL',
 ];
 
-const GENAI_SEEDS: QuestionSeed[] = GENAI_TITLES.map((title, i) => ({
-  title,
-  company: ['Google', 'Databricks', 'Snowflake', 'Meta', 'Amazon', 'Microsoft'][i % 6],
-  difficulty: (i % 3 === 0 ? 'Hard' : i % 5 === 0 ? 'Easy' : 'Medium') as 'Easy' | 'Medium' | 'Hard',
-  concept: 'Hybrid RAG & Vector Chunking',
-  workspaceType: i === 99 ? 'ide' : 'architecture',
-  language: i === 99 ? 'sql' : undefined,
-  datasetId: i === 99 ? 'rag_telemetry' : undefined,
-  tags: ['GenAI', 'RAG', i % 2 === 0 ? 'Vector Search' : 'LLMOps'],
-}));
+const GENAI_SEEDS: QuestionSeed[] = [
+  ...GENAI_TITLES.map((title, i): QuestionSeed => ({
+    title,
+    company: ['Google', 'Databricks', 'Snowflake', 'Meta', 'Amazon', 'Microsoft'][i % 6],
+    difficulty: (i % 3 === 0 ? 'Hard' : 'Medium') as 'Easy' | 'Medium' | 'Hard',
+    concept: 'Hybrid RAG & Vector Chunking',
+    workspaceType: i === 99 ? 'ide' : 'architecture',
+    language: i === 99 ? 'sql' : undefined,
+    datasetId: i === 99 ? 'rag_telemetry' : undefined,
+    tags: ['GenAI', 'RAG', i % 2 === 0 ? 'Vector Search' : 'LLMOps'],
+  })),
+  {
+    title: 'Count Grounded vs Ungrounded RAG Queries in SQL',
+    company: 'Google',
+    difficulty: 'Easy',
+    workspaceType: 'ide',
+    language: 'sql',
+    datasetId: 'rag_telemetry',
+    concept: 'RAG Evaluation Basics',
+    tags: ['GenAI', 'SQL', 'Warm-Up'],
+    goalSummary: 'Count how many queries passed grounding checks in the retrieval logs table.',
+    prompt: 'Query retrieval_logs to count total hits and grounded passes (grounded_pass = 1) per chunk_id.',
+    starterCode: `-- Count hits and grounded passes per chunk_id\nSELECT\n  chunk_id\nFROM retrieval_logs;`,
+    solutionCode: `SELECT\n  chunk_id,\n  COUNT(*) AS hit_count,\n  SUM(COALESCE(grounded_pass, 0)) AS grounded_hits\nFROM retrieval_logs\nGROUP BY chunk_id\nORDER BY hit_count DESC;`,
+    testCases: [
+      { name: 'Testcase 1: Happy Path', description: 'Counts total and grounded hits per chunk', checkSqlContains: ['GROUP BY', 'SUM'] },
+      { name: 'Testcase 2: NULL / Empty Check', description: 'Handles NULL flags cleanly', checkSqlContains: ['COALESCE'] },
+    ],
+  },
+  {
+    title: 'Simple Document Chunking & Vector Lookup Pipeline',
+    company: 'Databricks',
+    difficulty: 'Easy',
+    workspaceType: 'architecture',
+    concept: 'Starter RAG Pipeline',
+    tags: ['GenAI', 'RAG', 'Warm-Up'],
+    goalSummary: 'Split PDFs into clean text chunks, embed them, and store vectors for semantic search.',
+    architectureSpec: {
+      scenario: 'Your team wants a basic internal Q&A search over 500 PDF help guides.',
+      task: 'Outline the 3 core steps to turn raw documents into searchable vector embeddings.',
+      scaleConstraints: ['Small internal corpus (~500 PDFs, daily refresh)'],
+      approachGuide: [
+        '1. Extract text and split into 500-token chunks.',
+        '2. Generate embeddings for each chunk.',
+        '3. Store chunk text and vectors in a vector table for top-K lookup.',
+      ],
+      hints: ['Keep it focused on chunking, embedding, and vector lookup.'],
+      recommendedComponents: ['Document Loader', 'Text Chunker', 'Embedding Model', 'Vector Store'],
+    },
+  },
+];
 
 // Track 12: ML Feature Engineering & Pipelines (100 Authentic Tier-1 Questions)
 const MLFEATURES_TITLES: string[] = [
@@ -710,15 +893,55 @@ const MLFEATURES_TITLES: string[] = [
   'Compute Point-in-Time Feature Parity Check Between Training Labels & Feature Logs',
 ];
 
-const MLFEATURES_SEEDS: QuestionSeed[] = MLFEATURES_TITLES.map((title, i) => ({
-  title,
-  company: ['Google', 'Uber', 'Meta', 'Netflix', 'Amazon', 'Stripe'][i % 6],
-  difficulty: (i % 3 === 0 ? 'Hard' : i % 5 === 0 ? 'Easy' : 'Medium') as 'Easy' | 'Medium' | 'Hard',
-  concept: 'Feast Online/Offline Feature Store',
-  workspaceType: i % 2 === 0 ? 'ide' : 'architecture',
-  language: i % 2 === 0 ? 'python' : undefined,
-  tags: ['ML Features', 'Feature Store', 'Point-in-Time'],
-}));
+const MLFEATURES_SEEDS: QuestionSeed[] = [
+  ...MLFEATURES_TITLES.map((title, i): QuestionSeed => ({
+    title,
+    company: ['Google', 'Uber', 'Meta', 'Netflix', 'Amazon', 'Stripe'][i % 6],
+    difficulty: (i % 3 === 0 ? 'Hard' : 'Medium') as 'Easy' | 'Medium' | 'Hard',
+    concept: 'Feast Online/Offline Feature Store',
+    workspaceType: i % 2 === 0 ? 'ide' : 'architecture',
+    language: i % 2 === 0 ? 'python' : undefined,
+    tags: ['ML Features', 'Feature Store', 'Point-in-Time'],
+  })),
+  {
+    title: 'Compute Basic Per-User Total Spend Feature in Python',
+    company: 'Uber',
+    difficulty: 'Easy',
+    workspaceType: 'ide',
+    language: 'python',
+    concept: 'Feature Aggregation Basics',
+    tags: ['ML Features', 'Python', 'Warm-Up'],
+    goalSummary: 'Build a simple user_id -> total_spend feature dictionary from transaction events.',
+    prompt: 'Write solve(txns) returning a sorted dict mapping each user_id to their total spend amount.',
+    starterCode: `def solve(txns):\n    features = {}\n    return features`,
+    solutionCode: `def solve(txns):\n    features = {}\n    for t in txns:\n        u = t.get('user_id')\n        if u is not None:\n            features[u] = round(features.get(u, 0.0) + (t.get('amount') or 0.0), 2)\n    return dict(sorted(features.items()))`,
+    testCases: [
+      { name: 'Testcase 1: Happy Path', description: 'Sums per-user spend cleanly', inputExpr: `[{'user_id':'u1','amount':12.5},{'user_id':'u1','amount':7.5},{'user_id':'u2','amount':5.0}]`, expectedJson: `{"u1":20.0,"u2":5.0}` },
+      { name: 'Testcase 2: NULL / Empty Check', description: 'Handles empty transactions cleanly', inputExpr: `[]`, expectedJson: `{}` },
+    ],
+  },
+  {
+    title: 'Simple Batch Feature Table Refresh to Online Cache',
+    company: 'Google',
+    difficulty: 'Easy',
+    workspaceType: 'architecture',
+    concept: 'Starter Feature Pipeline',
+    tags: ['ML Features', 'Feature Store', 'Warm-Up'],
+    goalSummary: 'Compute daily user features in SQL and push them into a fast key-value cache for model serving.',
+    architectureSpec: {
+      scenario: 'A recommendation model needs yesterday’s total_orders per user at request time under 10ms.',
+      task: 'Connect an offline warehouse feature table to a fast key-value online store.',
+      scaleConstraints: ['Daily batch refresh (~1M active users)'],
+      approachGuide: [
+        '1. Aggregate daily user features in BigQuery or Spark.',
+        '2. Sync (materialize) the latest values into Redis or Bigtable keyed by user_id.',
+        '3. Read features in <10ms during model scoring.',
+      ],
+      hints: ['Focus on the offline-to-online sync flow before adding point-in-time ASOF joins.'],
+      recommendedComponents: ['Warehouse Feature Query', 'Scheduled Sync Job', 'Online Key-Value Store'],
+    },
+  },
+];
 
 export const TRACKS_9_TO_12_QUESTIONS: Question[] = [
   ...buildTrackQuestions('modeling', 'modeling', undefined, undefined, MODELING_SEEDS),
