@@ -676,3 +676,53 @@ export interface QuestionBankFilterState {
   confidenceFilter: 'ALL' | StudyConfidenceTag;
   page: number;
 }
+
+export type ShutdownSprintSlotType =
+  | 'de-concept'
+  | 'sql-1'
+  | 'sql-2'
+  | 'python'
+  | 'dsa'
+  | 'pyspark'
+  | 'modeling'
+  | 'sysdesign'
+  | 'wildcard';
+
+export interface ShutdownSprintItemSpec {
+  id: string;
+  dayNumber: number;
+  slotIndex: number;
+  slotType: ShutdownSprintSlotType;
+  slotLabel: string;
+  questionId: string;
+  quickNote: string;
+  actionType?: 'question' | 'mock-45' | 'mistake-vault' | 'carl-stories';
+}
+
+export interface ShutdownSprintDaySpec {
+  dayNumber: number;
+  dateIso: string;
+  dateLabel: string;
+  shortDate: string;
+  conceptTitle: string;
+  domainTag: string;
+  phaseNote: string;
+  items: ShutdownSprintItemSpec[];
+}
+
+export interface ShutdownSprintSpeakAloudCheck {
+  clarify: boolean;
+  approach: boolean;
+  scale10Tb: boolean;
+}
+
+export interface ShutdownSprintState {
+  activeDay: number;
+  completedItemIds: string[];
+  speakAloudByKey: Record<string, ShutdownSprintSpeakAloudCheck>;
+  notesByDay: Record<number, string>;
+  activityDates: Record<string, number>;
+  streakDays: number;
+  updatedAt: string;
+}
+

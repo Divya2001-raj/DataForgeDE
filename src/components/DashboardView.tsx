@@ -11,8 +11,10 @@ import { STUDY_PLAN_TASKS } from '../data/studyPlan';
 import { TRACKS } from '../data/tracks';
 import { getResolvedQuestionStatus } from '../utils/storage';
 import { useAvatarAsset } from '../hooks/useAvatarAsset';
+import { ShutdownSprintCard } from './ShutdownSprintCard';
 import {
   Question,
+  ShutdownSprintState,
   Sm2ReviewItem,
   StudyConfidenceTag,
   TrackId,
@@ -59,12 +61,22 @@ interface DashboardViewProps {
   ) => void;
   onOpenRoleMcqs: (roleId: CompanyRoleId) => void;
   onOpenCareerTracks: (subTab?: 'tier1' | 'google-de' | 'google-ce') => void;
-  onOpenQuestion: (question: Question, sourceTab?: 'bank' | 'leetneet' | 'companywise') => void;
+  onOpenQuestion: (
+    question: Question,
+    sourceTab?: 'bank' | 'leetneet' | 'companywise',
+    mode?: 'solve' | 'learn'
+  ) => void;
   onOpenAssessments: () => void;
   onLaunchWeakSpotMock: (weakTrackIds: TrackId[]) => void;
   onStartSm2Review: (item: Sm2ReviewItem) => void;
   onOpenTrackerNotes: () => void;
   onOpenQuests?: () => void;
+  shutdownSprint: ShutdownSprintState;
+  onToggleSprintItem: (itemId: string) => void;
+  onChangeSprintDay: (dayNumber: number) => void;
+  onOpenShutdownSprint: () => void;
+  onStartTimedMock?: () => void;
+  onOpenCarlBank?: () => void;
 }
 
 interface TrackRoundOption {
@@ -139,6 +151,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onStartSm2Review,
   onOpenTrackerNotes,
   onOpenQuests,
+  shutdownSprint,
+  onToggleSprintItem,
+  onChangeSprintDay,
+  onOpenShutdownSprint,
+  onStartTimedMock,
+  onOpenCarlBank,
 }) => {
   const [selectedRoundId, setSelectedRoundId] = useState<string>('round-1');
   const [expandAllRounds, setExpandAllRounds] = useState(false);
@@ -430,6 +448,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   return (
     <div className="space-y-4">
+      <ShutdownSprintCard
+        sprintState={shutdownSprint}
+        solvedQuestionIds={progress.solvedQuestionIds}
+        onToggleItem={onToggleSprintItem}
+        onChangeActiveDay={onChangeSprintDay}
+        onOpenQuestion={(q, mode) => onOpenQuestion(q, undefined, mode)}
+        onOpenFullSprint={onOpenShutdownSprint}
+        onStartTimedMock={onStartTimedMock}
+        onOpenMistakeVault={onOpenAssessments}
+        onOpenCarlBank={onOpenCarlBank}
+      />
+
       {/* ============================================================
           TOP ROW: 3 Balanced Bento Cards
           1. Profile + Counters + 30/60/90 Sprint Selector

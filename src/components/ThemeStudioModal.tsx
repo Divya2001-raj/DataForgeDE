@@ -19,6 +19,7 @@ import {
 import {
   CanvasBackdropId,
   FontPreset,
+  ShutdownSprintState,
   ThemeCollection,
   ThemeId,
   ThemeSchedulerConfig,
@@ -55,7 +56,8 @@ interface ThemeStudioModalProps {
     nextProgress: UserProgressState,
     nextTheme?: ThemeId,
     nextFont?: FontPreset,
-    nextBackdrop?: CanvasBackdropId
+    nextBackdrop?: CanvasBackdropId,
+    nextShutdownSprint?: ShutdownSprintState
   ) => void;
   onResetProgress: () => void;
 }
@@ -211,7 +213,13 @@ export const ThemeStudioModal: React.FC<ThemeStudioModalProps> = ({
         setBackupError(res.error || 'Could not import JSON backup.');
         setBackupMessage(null);
       } else {
-        onImportSuccess(res.progress, res.theme, res.fontPreset, res.canvasBackdrop);
+        onImportSuccess(
+          res.progress,
+          res.theme,
+          res.fontPreset,
+          res.canvasBackdrop,
+          res.shutdownSprint
+        );
         setBackupError(null);
         setBackupMessage('Imported backup JSON cleanly into localStorage.');
       }

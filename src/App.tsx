@@ -43,6 +43,7 @@ import {
   QuestionStatus,
   SchemaRelation,
   SchemaTable,
+  ShutdownSprintState,
   Sm2ReviewItem,
   StudyConfidenceTag,
   StudyNote,
@@ -74,11 +75,13 @@ import {
   loadCanvasBackdrop,
   loadFontPreset,
   loadProgress,
+  loadShutdownSprintState,
   loadThemeScheduler,
   loadThemeV3,
   markMcqBriefingRead,
   markProblemGuideRead,
   markQuestBriefingRead,
+  markShutdownSprintQuestionCompleted,
   rebalanceOverdueStudyTasks,
   recordMcqAnswer,
   recordMockAttempt,
@@ -86,32 +89,39 @@ import {
   rescheduleSm2Item,
   resetAllProgress,
   resetMcqSetProgress,
+  resetShutdownSprintState,
   saveCanvasBackdrop,
   saveCarlStory,
   saveCloudStagesConfig,
   saveFontPreset,
   saveLastActiveContext,
+  saveShutdownSprintDayNote,
   saveThemeScheduler,
   saveThemeV3,
   setQuestionConfidence,
   setQuestionStatus,
+  setShutdownSprintActiveDay,
   setStudyPlanHorizon,
   splitThemeId,
   THEME_OPTIONS,
   toggleCareerStage,
   toggleCustomCalendarEvent,
   toggleKnowledgeBookmark,
+  toggleShutdownSprintItem,
+  toggleShutdownSprintSpeakAloud,
   toggleStudyPlanTask,
   updateDailyTarget,
   upsertCustomCalendarEvent,
   upsertJobApplication,
 } from './utils/storage';
+import { findSprintItemsByQuestionId } from './data/shutdownSprint';
 import { extractDatasetPreviewFromSql } from './utils/datasetPreviewExtractor';
 import { QuestLevelContext } from './data/questBriefings';
 import { getProblemStudySession } from './data/problemStudySessions';
 import { CalendarView } from './components/CalendarView';
 import { DashboardView } from './components/DashboardView';
 import { StudyPlanView } from './components/StudyPlanView';
+import { ShutdownSprintView } from './components/ShutdownSprintView';
 import { renderCleanText } from './components/CleanFormattedText';
 import { CareerTracksView } from './components/CareerTracksView';
 import { QuestRoadmapView } from './components/QuestRoadmapView';
@@ -148,6 +158,7 @@ import { ArchitectureWorkspace } from './components/workspaces/ArchitectureWorks
 import { ModelingWorkspace } from './components/workspaces/ModelingWorkspace';
 import { ConceptualWorkspace } from './components/workspaces/ConceptualWorkspace';
 import { ProgressiveChainBar } from './components/workspaces/ProgressiveChainBar';
+import { SpeakAloudMiniChecklist } from './components/workspaces/SpeakAloudMiniChecklist';
 import { AnimatedConceptDiagram } from './components/visuals/AnimatedConceptDiagram';
 import {
   buildFivePartQuestionAnatomy,
@@ -178,6 +189,7 @@ import {
   Database,
   Download,
   FileText,
+  Flame,
   Focus,
   HardDrive,
   Keyboard,
@@ -207,6 +219,7 @@ type AppTab =
   | 'dashboard'
   | 'calendar'
   | 'study-plan'
+  | 'shutdown-sprint'
   | 'career-tracks'
   | 'bank'
   | 'leetneet'
@@ -224,6 +237,7 @@ type WorkspaceReturnTab =
   | 'dashboard'
   | 'calendar'
   | 'study-plan'
+  | 'shutdown-sprint'
   | 'career-tracks'
   | 'bank'
   | 'leetneet'
@@ -245,6 +259,7 @@ const ROUTE_TITLES: Record<AppTab, string> = {
   dashboard: 'Dashboard',
   calendar: 'Master Calendar & Activity Tracker',
   'study-plan': 'Study Plan (30 / 60 / 90 Days)',
+  'shutdown-sprint': 'Shutdown Sprint (Dec 19 – Jan 1)',
   'career-tracks': 'Career Tracks & Role Maps',
   bank: 'Technical Modules',
   leetneet: 'LeetNeet (53) Coding Set',
@@ -611,8 +626,14 @@ export default function App() {
       return false;
     }
   });
-  const [navGroups, setNavGroups] = useState<{ rounds: boolean; labs: boolean; tools: boolean }>({
+  const [navGroups, setNavGroups] = useState<{
+    rounds: boolean;
+    plans: boolean;
+    labs: boolean;
+    tools: boolean;
+  }>({
     rounds: true,
+    plans: true,
     labs: true,
     tools: true,
   });
@@ -677,6 +698,9 @@ export default function App() {
   const [behavioralStoryBankTrigger, setBehavioralStoryBankTrigger] = useState(0);
 
   const [progress, setProgress] = useState<UserProgressState>(() => loadProgress());
+  const [shutdownSprint, setShutdownSprint] = useState<ShutdownSprintState>(() =>
+    loadShutdownSprintState()
+  );
 
   const [codeBuffer, setCodeBuffer] = useState<string>(QUESTIONS_BY_TRACK.sql[0].starterCode || '');
   const [conceptualBuffer, setConceptualBuffer] = useState<string>('');
@@ -886,6 +910,7 @@ export default function App() {
       preserveBankScroll?: boolean;
       preserveTimedMock?: boolean;
       sourceTab?: WorkspaceReturnTab;
+      initialMode?: WorkspaceViewMode;
     }
   ) => {
     cancelStudyVoice();
@@ -902,6 +927,8 @@ export default function App() {
         ? 'calendar'
         : activeTab === 'study-plan'
         ? 'study-plan'
+        : activeTab === 'shutdown-sprint'
+        ? 'shutdown-sprint'
         : activeTab === 'career-tracks'
         ? 'career-tracks'
         : activeTab === 'assessments'
@@ -984,7 +1011,7 @@ export default function App() {
 
     setLaunchPlainTextDocMode(Boolean(options?.plainTextDocMode));
     setActiveQuestContext(options?.questContext || null);
-    setWorkspaceMode('solve');
+    setWorkspaceMode(options?.initialMode || 'solve');
     setSolutionApproachIdx(0);
     setShowSubmissionsAndNotes(false);
     setDiscussionInput('');
@@ -1237,6 +1264,9 @@ export default function App() {
         codeSnapshot: meta?.codeSnapshot,
       })
     );
+    if (passed) {
+      setShutdownSprint((prev) => markShutdownSprintQuestionCompleted(prev, question.id));
+    }
     setTimedMockSession((prev) => {
       if (!prev || !prev.active || prev.finished || !prev.questionIds.includes(question.id)) {
         return prev;
@@ -2219,14 +2249,24 @@ export default function App() {
       },
     ];
 
-    const careerToolsNav = [
+    const studyPlansNav = [
       {
-        id: 'tool-plan',
-        label: 'Study Plan',
+        id: 'plan-shutdown-sprint',
+        label: 'Shutdown Sprint (Dec 19–Jan 1)',
+        icon: Flame,
+        active: activeTab === 'shutdown-sprint',
+        onClick: () => navigateTab('shutdown-sprint'),
+      },
+      {
+        id: 'plan-30-60-90',
+        label: 'Study Plan (30 / 60 / 90d)',
         icon: CalendarClock,
         active: activeTab === 'study-plan',
         onClick: () => navigateTab('study-plan'),
       },
+    ];
+
+    const careerToolsNav = [
       {
         id: 'tool-vault',
         label: 'Mistake Vault',
@@ -2285,6 +2325,25 @@ export default function App() {
 
             <div className="w-full space-y-1.5 flex flex-col items-center pt-1 border-t border-subtle/70">
               {interviewRoundsNav.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={item.onClick}
+                    title={item.label}
+                    aria-label={item.label}
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
+                      item.active
+                        ? 'clay-nav-active text-accent'
+                        : 'text-muted hover:text-primary hover:bg-elevated/50'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4" />
+                  </button>
+                );
+              })}
+              {studyPlansNav.map((item) => {
                 const Icon = item.icon;
                 return (
                   <button
@@ -2457,6 +2516,48 @@ export default function App() {
                           {item.badge}
                         </span>
                       )}
+                    </button>
+                  );
+                })}
+              </nav>
+            )}
+          </div>
+
+          {/* Group 1.5: STUDY PLANS */}
+          <div className="space-y-1 pt-1.5 border-t border-subtle/60">
+            <button
+              type="button"
+              onClick={() => setNavGroups((g) => ({ ...g, plans: !g.plans }))}
+              className="w-full px-2 py-1 flex items-center justify-between text-[10px] font-extrabold uppercase tracking-wider text-muted hover:text-primary cursor-pointer"
+            >
+              <span>STUDY PLANS</span>
+              {navGroups.plans ? (
+                <ChevronDown className="w-3 h-3" />
+              ) : (
+                <ChevronRight className="w-3 h-3" />
+              )}
+            </button>
+            {navGroups.plans && (
+              <nav aria-label="Study Plans" className="space-y-0.5">
+                {studyPlansNav.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={item.onClick}
+                      className={`w-full min-w-0 px-2.5 py-1.5 text-left text-[12px] flex items-center gap-2 transition-all cursor-pointer ${
+                        item.active
+                          ? 'clay-nav-active font-bold text-primary border border-accent/35'
+                          : 'rounded-xl border border-transparent text-muted hover:bg-elevated/55 hover:text-primary font-semibold'
+                      }`}
+                    >
+                      <Icon
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          item.active ? 'text-accent' : 'text-muted'
+                        }`}
+                      />
+                      <span className="truncate">{item.label}</span>
                     </button>
                   );
                 })}
@@ -3229,8 +3330,11 @@ export default function App() {
                       setCareerSubTab(subTab || 'tier1');
                       navigateTab('career-tracks');
                     }}
-                    onOpenQuestion={(q, sourceTab) =>
-                      openQuestionInWorkspace(q, { sourceTab: sourceTab || 'dashboard' })
+                    onOpenQuestion={(q, sourceTab, mode) =>
+                      openQuestionInWorkspace(q, {
+                        sourceTab: sourceTab || 'dashboard',
+                        initialMode: mode,
+                      })
                     }
                     onOpenAssessments={() => {
                       setCustomMockOverride(null);
@@ -3244,6 +3348,56 @@ export default function App() {
                       navigateTab('tracker-notes');
                     }}
                     onOpenQuests={() => navigateTab('quests')}
+                    shutdownSprint={shutdownSprint}
+                    onToggleSprintItem={(itemId) =>
+                      setShutdownSprint((prev) => toggleShutdownSprintItem(prev, itemId))
+                    }
+                    onChangeSprintDay={(dayNumber) =>
+                      setShutdownSprint((prev) => setShutdownSprintActiveDay(prev, dayNumber))
+                    }
+                    onOpenShutdownSprint={() => navigateTab('shutdown-sprint')}
+                    onStartTimedMock={startFortyFiveMinMock}
+                    onOpenCarlBank={() => {
+                      setSelectedTrackId('behavioral');
+                      setBehavioralStoryBankTrigger((n) => n + 1);
+                      navigateTab('bank');
+                    }}
+                  />
+                )}
+
+                {activeTab === 'shutdown-sprint' && (
+                  <ShutdownSprintView
+                    sprintState={shutdownSprint}
+                    solvedQuestionIds={progress.solvedQuestionIds}
+                    mistakeLogCount={(progress.mistakeLogs || []).length}
+                    onToggleItem={(itemId) =>
+                      setShutdownSprint((prev) => toggleShutdownSprintItem(prev, itemId))
+                    }
+                    onChangeActiveDay={(dayNumber) =>
+                      setShutdownSprint((prev) => setShutdownSprintActiveDay(prev, dayNumber))
+                    }
+                    onSaveDayNote={(dayNumber, note) =>
+                      setShutdownSprint((prev) => saveShutdownSprintDayNote(prev, dayNumber, note))
+                    }
+                    onResetSprint={() => setShutdownSprint(resetShutdownSprintState())}
+                    onOpenQuestion={(q, mode) =>
+                      openQuestionInWorkspace(q, {
+                        sourceTab: 'shutdown-sprint',
+                        initialMode: mode,
+                      })
+                    }
+                    onStartTimedMock={startFortyFiveMinMock}
+                    onOpenMistakeVault={() => {
+                      setCustomMockOverride(null);
+                      setActiveMockNumber(null);
+                      navigateTab('assessments');
+                    }}
+                    onOpenCarlBank={() => {
+                      setSelectedTrackId('behavioral');
+                      setBehavioralStoryBankTrigger((n) => n + 1);
+                      navigateTab('bank');
+                    }}
+                    onOpenStudyPlan={() => navigateTab('study-plan')}
                   />
                 )}
 
@@ -3618,6 +3772,8 @@ export default function App() {
                         ? 'Back to Calendar'
                         : workspaceReturnTab === 'study-plan'
                         ? 'Back to Study Plan'
+                        : workspaceReturnTab === 'shutdown-sprint'
+                        ? 'Back to Shutdown Sprint'
                         : workspaceReturnTab === 'dashboard'
                         ? 'Back to Dashboard'
                         : workspaceReturnTab === 'career-tracks'
@@ -3640,6 +3796,8 @@ export default function App() {
                         ? 'Back · Calendar'
                         : workspaceReturnTab === 'study-plan'
                         ? 'Back · Plan'
+                        : workspaceReturnTab === 'shutdown-sprint'
+                        ? 'Back · Sprint'
                         : workspaceReturnTab === 'dashboard'
                         ? 'Back · Dashboard'
                         : workspaceReturnTab === 'career-tracks'
@@ -4147,6 +4305,18 @@ export default function App() {
                             </section>
                           )}
 
+                        {/* 3-Minute Speak-Aloud Mini-Checklist (Clarify · Approach · Scale at 10 TB) */}
+                        <SpeakAloudMiniChecklist
+                          questionId={activeQuestion.id}
+                          checkState={shutdownSprint.speakAloudByKey[activeQuestion.id]}
+                          matchedSprintItem={findSprintItemsByQuestionId(activeQuestion.id)[0] || null}
+                          onToggleCheck={(field) =>
+                            setShutdownSprint((prev) =>
+                              toggleShutdownSprintSpeakAloud(prev, activeQuestion.id, field)
+                            )
+                          }
+                        />
+
                         <div className="space-y-4">
                           {workspaceMode === 'solve' && (
                             <>
@@ -4165,6 +4335,20 @@ export default function App() {
                                   onRecordSubmission={(passed, meta) =>
                                     handleRecordSubmission(activeQuestion, passed, meta)
                                   }
+                                  onSaveToMistakeVault={({ rootCause, fixTakeaway }) => {
+                                    setProgress((prev) =>
+                                      addMistakeLog(prev, {
+                                        id: `mistake-${Date.now()}-${activeQuestion.id}`,
+                                        questionId: activeQuestion.id,
+                                        title: activeQuestion.title,
+                                        technology: activeQuestion.trackId.toUpperCase(),
+                                        company: activeQuestion.company || 'Core DE',
+                                        rootCause,
+                                        fixTakeaway,
+                                        createdAt: new Date().toISOString(),
+                                      })
+                                    );
+                                  }}
                                   isSolved={solvedSet.has(activeQuestion.id)}
                                   initialPlainTextDocMode={launchPlainTextDocMode}
                                   focusEditorMode={studyFocusMode}
@@ -4665,14 +4849,22 @@ export default function App() {
         schedulerConfig={schedulerConfig}
         onUpdateScheduler={setSchedulerConfig}
         progress={progress}
-        onImportSuccess={(nextProgress, nextTheme, nextFont, nextBackdrop) => {
+        onImportSuccess={(
+          nextProgress,
+          nextTheme,
+          nextFont,
+          nextBackdrop,
+          nextShutdownSprint
+        ) => {
           setProgress(nextProgress);
+          if (nextShutdownSprint) setShutdownSprint(nextShutdownSprint);
           if (nextTheme) setTheme(nextTheme);
           if (nextFont) setFontPreset(nextFont);
           if (nextBackdrop) handleSelectCanvasBackdrop(nextBackdrop);
         }}
         onResetProgress={() => {
           setProgress(resetAllProgress());
+          setShutdownSprint(loadShutdownSprintState());
         }}
       />
 

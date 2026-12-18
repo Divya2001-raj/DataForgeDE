@@ -51,6 +51,7 @@ import {
   Moon,
   Play,
   RotateCcw,
+  ShieldAlert,
   Sun,
   Table2,
   Terminal,
@@ -89,6 +90,7 @@ interface IdeWorkspaceProps {
   focusEditorMode?: boolean;
   disableEditorialAndSolutions?: boolean;
   onSaveDraft?: (code: string) => void;
+  onSaveToMistakeVault?: (details: { rootCause: string; fixTakeaway: string }) => void;
 }
 
 const IDE_CHARCOAL_STORAGE_KEY = 'dataforge_ide_charcoal_v1';
@@ -151,6 +153,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
   focusEditorMode = false,
   disableEditorialAndSolutions = false,
   onSaveDraft,
+  onSaveToMistakeVault,
 }) => {
   const defaultLang: 'sql' | 'python' | 'pyspark' =
     question.language === 'pyspark'
@@ -209,6 +212,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
   const [explainError, setExplainError] = useState<string | null>(null);
   const [submitMessage, setSubmitMessage] = useState<string | null>(null);
   const [showCelebration, setShowCelebration] = useState(false);
+  const [vaultLoggedForRun, setVaultLoggedForRun] = useState(false);
 
   const extractedTables = useMemo(() => extractDatasetPreviewFromSql(dataset), [dataset]);
 
@@ -252,6 +256,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
     setExplainError(null);
     setSubmitMessage(null);
     setShowCelebration(false);
+    setVaultLoggedForRun(false);
     setDebugMode(false);
     setPlainTextDocMode(Boolean(initialPlainTextDocMode));
     setSelectedSchemaTab('ALL');
@@ -361,6 +366,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
   const handleRun = async (isSubmit = false) => {
     setRunning(true);
     setSubmitMessage(null);
+    setVaultLoggedForRun(false);
     setBottomTab('result');
 
     if (isSql) {
@@ -1836,7 +1842,72 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
 
             {((sqlResult && (sqlResult.error || sqlResult.testResults.some((t) => !t.passed))) ||
               (pyResult && (pyResult.error || pyResult.testResults.some((t) => !t.passed)))) && (
-              <div className="pt-1 flex justify-end">
+              <div className="pt-1 flex flex-wrap items-center justify-end gap-2">
+                {onSaveToMistakeVault && (
+                  <button
+                    type="button"
+                    disabled={vaultLoggedForRun}
+                    onClick={() => {
+                      const failedSqlTests = sqlResult
+                        ? sqlResult.testResults.filter((t) => !t.passed)
+                        : [];
+                      const failedPyTests = pyResult
+                        ? pyResult.testResults.filter((t) => !t.passed)
+                        : [];
+                      const summaryParts: string[] = [];
+                      if (sqlResult?.error) summaryParts.push(`SQL error: ${sqlResult.error}`);
+                      if (failedSqlTests.length > 0) {
+                        summaryParts.push(
+                          failedSqlTests
+                            .map((t) => `${t.name}: ${t.detail || 'Output mismatch'}`)
+                            .join(' | ')
+                        );
+                      }
+                      if (pyResult?.error) summaryParts.push(`Runtime error: ${pyResult.error}`);
+                      if (failedPyTests.length > 0) {
+                        summaryParts.push(
+                          failedPyTests
+                            .map(
+                              (t) =>
+                                `${t.name}: ${
+                                  t.detail ||
+                                  (t.expected
+                                    ? `Expected ${t.expected}, got ${t.actual || 'none'}`
+                                    : 'Assertion failed')
+                                }`
+                            )
+                            .join(' | ')
+                        );
+                      }
+                      const takeaway =
+                        question.approaches?.[0]?.intuition ||
+                        question.followUps?.[0]?.staffAnswer ||
+                        `Verify ${question.concept} edge cases (NULLs, ties, empty inputs).`;
+                      onSaveToMistakeVault({
+                        rootCause:
+                          summaryParts.join(' — ') ||
+                          `Failed edge-case check on ${question.title}`,
+                        fixTakeaway: takeaway,
+                      });
+                      setVaultLoggedForRun(true);
+                    }}
+                    className={`px-3.5 py-1.5 text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                      vaultLoggedForRun
+                        ? 'clay-pill text-emerald-700 dark:text-emerald-400 border-emerald-500/40'
+                        : 'clay-pill text-primary hover:text-accent'
+                    }`}
+                  >
+                    {vaultLoggedForRun ? (
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    ) : (
+                      <ShieldAlert className="w-3.5 h-3.5 text-accent" />
+                    )}
+                    <span>
+                      {vaultLoggedForRun ? 'Logged to Mistake Vault' : 'Save to Mistake Vault'}
+                    </span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() =>

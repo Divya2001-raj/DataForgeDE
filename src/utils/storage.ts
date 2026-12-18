@@ -16,6 +16,8 @@ import {
   Question,
   QuestionStatus,
   QuestionSubmissionRecord,
+  ShutdownSprintSpeakAloudCheck,
+  ShutdownSprintState,
   Sm2ReviewItem,
   StudyConfidenceTag,
   StudyNote,
@@ -52,6 +54,11 @@ import {
   ThemeOptionMeta,
 } from '../data/themesAndFonts';
 import { STUDY_PLAN_TASKS, StudyPlanTask } from '../data/studyPlan';
+import {
+  ALL_SHUTDOWN_SPRINT_ITEMS,
+  SHUTDOWN_SPRINT_DAYS,
+  TOTAL_SHUTDOWN_SPRINT_DAYS,
+} from '../data/shutdownSprint';
 
 export {
   CANVAS_BACKDROP_OPTIONS,
@@ -86,6 +93,7 @@ export const THEME_V3_KEY = 'dataforge_de_theme_v3';
 export const THEME_V2_KEY = 'dataforge_de_theme_v2';
 export const CANVAS_BACKDROP_KEY = 'dataforge_de_canvas_bg_v1';
 export const SPRINT_PACE_MODE_KEY = 'dataforge_de_sprint_mode_v1';
+export const SHUTDOWN_SPRINT_STORAGE_KEY = 'dataforge_de_shutdown_sprint_v1';
 const PROGRESS_KEY = 'dataforge_progress_v1';
 const THEME_KEY = 'dataforge_theme_v1';
 const THEME_SCHEDULER_KEY = 'dataforge_theme_scheduler_v1';
@@ -1300,6 +1308,7 @@ export function exportProgressJson(state: UserProgressState): string {
       fontPreset: loadFontPreset(),
       canvasBackdrop: loadCanvasBackdrop(),
       progress: state,
+      shutdownSprint: loadShutdownSprintState(),
     },
     null,
     2
@@ -1309,6 +1318,7 @@ export function exportProgressJson(state: UserProgressState): string {
 export function importProgressJson(rawJson: string): {
   ok: boolean;
   progress?: UserProgressState;
+  shutdownSprint?: ShutdownSprintState;
   theme?: ThemeId;
   fontPreset?: FontPreset;
   canvasBackdrop?: CanvasBackdropId;
@@ -1317,6 +1327,7 @@ export function importProgressJson(rawJson: string): {
   try {
     const parsed = JSON.parse(rawJson) as {
       progress?: Partial<UserProgressState>;
+      shutdownSprint?: Partial<ShutdownSprintState>;
       theme?: ThemeId;
       fontPreset?: FontPreset;
       canvasBackdrop?: CanvasBackdropId;
@@ -1330,6 +1341,33 @@ export function importProgressJson(rawJson: string): {
       ...candidate,
     };
     saveProgress(merged);
+    let importedSprint: ShutdownSprintState | undefined;
+    if (parsed.shutdownSprint && typeof parsed.shutdownSprint === 'object') {
+      const def = getDefaultShutdownSprintState();
+      importedSprint = {
+        ...def,
+        ...parsed.shutdownSprint,
+        completedItemIds: Array.isArray(parsed.shutdownSprint.completedItemIds)
+          ? parsed.shutdownSprint.completedItemIds
+          : def.completedItemIds,
+        speakAloudByKey:
+          parsed.shutdownSprint.speakAloudByKey &&
+          typeof parsed.shutdownSprint.speakAloudByKey === 'object'
+            ? parsed.shutdownSprint.speakAloudByKey
+            : def.speakAloudByKey,
+        notesByDay:
+          parsed.shutdownSprint.notesByDay &&
+          typeof parsed.shutdownSprint.notesByDay === 'object'
+            ? parsed.shutdownSprint.notesByDay
+            : def.notesByDay,
+        activityDates:
+          parsed.shutdownSprint.activityDates &&
+          typeof parsed.shutdownSprint.activityDates === 'object'
+            ? parsed.shutdownSprint.activityDates
+            : def.activityDates,
+      };
+      saveShutdownSprintState(importedSprint);
+    }
     let importedTheme: ThemeId | undefined;
     if (parsed.theme) {
       importedTheme = resolveThemeId(parsed.theme);
@@ -1348,6 +1386,7 @@ export function importProgressJson(rawJson: string): {
     return {
       ok: true,
       progress: merged,
+      shutdownSprint: importedSprint,
       theme: importedTheme,
       fontPreset: importedFont,
       canvasBackdrop: importedBackdrop,
@@ -1360,6 +1399,192 @@ export function importProgressJson(rawJson: string): {
 export function resetAllProgress(): UserProgressState {
   const fresh = getDefaultProgress();
   saveProgress(fresh);
+  resetShutdownSprintState();
+  return fresh;
+}
+
+export function getDefaultActiveSprintDay(todayIso = getTodayIso()): number {
+  const exact = SHUTDOWN_SPRINT_DAYS.find((d) => d.dateIso === todayIso);
+  if (exact) return exact.dayNumber;
+  if (todayIso > SHUTDOWN_SPRINT_DAYS[SHUTDOWN_SPRINT_DAYS.length - 1].dateIso) {
+    return TOTAL_SHUTDOWN_SPRINT_DAYS;
+  }
+  return 1;
+}
+
+export function getDefaultShutdownSprintState(): ShutdownSprintState {
+  return {
+    activeDay: getDefaultActiveSprintDay(),
+    completedItemIds: [],
+    speakAloudByKey: {},
+    notesByDay: {},
+    activityDates: {},
+    streakDays: 0,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+export function saveShutdownSprintState(state: ShutdownSprintState): void {
+  try {
+    localStorage.setItem(SHUTDOWN_SPRINT_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export function loadShutdownSprintState(): ShutdownSprintState {
+  const fallback = getDefaultShutdownSprintState();
+  try {
+    const raw = localStorage.getItem(SHUTDOWN_SPRINT_STORAGE_KEY);
+    if (!raw) return fallback;
+    const parsed = JSON.parse(raw) as Partial<ShutdownSprintState>;
+    const rawDay = Number(parsed.activeDay);
+    const activeDay =
+      Number.isFinite(rawDay) && rawDay >= 1 && rawDay <= TOTAL_SHUTDOWN_SPRINT_DAYS
+        ? Math.round(rawDay)
+        : fallback.activeDay;
+    return {
+      activeDay,
+      completedItemIds: Array.isArray(parsed.completedItemIds) ? parsed.completedItemIds : [],
+      speakAloudByKey:
+        parsed.speakAloudByKey && typeof parsed.speakAloudByKey === 'object'
+          ? parsed.speakAloudByKey
+          : {},
+      notesByDay:
+        parsed.notesByDay && typeof parsed.notesByDay === 'object' ? parsed.notesByDay : {},
+      activityDates:
+        parsed.activityDates && typeof parsed.activityDates === 'object'
+          ? parsed.activityDates
+          : {},
+      streakDays: typeof parsed.streakDays === 'number' ? parsed.streakDays : 0,
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : fallback.updatedAt,
+    };
+  } catch {
+    return fallback;
+  }
+}
+
+export function setShutdownSprintActiveDay(
+  prev: ShutdownSprintState,
+  dayNumber: number
+): ShutdownSprintState {
+  const clamped = Math.max(1, Math.min(TOTAL_SHUTDOWN_SPRINT_DAYS, Math.round(dayNumber)));
+  const next: ShutdownSprintState = {
+    ...prev,
+    activeDay: clamped,
+    updatedAt: new Date().toISOString(),
+  };
+  saveShutdownSprintState(next);
+  return next;
+}
+
+export function toggleShutdownSprintItem(
+  prev: ShutdownSprintState,
+  itemId: string,
+  forceValue?: boolean
+): ShutdownSprintState {
+  const currentSet = new Set(prev.completedItemIds);
+  const exists = currentSet.has(itemId);
+  const shouldComplete = typeof forceValue === 'boolean' ? forceValue : !exists;
+  if (shouldComplete) {
+    currentSet.add(itemId);
+  } else {
+    currentSet.delete(itemId);
+  }
+  const today = getTodayIso();
+  const nextDates = { ...prev.activityDates };
+  if (shouldComplete && !exists) {
+    nextDates[today] = (nextDates[today] || 0) + 1;
+  }
+  const streakDays = computeStreak(nextDates);
+  const next: ShutdownSprintState = {
+    ...prev,
+    completedItemIds: Array.from(currentSet),
+    activityDates: nextDates,
+    streakDays,
+    updatedAt: new Date().toISOString(),
+  };
+  saveShutdownSprintState(next);
+  return next;
+}
+
+export function markShutdownSprintQuestionCompleted(
+  prev: ShutdownSprintState,
+  questionId: string
+): ShutdownSprintState {
+  const matching = ALL_SHUTDOWN_SPRINT_ITEMS.filter((item) => item.questionId === questionId);
+  if (matching.length === 0) return prev;
+  const currentSet = new Set(prev.completedItemIds);
+  let added = 0;
+  for (const m of matching) {
+    if (!currentSet.has(m.id)) {
+      currentSet.add(m.id);
+      added += 1;
+    }
+  }
+  if (added === 0) return prev;
+  const today = getTodayIso();
+  const nextDates = {
+    ...prev.activityDates,
+    [today]: (prev.activityDates[today] || 0) + added,
+  };
+  const next: ShutdownSprintState = {
+    ...prev,
+    completedItemIds: Array.from(currentSet),
+    activityDates: nextDates,
+    streakDays: computeStreak(nextDates),
+    updatedAt: new Date().toISOString(),
+  };
+  saveShutdownSprintState(next);
+  return next;
+}
+
+export function toggleShutdownSprintSpeakAloud(
+  prev: ShutdownSprintState,
+  key: string,
+  field: keyof ShutdownSprintSpeakAloudCheck
+): ShutdownSprintState {
+  const existing = prev.speakAloudByKey[key] || {
+    clarify: false,
+    approach: false,
+    scale10Tb: false,
+  };
+  const nextEntry: ShutdownSprintSpeakAloudCheck = {
+    ...existing,
+    [field]: !existing[field],
+  };
+  const next: ShutdownSprintState = {
+    ...prev,
+    speakAloudByKey: {
+      ...prev.speakAloudByKey,
+      [key]: nextEntry,
+    },
+    updatedAt: new Date().toISOString(),
+  };
+  saveShutdownSprintState(next);
+  return next;
+}
+
+export function saveShutdownSprintDayNote(
+  prev: ShutdownSprintState,
+  dayNumber: number,
+  note: string
+): ShutdownSprintState {
+  const next: ShutdownSprintState = {
+    ...prev,
+    notesByDay: {
+      ...prev.notesByDay,
+      [dayNumber]: note,
+    },
+    updatedAt: new Date().toISOString(),
+  };
+  saveShutdownSprintState(next);
+  return next;
+}
+
+export function resetShutdownSprintState(): ShutdownSprintState {
+  const fresh = getDefaultShutdownSprintState();
+  saveShutdownSprintState(fresh);
   return fresh;
 }
 
