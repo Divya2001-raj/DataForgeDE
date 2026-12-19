@@ -1,0 +1,1431 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import Editor from '@monaco-editor/react';
+import {
+  ArrowLeft,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Database,
+  Loader2,
+  Lock,
+  Play,
+  RotateCcw,
+  Save,
+  Send,
+  Sparkles,
+  Table2,
+  AlertTriangle,
+  CheckCircle2,
+  XCircle,
+} from 'lucide-react';
+import {
+  DiscussionComment,
+  Problem,
+  ProblemStatus,
+  PySparkEvalResult,
+  PythonEvalResult,
+  SqlEvalResult,
+  SqlExecutionResult,
+  SubmissionRecord,
+  UserSettings,
+} from '../data/types';
+import {
+  evaluateSqlAgainstCase,
+  getActiveSqlEngineName,
+  inspectSqlTable,
+  runSqlWithSetup,
+} from '../engines/sqlEngine';
+import { SQL_TABLE_CATALOG } from '../engines/sqlDatasets';
+import { runCustomPythonExpression, runPythonWithTests } from '../engines/pythonEngine';
+import { validatePySparkCode } from '../engines/pysparkSimulator';
+import {
+  AiTutorPanel,
+  BookmarkButton,
+  DiagramSvg,
+  DifficultyText,
+  StatusIcon,
+} from './shared';
+import {
+  DataTableGrid,
+  LeftFixtureSection,
+  SchemaAndInputSpecsPanel,
+} from './FixtureViews';
+
+type LeftTab = 'description' | 'editorial' | 'submissions' | 'solutions' | 'discussion';
+type BottomTab = 'results' | 'schema' | 'ai';
+
+export function ProblemWorkspace({
+  problem,
+  code,
+  status,
+  bookmarked,
+  solutionUnlocked,
+  hideSolutionForRetry,
+  rubricChecks,
+  submissions,
+  comments,
+  settings,
+  onBack,
+  onPrev,
+  onNext,
+  onCodeChange,
+  onSaveDraft,
+  onResetDraft,
+  onToggleBookmark,
+  onUnlockSolution,
+  onToggleRubricCheck,
+  onRecordSubmission,
+  onAddComment,
+}: {
+  problem: Problem;
+  code: string;
+  status: ProblemStatus;
+  bookmarked: boolean;
+  solutionUnlocked: boolean;
+  hideSolutionForRetry?: boolean;
+  rubricChecks: Record<string, boolean>;
+  submissions: SubmissionRecord[];
+  comments: DiscussionComment[];
+  settings: UserSettings;
+  onBack: () => void;
+  onPrev?: () => void;
+  onNext?: () => void;
+  onCodeChange: (newCode: string) => void;
+  onSaveDraft: (newCode: string) => void;
+  onResetDraft: () => void;
+  onToggleBookmark: () => void;
+  onUnlockSolution: () => void;
+  onToggleRubricCheck: (itemId: string) => void;
+  onRecordSubmission: (sub: Omit<SubmissionRecord, 'id' | 'createdAt'>, solved: boolean) => void;
+  onAddComment: (text: string) => void;
+}) {
+  const [leftTab, setLeftTab] = useState<LeftTab>('description');
+  const [bottomTab, setBottomTab] = useState<BottomTab>('results');
+  const [hintsOpen, setHintsOpen] = useState<Record<number, boolean>>({});
+  const [running, setRunning] = useState(false);
+  const runningRef = useRef(false);
+  const runRef = useRef<() => void>(() => {});
+  const submitRef = useRef<() => void>(() => {});
+  const saveRef = useRef<() => void>(() => {});
+  const [saveToast, setSaveToast] = useState(false);
+  const [commentText, setCommentText] = useState('');
+  const [expandedSubId, setExpandedSubId] = useState<string | null>(null);
+
+  // Split-pane sizing (desktop resizable)
+  const [leftWidthPct, setLeftWidthPct] = useState(42);
+  const [bottomHeightPct, setBottomHeightPct] = useState(38);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const rightColRef = useRef<HTMLDivElement>(null);
+
+  // Engine outputs (multi-case + custom input)
+  const [activeCaseIdx, setActiveCaseIdx] = useState(0); // 0, 1, 2 for Case 1..3; 3 for Custom Input
+  const [sqlCaseResults, setSqlCaseResults] = useState<SqlEvalResult[]>([]);
+  const [sqlCustomResult, setSqlCustomResult] = useState<SqlExecutionResult | null>(null);
+  const [pyEvalResult, setPyEvalResult] = useState<PythonEvalResult | null>(null);
+  const [pyCustomResult, setPyCustomResult] = useState<{
+    stdout: string;
+    stderr: string;
+    actual: string;
+    runtimeMs: number;
+    error?: string;
+  } | null>(null);
+  const [sparkEvalResult, setSparkEvalResult] = useState<PySparkEvalResult | null>(null);
+  const [customSqlSetup, setCustomSqlSetup] = useState('');
+  const [customPyExpr, setCustomPyExpr] = useState('');
+  const [customSparkInput, setCustomSparkInput] = useState('');
+  const [activeSqlEngine, setActiveSqlEngine] = useState<string>(getActiveSqlEngineName() ?? 'sql.js (pre-hydrated)');
+
+  // Schema inspector (hydrated immediately on mount)
+  const defaultTable = problem.sqlTables?.[0] ?? SQL_TABLE_CATALOG[0].name;
+  const [selectedTable, setSelectedTable] = useState(defaultTable);
+  const [tableSample, setTableSample] = useState<SqlExecutionResult | null>(null);
+
+  useEffect(() => {
+    setLeftTab('description');
+    setBottomTab('results');
+    setHintsOpen({});
+    setActiveCaseIdx(0);
+    setSqlCaseResults([]);
+    setSqlCustomResult(null);
+    setPyEvalResult(null);
+    setPyCustomResult(null);
+    setSparkEvalResult(null);
+    setCustomSqlSetup('');
+    setCustomPyExpr(problem.testCases?.[0]?.pythonExpression ?? problem.pythonTests?.[0]?.expression ?? 'solve()');
+    setCustomSparkInput(
+      problem.datasets?.[0]
+        ? JSON.stringify(problem.datasets[0].sampleRows.slice(0, 2))
+        : '[]'
+    );
+    setSelectedTable(problem.sqlTables?.[0] ?? SQL_TABLE_CATALOG[0].name);
+    setTableSample(null);
+  }, [problem.id]);
+
+  // Immediately hydrate live SQL table rows when inspecting SQL schema (fallback snapshot already renders on frame 0)
+  useEffect(() => {
+    if (problem.track !== 'SQL') return;
+    let cancelled = false;
+    void inspectSqlTable(selectedTable, 12).then((res) => {
+      if (cancelled) return;
+      if (!res.error) {
+        setTableSample(res);
+        setActiveSqlEngine(res.engine);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedTable, problem.track, problem.id]);
+
+  const isCodeEngineTrack =
+    problem.track === 'SQL' ||
+    problem.track === 'Python' ||
+    problem.track === 'DSA' ||
+    problem.track === 'PySpark';
+
+  const canViewSolution = !hideSolutionForRetry && (solutionUnlocked || status === 'solved');
+
+  const checklistItems = useMemo(() => {
+    if (problem.track === 'Data Modelling' && problem.rubric) {
+      return problem.rubric.map((r) => ({ id: r.id, label: `${r.label} (${r.weight} pts)`, detail: r.description }));
+    }
+    if (problem.track === 'System Design' && problem.checklist13) {
+      return problem.checklist13.map((text, idx) => ({ id: `sd-${idx}`, label: text, detail: '' }));
+    }
+    if (problem.track === 'Data Engineering' && problem.scenarioPoints) {
+      return problem.scenarioPoints.map((text, idx) => ({ id: `de-${idx}`, label: text, detail: '' }));
+    }
+    return [];
+  }, [problem]);
+
+  const latestErrorString = useMemo(() => {
+    const failedSql = sqlCaseResults.find((r) => r.error || !r.passed);
+    if (failedSql?.error) return failedSql.error;
+    if (failedSql && !failedSql.passed) return failedSql.message;
+    if (sqlCustomResult?.error) return sqlCustomResult.error;
+    if (pyEvalResult?.error) return pyEvalResult.error;
+    if (pyCustomResult?.error) return pyCustomResult.error;
+    if (sparkEvalResult && !sparkEvalResult.passed) return sparkEvalResult.syntaxErrors.join('; ');
+    return '';
+  }, [sqlCaseResults, sqlCustomResult, pyEvalResult, pyCustomResult, sparkEvalResult]);
+
+  const caseStatuses = useMemo(() => {
+    const map: Record<number, 'pass' | 'fail' | undefined> = {};
+    if (problem.track === 'SQL') {
+      sqlCaseResults.forEach((r, i) => {
+        map[i] = r.passed ? 'pass' : 'fail';
+      });
+    } else if (problem.track === 'Python' || problem.track === 'DSA') {
+      pyEvalResult?.results.forEach((r, i) => {
+        map[i] = r.passed ? 'pass' : 'fail';
+      });
+    } else if (problem.track === 'PySpark' && sparkEvalResult) {
+      (problem.testCases ?? []).forEach((_, i) => {
+        map[i] = sparkEvalResult.passed ? 'pass' : 'fail';
+      });
+    }
+    return map;
+  }, [problem.track, problem.testCases, sqlCaseResults, pyEvalResult, sparkEvalResult]);
+
+  async function handleRun(isSubmit: boolean) {
+    if (runningRef.current) return;
+    runningRef.current = true;
+    setRunning(true);
+    setBottomTab('results');
+    try {
+      if (problem.track === 'SQL') {
+        if (activeCaseIdx === 3 && !isSubmit) {
+          const run = await runSqlWithSetup(code, customSqlSetup);
+          setSqlCustomResult(run);
+          setActiveSqlEngine(run.engine);
+          return;
+        }
+        const cases = problem.testCases ?? [];
+        const expectedQuery = problem.sqlExpectedQuery ?? problem.solutionCode;
+        const evals: SqlEvalResult[] = [];
+        for (const tc of cases) {
+          const ev = await evaluateSqlAgainstCase(
+            code,
+            expectedQuery,
+            Boolean(tc.orderSensitive),
+            tc.sqlSetup
+          );
+          evals.push(ev);
+        }
+        setSqlCaseResults(evals);
+        setSqlCustomResult(null);
+        if (evals[0]) setActiveSqlEngine(evals[0].engine);
+        const allPassed = evals.length > 0 && evals.every((e) => e.passed);
+        const firstErr = evals.find((e) => e.error)?.error;
+        const passedCount = evals.filter((e) => e.passed).length;
+        const totalMs = evals.reduce((acc, e) => acc + e.runtimeMs, 0);
+        if (isSubmit) {
+          onRecordSubmission(
+            {
+              problemId: problem.id,
+              track: problem.track,
+              status: firstErr ? 'Error' : allPassed ? 'Accepted' : 'Wrong Answer',
+              engine: evals[0]?.engine ?? 'sql.js',
+              code,
+              summary: firstErr || `${passedCount}/${evals.length} test cases passed`,
+              runtimeMs: totalMs,
+            },
+            allPassed
+          );
+        }
+      } else if (problem.track === 'Python' || problem.track === 'DSA') {
+        if (activeCaseIdx === 3 && !isSubmit) {
+          const customRes = await runCustomPythonExpression(code, customPyExpr);
+          setPyCustomResult(customRes);
+          return;
+        }
+        const testsToRun =
+          problem.testCases && problem.testCases.length > 0
+            ? problem.testCases.map((tc) => ({
+                name: tc.label,
+                expression: tc.pythonExpression || (typeof tc.inputData === 'string' ? tc.inputData : ''),
+                expectedJson:
+                  tc.expectedJson ||
+                  (typeof tc.expectedRowsOrValue === 'string' ? tc.expectedRowsOrValue : '[]'),
+              }))
+            : problem.pythonTests ?? [];
+        const res = await runPythonWithTests(code, testsToRun);
+        setPyEvalResult(res);
+        setPyCustomResult(null);
+        if (isSubmit) {
+          onRecordSubmission(
+            {
+              problemId: problem.id,
+              track: problem.track,
+              status: res.error ? 'Error' : res.passed ? 'Accepted' : 'Wrong Answer',
+              engine: 'Pyodide (Python 3)',
+              code,
+              summary: res.error
+                ? res.error.slice(0, 160)
+                : `${res.results.filter((r) => r.passed).length}/${res.results.length} tests passed`,
+              runtimeMs: res.runtimeMs,
+            },
+            res.passed
+          );
+        }
+      } else if (problem.track === 'PySpark') {
+        const res = validatePySparkCode(code, problem.pysparkRules, problem.pysparkAntiPatterns);
+        setSparkEvalResult(res);
+        if (isSubmit) {
+          onRecordSubmission(
+            {
+              problemId: problem.id,
+              track: problem.track,
+              status: res.passed ? 'Validated' : 'Wrong Answer',
+              engine: res.simulatorLabel,
+              code,
+              summary: res.passed
+                ? `Logical checks passed (${res.ruleResults.filter((r) => r.passed).length}/${res.ruleResults.length}) across ${(problem.testCases ?? []).length} fixture cases`
+                : `${res.syntaxErrors.length} syntax error(s), ${res.ruleResults.filter((r) => r.required && !r.passed).length} required rule(s) missing`,
+              runtimeMs: res.runtimeMs,
+            },
+            res.passed
+          );
+        }
+      } else {
+        const total = checklistItems.length;
+        const done = checklistItems.filter((c) => rubricChecks[c.id]).length;
+        const passed = total === 0 ? code.trim().length > 40 : done >= Math.ceil(total * 0.7);
+        onRecordSubmission(
+          {
+            problemId: problem.id,
+            track: problem.track,
+            status: passed ? 'Self-Evaluated' : 'Wrong Answer',
+            engine: 'Rubric Self-Evaluation',
+            code,
+            summary: `${done}/${total} rubric checks verified`,
+            runtimeMs: 1,
+          },
+          passed
+        );
+      }
+    } finally {
+      runningRef.current = false;
+      setRunning(false);
+    }
+  }
+
+  function handleSave() {
+    onSaveDraft(code);
+    setSaveToast(true);
+    window.setTimeout(() => setSaveToast(false), 1200);
+  }
+
+  function handleReset() {
+    runningRef.current = false;
+    setRunning(false);
+    setActiveCaseIdx(0);
+    setSqlCaseResults([]);
+    setSqlCustomResult(null);
+    setPyEvalResult(null);
+    setPyCustomResult(null);
+    setSparkEvalResult(null);
+    setCustomSqlSetup('');
+    onResetDraft();
+  }
+
+  // Keep latest handlers in refs so Monaco onMount commands never hold stale closures
+  runRef.current = () => {
+    void handleRun(false);
+  };
+  submitRef.current = () => {
+    void handleRun(true);
+  };
+  saveRef.current = () => {
+    handleSave();
+  };
+
+  // Global capture-phase fallback shortcuts (Ctrl/Cmd+Enter, Ctrl/Cmd+Shift+Enter, Ctrl/Cmd+S)
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod) return;
+      if (e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        saveRef.current();
+        return;
+      }
+      if (e.key === 'Enter') {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName?.toLowerCase();
+        const isRegularInput = tag === 'input' || tag === 'select';
+        if (isRegularInput) return;
+        e.preventDefault();
+        if (e.shiftKey) {
+          submitRef.current();
+        } else {
+          runRef.current();
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, { capture: true });
+    return () => window.removeEventListener('keydown', onKeyDown, { capture: true });
+  }, []);
+
+  function startHorizontalResize(e: React.MouseEvent) {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startPct = leftWidthPct;
+    const width = containerRef.current?.getBoundingClientRect().width || 1200;
+    const onMove = (ev: MouseEvent) => {
+      const next = startPct + ((ev.clientX - startX) / width) * 100;
+      setLeftWidthPct(Math.max(26, Math.min(62, next)));
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }
+
+  function startVerticalResize(e: React.MouseEvent) {
+    e.preventDefault();
+    const startY = e.clientY;
+    const startPct = bottomHeightPct;
+    const height = rightColRef.current?.getBoundingClientRect().height || 700;
+    const onMove = (ev: MouseEvent) => {
+      const next = startPct - ((ev.clientY - startY) / height) * 100;
+      setBottomHeightPct(Math.max(20, Math.min(62, next)));
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }
+
+  return (
+    <div className="flex h-full flex-col bg-[var(--bg-canvas)]">
+      {/* Slim Workspace Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-3 py-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <button
+            type="button"
+            onClick={onBack}
+            className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)] whitespace-nowrap cursor-pointer"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" /> Back
+          </button>
+          <span className="text-[var(--border-strong)]">|</span>
+          <StatusIcon status={status} />
+          <span className="font-mono text-xs text-[var(--text-secondary)] whitespace-nowrap">{problem.id}</span>
+          <h1 className="truncate text-sm font-semibold text-[var(--text-primary)]">{problem.title}</h1>
+          <DifficultyText difficulty={problem.difficulty} />
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {isCodeEngineTrack && (
+            <>
+              <button
+                type="button"
+                disabled={running}
+                onClick={() => void handleRun(false)}
+                title="Run (Ctrl/Cmd+Enter)"
+                className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-panel-hover)] disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              >
+                {running ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5 text-[var(--diff-easy)]" />}
+                Run
+              </button>
+              <button
+                type="button"
+                disabled={running}
+                onClick={() => void handleRun(true)}
+                title="Submit (Ctrl/Cmd+Shift+Enter)"
+                className="inline-flex items-center gap-1 rounded bg-[var(--accent)] px-3 py-1 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] disabled:opacity-50 whitespace-nowrap cursor-pointer"
+              >
+                <Check className="h-3.5 w-3.5" />
+                Submit
+              </button>
+            </>
+          )}
+          {!isCodeEngineTrack && (
+            <button
+              type="button"
+              onClick={() => void handleRun(true)}
+              className="inline-flex items-center gap-1 rounded bg-[var(--accent)] px-3 py-1 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] whitespace-nowrap cursor-pointer"
+            >
+              <Check className="h-3.5 w-3.5" />
+              Save Evaluation
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleSave}
+            title="Save Draft (Ctrl/Cmd+S)"
+            className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1 text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <Save className="h-3.5 w-3.5" />
+            {saveToast && <span className="text-[var(--status-pass)]">Saved</span>}
+          </button>
+          <button
+            type="button"
+            onClick={handleReset}
+            title="Reset code draft and clear test results"
+            className="inline-flex items-center justify-center rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1 text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+          </button>
+          <BookmarkButton active={bookmarked} onToggle={() => onToggleBookmark()} />
+          <div className="hidden sm:flex items-center gap-0.5 pl-1 border-l border-[var(--border-subtle)]">
+            <button
+              type="button"
+              disabled={!onPrev}
+              onClick={onPrev}
+              aria-label="Previous problem"
+              className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] disabled:opacity-30 cursor-pointer"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <button
+              type="button"
+              disabled={!onNext}
+              onClick={onNext}
+              aria-label="Next problem"
+              className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] disabled:opacity-30 cursor-pointer"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Explicit PySpark Simulator banner when on PySpark */}
+      {problem.track === 'PySpark' && (
+        <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5 text-xs text-[var(--diff-medium)]">
+          <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+          <span className="font-medium">PySpark Logical Simulator (local validation)</span>
+          <span className="text-[var(--text-secondary)]">
+            — Validates syntax, DataFrame transformation AST, and anti-patterns locally. No cluster metrics are fabricated.
+          </span>
+        </div>
+      )}
+
+      {/* 3-Panel Resizable Split (Desktop), Stacked (Mobile/Tablet) */}
+      <div
+        ref={containerRef}
+        className="flex flex-1 flex-col lg:flex-row min-h-0 overflow-auto lg:overflow-hidden"
+      >
+        {/* Left Panel: Problem Context Tabs */}
+        <div
+          style={{ flexBasis: `${leftWidthPct}%` }}
+          className="flex min-h-[340px] lg:min-h-0 shrink-0 flex-col border-b lg:border-b-0 lg:border-r border-[var(--border-subtle)] bg-[var(--bg-panel)] overflow-hidden"
+        >
+          <div className="flex items-center gap-1 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-2 py-1.5">
+            {(['description', 'editorial', 'submissions', 'solutions', 'discussion'] as LeftTab[]).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setLeftTab(t)}
+                className={`rounded px-2.5 py-1 text-xs font-medium capitalize whitespace-nowrap transition-colors cursor-pointer ${
+                  leftTab === t
+                    ? 'bg-[var(--bg-panel)] text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {t}
+                {t === 'solutions' && !canViewSolution && (
+                  <Lock className="ml-1 inline h-3 w-3 opacity-70" />
+                )}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex-1 overflow-y-auto p-4 text-sm leading-relaxed space-y-4">
+            {leftTab === 'description' && (
+              <>
+                <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
+                  <span>{problem.track}</span>
+                  <span>·</span>
+                  <span>{problem.topic}</span>
+                  <span>·</span>
+                  <span>{problem.sourceTag}</span>
+                  {problem.companies.length > 0 && (
+                    <>
+                      <span>·</span>
+                      <span>{problem.companies.join(', ')}</span>
+                    </>
+                  )}
+                </div>
+
+                <p className="text-[14px] text-[var(--text-primary)] leading-6">{problem.prompt}</p>
+
+                {isCodeEngineTrack ? (
+                  <LeftFixtureSection
+                    problem={problem}
+                    activeCaseIdx={activeCaseIdx === 3 ? 0 : activeCaseIdx}
+                    onSelectCase={(idx) => setActiveCaseIdx(idx)}
+                    caseStatuses={caseStatuses}
+                  />
+                ) : (
+                  problem.examples.length > 0 && (
+                    <div className="space-y-2">
+                      <h3 className="text-xs font-semibold text-[var(--text-secondary)]">Examples</h3>
+                      {problem.examples.map((ex, idx) => (
+                        <div
+                          key={idx}
+                          className="rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-2.5 font-mono text-xs space-y-1"
+                        >
+                          <div className="text-[var(--text-secondary)]">
+                            Input: <span className="text-[var(--text-primary)]">{ex.input}</span>
+                          </div>
+                          <div className="text-[var(--text-secondary)]">
+                            Expected: <span className="text-[var(--diff-easy)]">{ex.output}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )
+                )}
+
+                <div className="space-y-1.5">
+                  <h3 className="text-xs font-semibold text-[var(--text-secondary)]">Constraints</h3>
+                  <ul className="list-disc space-y-1 pl-5 text-xs text-[var(--text-secondary)]">
+                    {problem.constraints.map((c, i) => (
+                      <li key={i}>{c}</li>
+                    ))}
+                  </ul>
+                </div>
+
+                {problem.diagramNodes && problem.diagramEdges && (
+                  <DiagramSvg
+                    nodes={problem.diagramNodes}
+                    edges={problem.diagramEdges}
+                    title={problem.track === 'Data Modelling' ? 'ER Star Schema Blueprint' : 'Target System Architecture'}
+                  />
+                )}
+
+                {/* Progressive Hints */}
+                <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
+                  <h3 className="text-xs font-semibold text-[var(--text-secondary)]">Progressive Hints</h3>
+                  {problem.hints.map((hint, i) => {
+                    const open = Boolean(hintsOpen[i]);
+                    return (
+                      <div key={i} className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                        <button
+                          type="button"
+                          onClick={() => setHintsOpen((prev) => ({ ...prev, [i]: !prev[i] }))}
+                          className="flex w-full items-center justify-between px-3 py-2 text-xs font-medium text-[var(--text-primary)] cursor-pointer"
+                        >
+                          <span>Hint {i + 1}</span>
+                          <span className="text-[var(--text-muted)]">{open ? 'Hide' : 'Reveal'}</span>
+                        </button>
+                        {open && (
+                          <div className="border-t border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-secondary)]">
+                            {hint}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
+            )}
+
+            {leftTab === 'editorial' && (
+              <div className="space-y-3">
+                <h3 className="text-sm font-semibold text-[var(--text-primary)]">Engineering Approach</h3>
+                <p className="text-xs leading-6 text-[var(--text-primary)]">{problem.editorial}</p>
+                {(problem.timeComplexity || problem.spaceComplexity) && (
+                  <div className="flex flex-wrap gap-4 rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-3 font-mono text-xs">
+                    {problem.timeComplexity && (
+                      <div>
+                        <span className="text-[var(--text-secondary)]">Time: </span>
+                        <span className="text-[var(--accent)]">{problem.timeComplexity}</span>
+                      </div>
+                    )}
+                    {problem.spaceComplexity && (
+                      <div>
+                        <span className="text-[var(--text-secondary)]">Space: </span>
+                        <span className="text-[var(--diff-easy)]">{problem.spaceComplexity}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {leftTab === 'solutions' && (
+              <div className="space-y-3">
+                {hideSolutionForRetry ? (
+                  <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-4 text-xs text-[var(--text-secondary)]">
+                    <Lock className="mb-2 h-4 w-4 text-[var(--accent)]" />
+                    <p className="font-medium text-[var(--text-primary)]">Revision Retry Mode</p>
+                    <p className="mt-1">Prior solutions are hidden while retrying from your Revision Queue. Pass the problem to unlock.</p>
+                  </div>
+                ) : !canViewSolution ? (
+                  <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-4 text-xs space-y-3">
+                    <div className="flex items-center gap-2 font-medium text-[var(--text-primary)]">
+                      <Lock className="h-4 w-4 text-[var(--accent)]" />
+                      <span>Solution gated until solved</span>
+                    </div>
+                    <p className="text-[var(--text-secondary)]">
+                      Attempt the problem first or use Hints / AI Tutor Hint 1–2 before unlocking the reference code.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={onUnlockSolution}
+                      className="rounded border border-[var(--accent)] px-3 py-1.5 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)]/10 cursor-pointer"
+                    >
+                      Unlock Reference Solution
+                    </button>
+                  </div>
+                ) : (
+                  <pre className="overflow-x-auto rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-3 font-mono text-xs text-[var(--text-primary)] leading-5">
+                    {problem.solutionCode}
+                  </pre>
+                )}
+              </div>
+            )}
+
+            {leftTab === 'submissions' && (
+              <div className="space-y-2">
+                {submissions.length === 0 ? (
+                  <p className="text-xs text-[var(--text-secondary)]">No submissions recorded yet for {problem.id}.</p>
+                ) : (
+                  submissions.map((s) => (
+                    <div key={s.id} className="rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)]">
+                      <button
+                        type="button"
+                        onClick={() => setExpandedSubId(expandedSubId === s.id ? null : s.id)}
+                        className="flex w-full items-center justify-between gap-2 px-3 py-2 text-xs cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2">
+                          <span
+                            className={`font-medium ${
+                              s.status === 'Accepted' || s.status === 'Validated' || s.status === 'Self-Evaluated'
+                                ? 'text-[var(--status-pass)]'
+                                : 'text-[var(--status-fail)]'
+                            }`}
+                          >
+                            {s.status}
+                          </span>
+                          <span className="text-[var(--text-secondary)] tabular-nums">{s.runtimeMs} ms</span>
+                        </div>
+                        <span className="text-[var(--text-muted)] tabular-nums">
+                          {new Date(s.createdAt).toLocaleString()}
+                        </span>
+                      </button>
+                      {expandedSubId === s.id && (
+                        <div className="border-t border-[var(--border-subtle)] p-3 space-y-2 text-xs">
+                          <div className="text-[var(--text-secondary)]">
+                            {s.engine} · {s.summary}
+                          </div>
+                          <pre className="overflow-x-auto rounded bg-[var(--bg-canvas)] p-2 font-mono text-[11px] text-[var(--text-primary)]">
+                            {s.code}
+                          </pre>
+                        </div>
+                      )}
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+
+            {leftTab === 'discussion' && (
+              <div className="space-y-3">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!commentText.trim()) return;
+                    onAddComment(commentText.trim());
+                    setCommentText('');
+                  }}
+                  className="flex flex-col gap-2"
+                >
+                  <textarea
+                    rows={3}
+                    value={commentText}
+                    onChange={(e) => setCommentText(e.target.value)}
+                    placeholder="Save personal interview notes, edge cases, or trade-offs..."
+                    className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] p-2.5 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    className="self-end inline-flex items-center gap-1 rounded bg-[var(--accent)] px-3 py-1.5 text-xs font-medium text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
+                  >
+                    <Send className="h-3 w-3" /> Post Note
+                  </button>
+                </form>
+                <div className="space-y-2">
+                  {comments.length === 0 ? (
+                    <p className="text-xs text-[var(--text-secondary)]">No notes saved yet.</p>
+                  ) : (
+                    comments.map((c) => (
+                      <div key={c.id} className="rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-2.5 text-xs">
+                        <div className="mb-1 flex items-center justify-between text-[var(--text-muted)]">
+                          <span>{c.author}</span>
+                          <span>{new Date(c.createdAt).toLocaleString()}</span>
+                        </div>
+                        <p className="whitespace-pre-wrap text-[var(--text-primary)]">{c.text}</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Horizontal Resize Handle (Desktop) */}
+        <div
+          onMouseDown={startHorizontalResize}
+          className="hidden lg:flex w-1.5 shrink-0 cursor-col-resize items-center justify-center bg-[var(--bg-canvas)] hover:bg-[var(--accent)]/40 transition-colors"
+          title="Drag to resize panels"
+        />
+
+        {/* Right Split Column: Editor + Bottom Drawer */}
+        <div ref={rightColRef} className="flex flex-1 flex-col min-w-0 min-h-[520px] lg:min-h-0 overflow-hidden">
+          {/* Top Right: Monaco Editor */}
+          <div className="practice-editor-frame flex-1 flex flex-col min-h-[260px] overflow-hidden bg-[var(--bg-editor)]">
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-3 py-1 text-xs text-[var(--text-secondary)]">
+              <span className="font-mono">
+                {problem.track === 'SQL'
+                  ? `SQL · ${activeSqlEngine}`
+                  : problem.track === 'PySpark'
+                  ? 'PySpark (Python 3)'
+                  : problem.track === 'Python' || problem.track === 'DSA'
+                  ? 'Python 3 · Pyodide'
+                  : `${problem.track} Editor`}
+              </span>
+              <span className="hidden sm:inline text-[11px] text-[var(--text-muted)]">
+                Ctrl/Cmd+Enter Run · Ctrl/Cmd+Shift+Enter Submit · Ctrl/Cmd+S Save
+              </span>
+            </div>
+            <div className="flex-1 min-h-0">
+              <Editor
+                height="100%"
+                language={
+                  problem.track === 'SQL' || problem.track === 'Data Modelling'
+                    ? 'sql'
+                    : problem.track === 'System Design' || problem.track === 'Data Engineering'
+                    ? 'markdown'
+                    : 'python'
+                }
+                theme={
+                  settings.editorTheme === 'vs-dark' || settings.theme === 'dark'
+                    ? 'vs-dark'
+                    : 'vs'
+                }
+                value={code}
+                onChange={(val) => onCodeChange(val ?? '')}
+                onMount={(editor, monaco) => {
+                  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
+                    runRef.current();
+                  });
+                  editor.addCommand(
+                    monaco.KeyMod.CtrlCmd | monaco.KeyMod.Shift | monaco.KeyCode.Enter,
+                    () => {
+                      submitRef.current();
+                    }
+                  );
+                  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+                    saveRef.current();
+                  });
+                }}
+                options={{
+                  fontSize: settings.fontSize,
+                  fontFamily: 'JetBrains Mono, monospace',
+                  tabSize: settings.tabSize,
+                  wordWrap: settings.wordWrap ? 'on' : 'off',
+                  minimap: { enabled: false },
+                  scrollBeyondLastLine: false,
+                  automaticLayout: true,
+                  padding: { top: 10 },
+                }}
+              />
+            </div>
+          </div>
+
+          {/* Vertical Resize Handle */}
+          <div
+            onMouseDown={startVerticalResize}
+            className="hidden lg:flex h-1.5 shrink-0 cursor-row-resize items-center justify-center bg-[var(--bg-canvas)] hover:bg-[var(--accent)]/40 transition-colors"
+            title="Drag to resize output drawer"
+          />
+
+          {/* Bottom Drawer: Results / Schema / AI Tutor */}
+          <div
+            style={{ flexBasis: `${bottomHeightPct}%` }}
+            className="flex min-h-[220px] lg:min-h-0 shrink-0 flex-col border-t lg:border-t-0 border-[var(--border-subtle)] bg-[var(--bg-panel)] overflow-hidden"
+          >
+            <div className="flex items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-2 py-1">
+              <button
+                type="button"
+                onClick={() => setBottomTab('results')}
+                className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                  bottomTab === 'results'
+                    ? 'bg-[var(--bg-panel)] text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Table2 className="h-3.5 w-3.5" />
+                {isCodeEngineTrack ? 'Test Results & Output' : 'Rubric / Checklist'}
+              </button>
+              {isCodeEngineTrack && (
+                <button
+                  type="button"
+                  onClick={() => setBottomTab('schema')}
+                  className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                    bottomTab === 'schema'
+                      ? 'bg-[var(--bg-panel)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Database className="h-3.5 w-3.5" />
+                  {problem.track === 'SQL' || problem.track === 'PySpark'
+                    ? 'Schema & Sample Data'
+                    : 'Input Specs'}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setBottomTab('ai')}
+                className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                  bottomTab === 'ai'
+                    ? 'bg-[var(--bg-panel)] text-[var(--text-primary)]'
+                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[var(--accent)]" />
+                AI Tutor
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-auto">
+              {bottomTab === 'ai' && (
+                <AiTutorPanel
+                  mode={problem.track}
+                  problemTitle={`${problem.id}: ${problem.title}`}
+                  problemPrompt={problem.prompt}
+                  userCode={code}
+                  errorOutput={latestErrorString}
+                  schemaInfo={problem.sqlTables?.join(', ')}
+                />
+              )}
+
+              {bottomTab === 'schema' && isCodeEngineTrack && (
+                <SchemaAndInputSpecsPanel
+                  problem={problem}
+                  selectedTable={selectedTable}
+                  onSelectTable={(t) => setSelectedTable(t)}
+                  liveTableRows={
+                    tableSample
+                      ? {
+                          columns: tableSample.columns,
+                          rows: tableSample.rows,
+                          engine: tableSample.engine,
+                        }
+                      : null
+                  }
+                />
+              )}
+
+              {bottomTab === 'results' && (
+                <div className="p-3 text-xs space-y-3">
+                  {!isCodeEngineTrack ? (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between text-[var(--text-secondary)]">
+                        <span className="font-medium text-[var(--text-primary)]">
+                          {problem.track === 'System Design'
+                            ? '13-Point System Design Checklist'
+                            : problem.track === 'Data Modelling'
+                            ? 'Data Modelling Self-Eval Rubric'
+                            : 'Production Scenario Checkpoints'}
+                        </span>
+                        <span className="tabular-nums">
+                          {checklistItems.filter((c) => rubricChecks[c.id]).length} / {checklistItems.length} checked
+                        </span>
+                      </div>
+                      {checklistItems.map((item) => (
+                        <label
+                          key={item.id}
+                          className="flex items-start gap-2.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 cursor-pointer hover:bg-[var(--bg-panel-hover)]"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={Boolean(rubricChecks[item.id])}
+                            onChange={() => onToggleRubricCheck(item.id)}
+                            className="mt-0.5 accent-[var(--accent)]"
+                          />
+                          <div>
+                            <div className="text-[var(--text-primary)]">{item.label}</div>
+                            {item.detail && <div className="text-[11px] text-[var(--text-secondary)]">{item.detail}</div>}
+                          </div>
+                        </label>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="space-y-3">
+                      {/* Persistent Case 1 / Case 2 / Case 3 / Custom Input Selector */}
+                      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {(problem.testCases ?? []).slice(0, 3).map((tc, idx) => {
+                            const st = caseStatuses[idx];
+                            const selected = activeCaseIdx === idx;
+                            return (
+                              <button
+                                key={tc.id}
+                                type="button"
+                                onClick={() => setActiveCaseIdx(idx)}
+                                className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium cursor-pointer ${
+                                  selected
+                                    ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]'
+                                    : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                                }`}
+                              >
+                                {st === 'pass' && <CheckCircle2 className="h-3 w-3 text-[var(--status-pass)]" />}
+                                {st === 'fail' && <XCircle className="h-3 w-3 text-[var(--status-fail)]" />}
+                                <span>Case {idx + 1}</span>
+                                <span className="hidden sm:inline opacity-75">· {tc.label}</span>
+                              </button>
+                            );
+                          })}
+                          <button
+                            type="button"
+                            onClick={() => setActiveCaseIdx(3)}
+                            className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-[11px] font-medium cursor-pointer ${
+                              activeCaseIdx === 3
+                                ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]'
+                                : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                            }`}
+                          >
+                            Custom Input
+                          </button>
+                        </div>
+
+                        {problem.track === 'PySpark' && (
+                          <span className="rounded border border-[var(--diff-medium)]/40 bg-[var(--diff-medium)]/10 px-2 py-0.5 font-mono text-[10px] text-[var(--diff-medium)]">
+                            PySpark Logical Simulator (local validation)
+                          </span>
+                        )}
+                      </div>
+
+                      {running ? (
+                        <div className="flex items-center gap-2 text-[var(--text-secondary)]">
+                          <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
+                          <span>
+                            Executing{' '}
+                            {problem.track === 'SQL'
+                              ? 'all 3 cases via DuckDB-WASM / sql.js'
+                              : problem.track === 'PySpark'
+                              ? 'PySpark Logical Simulator (local validation)'
+                              : 'via Pyodide (Python 3)'}
+                            ...
+                          </span>
+                        </div>
+                      ) : activeCaseIdx === 3 ? (
+                        /* Custom Input Tab across all 4 tracks */
+                        <div className="space-y-2.5">
+                          {problem.track === 'SQL' && (
+                            <>
+                              <label className="block text-[11px] text-[var(--text-secondary)]">
+                                Optional SQL setup statements (applied to an isolated DB before running your query):
+                              </label>
+                              <textarea
+                                rows={3}
+                                value={customSqlSetup}
+                                onChange={(e) => setCustomSqlSetup(e.target.value)}
+                                placeholder="e.g., INSERT INTO orders VALUES (9999, 1, '2026-04-01', 'completed', 500.0, 0.0);"
+                                className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-2 font-mono text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+                              />
+                              {sqlCustomResult && (
+                                <div className="space-y-2">
+                                  <div className="flex items-center justify-between text-[var(--text-secondary)]">
+                                    <span>
+                                      {sqlCustomResult.error
+                                        ? 'Custom SQL Error'
+                                        : `${sqlCustomResult.rows.length} row(s) returned`}
+                                    </span>
+                                    <span className="font-mono tabular-nums">
+                                      {sqlCustomResult.engine} · {sqlCustomResult.runtimeMs} ms
+                                    </span>
+                                  </div>
+                                  {sqlCustomResult.error ? (
+                                    <pre className="rounded border border-[var(--status-fail)]/40 bg-[var(--bg-editor)] p-2 font-mono text-[11px] text-[var(--status-fail)] whitespace-pre-wrap">
+                                      {sqlCustomResult.error}
+                                    </pre>
+                                  ) : (
+                                    <DataTableGrid
+                                      columns={sqlCustomResult.columns}
+                                      rows={sqlCustomResult.rows}
+                                      maxRows={20}
+                                    />
+                                  )}
+                                </div>
+                              )}
+                            </>
+                          )}
+                          {(problem.track === 'Python' || problem.track === 'DSA') && (
+                            <>
+                              <label className="block text-[11px] text-[var(--text-secondary)]">
+                                Custom Python call expression (click Run to evaluate live in Pyodide):
+                              </label>
+                              <input
+                                type="text"
+                                value={customPyExpr}
+                                onChange={(e) => setCustomPyExpr(e.target.value)}
+                                placeholder="solve([1, 2, 3])"
+                                className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] px-2.5 py-1.5 font-mono text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+                              />
+                              {pyCustomResult && (
+                                <div className="space-y-2 font-mono text-[11px]">
+                                  <div className="text-[var(--text-muted)] tabular-nums">
+                                    Pyodide · {pyCustomResult.runtimeMs} ms
+                                  </div>
+                                  {pyCustomResult.error ? (
+                                    <pre className="rounded border border-[var(--status-fail)]/40 bg-[var(--bg-editor)] p-2 text-[var(--status-fail)] whitespace-pre-wrap">
+                                      {pyCustomResult.error}
+                                    </pre>
+                                  ) : (
+                                    <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-2">
+                                      <span className="text-[var(--text-secondary)]">Actual Output: </span>
+                                      <span className="text-[var(--status-pass)]">{pyCustomResult.actual}</span>
+                                    </div>
+                                  )}
+                                  {pyCustomResult.stdout && (
+                                    <pre className="rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-2 whitespace-pre-wrap">
+                                      stdout: {pyCustomResult.stdout}
+                                    </pre>
+                                  )}
+                                </div>
+                              )}
+                            </>
+                          )}
+                          {problem.track === 'PySpark' && (
+                            <>
+                              <label className="block text-[11px] text-[var(--text-secondary)]">
+                                Custom sample JSON rows for local AST & schema validation preview:
+                              </label>
+                              <textarea
+                                rows={3}
+                                value={customSparkInput}
+                                onChange={(e) => setCustomSparkInput(e.target.value)}
+                                className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-2 font-mono text-[11px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                              />
+                              <div className="text-[11px] text-[var(--diff-medium)]">
+                                Click Run to validate your PySpark transformation logic locally against the schema.
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      ) : problem.track === 'SQL' && sqlCaseResults.length > 0 ? (
+                        (() => {
+                          const tc = problem.testCases?.[activeCaseIdx];
+                          const res = sqlCaseResults[activeCaseIdx] ?? sqlCaseResults[0];
+                          const allPassed = sqlCaseResults.every((r) => r.passed);
+                          return (
+                            <div className="space-y-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="flex items-center gap-1.5 font-semibold">
+                                  {res.passed ? (
+                                    <CheckCircle2 className="h-4 w-4 text-[var(--status-pass)]" />
+                                  ) : (
+                                    <XCircle className="h-4 w-4 text-[var(--status-fail)]" />
+                                  )}
+                                  <span className={res.passed ? 'text-[var(--status-pass)]' : 'text-[var(--status-fail)]'}>
+                                    {tc ? `Case ${activeCaseIdx + 1} (${tc.label}): ` : ''}
+                                    {res.message}
+                                  </span>
+                                </div>
+                                <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
+                                  {sqlCaseResults.filter((r) => r.passed).length}/{sqlCaseResults.length} passed ·{' '}
+                                  {res.engine} · {res.runtimeMs} ms{allPassed ? ' · All green' : ''}
+                                </span>
+                              </div>
+
+                              {res.error && (
+                                <pre className="rounded border border-[var(--status-fail)]/40 bg-[var(--bg-editor)] p-2.5 font-mono text-[var(--status-fail)] whitespace-pre-wrap">
+                                  {res.error}
+                                </pre>
+                              )}
+
+                              {res.mismatches.length > 0 && (
+                                <div className="space-y-1">
+                                  <div className="font-medium text-[var(--text-secondary)]">
+                                    Cell Diffs ({res.mismatches.length}):
+                                  </div>
+                                  <div className="overflow-x-auto rounded border border-[var(--border-subtle)]">
+                                    <table className="w-full border-collapse font-mono text-[11px]">
+                                      <thead>
+                                        <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] text-[var(--text-secondary)]">
+                                          <th className="px-2 py-1 text-left">Row</th>
+                                          <th className="px-2 py-1 text-left">Column</th>
+                                          <th className="px-2 py-1 text-left">Expected</th>
+                                          <th className="px-2 py-1 text-left">Actual</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody>
+                                        {res.mismatches.map((m, i) => (
+                                          <tr key={i} className="border-b border-[var(--border-subtle)]/50">
+                                            <td className="px-2 py-1 tabular-nums">{m.row + 1}</td>
+                                            <td className="px-2 py-1">{m.columnName}</td>
+                                            <td className="px-2 py-1 text-[var(--status-pass)]">{m.expected}</td>
+                                            <td className="px-2 py-1 text-[var(--status-fail)]">{m.actual}</td>
+                                          </tr>
+                                        ))}
+                                      </tbody>
+                                    </table>
+                                  </div>
+                                </div>
+                              )}
+
+                              <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+                                <div className="space-y-1">
+                                  <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+                                    <span className="font-medium text-[var(--text-primary)]">Actual Output</span>
+                                    <span className="font-mono tabular-nums">{res.actualRows.length} row(s)</span>
+                                  </div>
+                                  <DataTableGrid
+                                    columns={res.actualColumns}
+                                    rows={res.actualRows}
+                                    emptyText="0 rows returned"
+                                    maxRows={20}
+                                    compact
+                                  />
+                                </div>
+                                <div className="space-y-1">
+                                  <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+                                    <span className="font-medium text-[var(--status-pass)]">Expected Output</span>
+                                    <span className="font-mono tabular-nums">{res.expectedRows.length} row(s)</span>
+                                  </div>
+                                  <DataTableGrid
+                                    columns={res.expectedColumns}
+                                    rows={res.expectedRows}
+                                    emptyText="0 rows expected"
+                                    maxRows={20}
+                                    compact
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })()
+                      ) : (problem.track === 'Python' || problem.track === 'DSA') && pyEvalResult ? (
+                        (() => {
+                          const r = pyEvalResult.results[activeCaseIdx] ?? pyEvalResult.results[0];
+                          const tc = problem.testCases?.[activeCaseIdx];
+                          return (
+                            <div className="space-y-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span
+                                  className={`font-semibold ${
+                                    pyEvalResult.passed ? 'text-[var(--status-pass)]' : 'text-[var(--status-fail)]'
+                                  }`}
+                                >
+                                  {pyEvalResult.passed
+                                    ? `Accepted — ${pyEvalResult.results.length}/${pyEvalResult.results.length} cases passed`
+                                    : pyEvalResult.timedOut
+                                    ? 'Time Limit Exceeded'
+                                    : pyEvalResult.error
+                                    ? 'Runtime / Syntax Error'
+                                    : `${pyEvalResult.results.filter((x) => x.passed).length}/${pyEvalResult.results.length} cases passed`}
+                                </span>
+                                <span className="font-mono text-[var(--text-muted)] tabular-nums">
+                                  Pyodide · {pyEvalResult.runtimeMs} ms
+                                </span>
+                              </div>
+                              {pyEvalResult.error && (
+                                <pre className="rounded border border-[var(--status-fail)]/40 bg-[var(--bg-editor)] p-2.5 font-mono text-[11px] text-[var(--status-fail)] whitespace-pre-wrap">
+                                  {pyEvalResult.error}
+                                </pre>
+                              )}
+                              {r && (
+                                <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 font-mono text-[11px] space-y-2">
+                                  <div className="flex items-center justify-between">
+                                    <span className="font-semibold text-[var(--text-primary)]">
+                                      Case {activeCaseIdx + 1} · {tc?.label ?? r.name}
+                                    </span>
+                                    <span className={r.passed ? 'text-[var(--status-pass)]' : 'text-[var(--status-fail)]'}>
+                                      {r.passed ? 'PASS' : 'FAIL'}
+                                    </span>
+                                  </div>
+                                  <div className="text-[var(--text-secondary)]">
+                                    Input: <span className="text-[var(--text-primary)]">{tc?.pythonExpression ?? ''}</span>
+                                  </div>
+                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                    <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-2">
+                                      <div className="mb-1 text-[10px] text-[var(--text-muted)]">Expected Value</div>
+                                      <div className="text-[var(--status-pass)] break-all">{r.expected}</div>
+                                    </div>
+                                    <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-2">
+                                      <div className="mb-1 text-[10px] text-[var(--text-muted)]">Actual Value</div>
+                                      <div className={r.passed ? 'text-[var(--status-pass)] break-all' : 'text-[var(--status-fail)] break-all'}>
+                                        {r.error ? r.error : r.actual}
+                                      </div>
+                                    </div>
+                                  </div>
+                                </div>
+                              )}
+                              {pyEvalResult.stdout && (
+                                <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-2 font-mono text-[11px]">
+                                  <div className="mb-1 text-[var(--text-muted)]">stdout:</div>
+                                  <pre className="whitespace-pre-wrap">{pyEvalResult.stdout}</pre>
+                                </div>
+                              )}
+                              {pyEvalResult.stderr && (
+                                <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-2 font-mono text-[11px] text-[var(--status-fail)]">
+                                  <div className="mb-1 text-[var(--text-muted)]">stderr:</div>
+                                  <pre className="whitespace-pre-wrap">{pyEvalResult.stderr}</pre>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()
+                      ) : problem.track === 'PySpark' && sparkEvalResult ? (
+                        (() => {
+                          const tc = problem.testCases?.[activeCaseIdx] ?? problem.testCases?.[0];
+                          return (
+                            <div className="space-y-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <span
+                                  className={`font-semibold ${
+                                    sparkEvalResult.passed ? 'text-[var(--status-pass)]' : 'text-[var(--status-fail)]'
+                                  }`}
+                                >
+                                  {sparkEvalResult.passed
+                                    ? `Logical Validation Passed (${sparkEvalResult.ruleResults.filter((r) => r.passed).length}/${sparkEvalResult.ruleResults.length} rules)`
+                                    : 'Validation Issues Found'}
+                                </span>
+                                <span className="font-mono text-[var(--text-muted)] tabular-nums">
+                                  {sparkEvalResult.runtimeMs} ms
+                                </span>
+                              </div>
+                              {sparkEvalResult.syntaxErrors.length > 0 && (
+                                <div className="rounded border border-[var(--status-fail)]/40 bg-[var(--bg-editor)] p-2.5 text-[var(--status-fail)] space-y-1">
+                                  {sparkEvalResult.syntaxErrors.map((e, i) => (
+                                    <div key={i}>{e}</div>
+                                  ))}
+                                </div>
+                              )}
+                              <div className="space-y-1.5">
+                                {sparkEvalResult.ruleResults.map((rule) => (
+                                  <div
+                                    key={rule.id}
+                                    className="flex items-start justify-between gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-2"
+                                  >
+                                    <div>
+                                      <div className="text-[var(--text-primary)]">{rule.label}</div>
+                                      {!rule.passed && (
+                                        <div className="text-[11px] text-[var(--text-secondary)]">{rule.hint}</div>
+                                      )}
+                                    </div>
+                                    <span
+                                      className={`font-mono text-[11px] font-medium shrink-0 ${
+                                        rule.passed ? 'text-[var(--status-pass)]' : 'text-[var(--status-fail)]'
+                                      }`}
+                                    >
+                                      {rule.passed ? 'PASS' : 'MISSING'}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                              {tc && Array.isArray(tc.expectedRowsOrValue) && (
+                                <div className="space-y-1">
+                                  <div className="flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+                                    <span>Expected Output Contract · Case {activeCaseIdx + 1} ({tc.label})</span>
+                                    <span className="font-mono tabular-nums">
+                                      {tc.expectedColumns.length} cols · {tc.expectedRowsOrValue.length} rows
+                                    </span>
+                                  </div>
+                                  <DataTableGrid
+                                    columns={tc.expectedColumns}
+                                    rows={tc.expectedRowsOrValue}
+                                    emptyText="0 rows expected"
+                                    maxRows={10}
+                                    compact
+                                  />
+                                </div>
+                              )}
+                              {sparkEvalResult.detectedOps.length > 0 && (
+                                <div className="text-[var(--text-secondary)]">
+                                  Detected ops:{' '}
+                                  <span className="font-mono text-[var(--text-primary)]">
+                                    {sparkEvalResult.detectedOps.join(' → ')}
+                                  </span>
+                                </div>
+                              )}
+                              {sparkEvalResult.warnings.length > 0 && (
+                                <div className="space-y-1 rounded border border-[var(--diff-medium)]/40 bg-[var(--bg-editor)] p-2.5 text-[var(--diff-medium)]">
+                                  {sparkEvalResult.warnings.map((w, i) => (
+                                    <div key={i}>{w}</div>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()
+                      ) : (
+                        /* Idle state: preview active case expected contract immediately */
+                        <div className="space-y-2 text-[var(--text-secondary)]">
+                          <div>
+                            Click <span className="font-medium text-[var(--text-primary)]">Run</span> (Ctrl/Cmd+Enter) to execute all 3 fixture cases or{' '}
+                            <span className="font-medium text-[var(--text-primary)]">Submit</span> (Ctrl/Cmd+Shift+Enter) to evaluate and record progress.
+                          </div>
+                          {problem.testCases?.[activeCaseIdx] && (
+                            <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-2.5 space-y-1.5">
+                              <div className="text-[11px] font-medium text-[var(--text-primary)]">
+                                Ready · Case {activeCaseIdx + 1}: {problem.testCases[activeCaseIdx].label}
+                              </div>
+                              <div className="text-[11px]">{problem.testCases[activeCaseIdx].description}</div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

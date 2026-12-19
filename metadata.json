@@ -1,6 +1,6 @@
 {
-  "name": "DataForge DE — Tier-1 Data Engineering Interview Prep",
-  "description": "Data Engineering Interview Preparation Platform with 1,400 Tier-1 questions across 14 tracks, in-browser SQL/Python/Architecture/Modeling workspaces, 50 Google Mock Interviews, and Study AI Copilot.",
-  "requestFramePermissions": ["microphone"],
+  "name": "Practice",
+  "description": "Production-ready Data Engineering interview preparation workbench with real DuckDB-WASM/sql.js SQL execution, on-demand Pyodide Python runner, PySpark logical validation, 12-day daily practice engine (144 unique assignments), Data Modelling, System Design, Mock Interviews, and server-side Gemini tutoring.",
+  "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

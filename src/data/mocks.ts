@@ -1,0 +1,85 @@
+import { MockDefinition } from './types';
+
+export const MOCK_DEFINITIONS: MockDefinition[] = [
+  {
+    id: 'mock-full-de-90',
+    title: 'Full 90-Minute Data Engineer Mock',
+    subject: 'Full DE',
+    durationMinutes: 90,
+    description: 'End-to-end Tier-1 loop covering SQL analytics, Python ETL, DSA, PySpark skew handling, dimensional modeling, and streaming system design.',
+    problemIds: ['SQL-019', 'SQL-038', 'PY-009', 'DSA-013', 'SPARK-014', 'MODEL-002', 'DESIGN-001'],
+    rubricWeights: [
+      { label: 'SQL Accuracy & Edge Cases', max: 25 },
+      { label: 'Python & DSA Efficiency', max: 20 },
+      { label: 'PySpark & Distributed Thinking', max: 20 },
+      { label: 'Data Modelling Grain & SCD', max: 15 },
+      { label: 'System Design & SLA Trade-offs', max: 20 },
+    ],
+  },
+  {
+    id: 'mock-sql-45',
+    title: 'SQL Deep-Dive Mock (45 min)',
+    subject: 'SQL',
+    durationMinutes: 45,
+    description: 'Three progressive SQL rounds testing window ranking, gaps-and-islands, and reconciliation.',
+    problemIds: ['SQL-003', 'SQL-023', 'SQL-043'],
+    rubricWeights: [
+      { label: 'Correctness & NULL Safety', max: 40 },
+      { label: 'Window Function Mastery', max: 35 },
+      { label: 'Readability & Performance', max: 25 },
+    ],
+  },
+  {
+    id: 'mock-python-dsa-45',
+    title: 'Python & DSA Coding Mock (45 min)',
+    subject: 'DSA',
+    durationMinutes: 45,
+    description: 'Two Python data-cleaning rounds plus two NeetCode pattern problems.',
+    problemIds: ['PY-007', 'PY-016', 'DSA-004', 'DSA-025'],
+    rubricWeights: [
+      { label: 'Functional Test Pass Rate', max: 45 },
+      { label: 'Time & Space Complexity', max: 35 },
+      { label: 'Edge Cases & Cleanliness', max: 20 },
+    ],
+  },
+  {
+    id: 'mock-pyspark-45',
+    title: 'PySpark Tuning & Streaming Mock (45 min)',
+    subject: 'PySpark',
+    durationMinutes: 45,
+    description: 'Logical pipeline validation covering broadcast joins, salting, sessionization, and watermarking.',
+    problemIds: ['SPARK-005', 'SPARK-014', 'SPARK-015', 'SPARK-016'],
+    rubricWeights: [
+      { label: 'Transformation Logic', max: 40 },
+      { label: 'Skew & Shuffle Awareness', max: 35 },
+      { label: 'State & Watermark Hygiene', max: 25 },
+    ],
+  },
+  {
+    id: 'mock-modeling-45',
+    title: 'Data Modelling Whiteboard Mock (45 min)',
+    subject: 'Data Modelling',
+    durationMinutes: 45,
+    description: 'Star schema, SCD2, and double-entry banking ledger design self-evaluation.',
+    problemIds: ['MODEL-001', 'MODEL-002', 'MODEL-004'],
+    rubricWeights: [
+      { label: 'Explicit Grain Declaration', max: 30 },
+      { label: 'Keys & History (SCD2)', max: 35 },
+      { label: 'Partitioning & Edge Cases', max: 35 },
+    ],
+  },
+  {
+    id: 'mock-sysdesign-60',
+    title: 'DE System Design Mock (60 min)',
+    subject: 'System Design',
+    durationMinutes: 60,
+    description: 'High-scale CDC migration and real-time surge analytics scored against the 13-point checklist.',
+    problemIds: ['DESIGN-002', 'DESIGN-003'],
+    rubricWeights: [
+      { label: 'Requirements & Capacity Math', max: 20 },
+      { label: 'Ingestion, Storage & Compute', max: 30 },
+      { label: 'Failure Modes & Backfills', max: 25 },
+      { label: 'Security, DQ & FinOps', max: 25 },
+    ],
+  },
+];

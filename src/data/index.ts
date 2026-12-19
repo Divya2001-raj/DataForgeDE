@@ -1,0 +1,187 @@
+import { Problem, ProblemDataset, TrackId } from './types';
+import { SQL_PROBLEMS as RAW_SQL_PROBLEMS } from './sqlProblems';
+import { PYTHON_PROBLEMS as RAW_PYTHON_PROBLEMS } from './pythonProblems';
+import { DSA_PROBLEMS as RAW_DSA_PROBLEMS, NEETCODE_12_TOPICS } from './dsaProblems';
+import { PYSPARK_PROBLEMS as RAW_PYSPARK_PROBLEMS } from './pysparkProblems';
+import { MODELING_PROBLEMS } from './modelingProblems';
+import { SYSTEM_DESIGN_PROBLEMS, SYSTEM_DESIGN_CHECKLIST_13 } from './systemDesignProblems';
+import { DE_SCENARIOS } from './deScenarios';
+import { DE_KNOWLEDGE_CATEGORIES, DE_KNOWLEDGE_ITEMS } from './deKnowledge';
+import { SQL_TABLE_CATALOG } from '../engines/sqlDatasets';
+import { SQL_SEED_TABLE_ROWS, SQL_TEST_CASE_SNAPSHOTS } from './sqlFixtureSnapshots';
+import { PY_DSA_FIXTURE_SNAPSHOTS } from './pyDsaFixtureSnapshots';
+import { getPySparkFixtures } from './pysparkFixtures';
+import { validateCodingFixtures } from './fixtureValidator';
+
+const SQL_CATALOG_MAP = Object.fromEntries(SQL_TABLE_CATALOG.map((t) => [t.name, t]));
+
+function hydrateSqlProblem(p: Problem): Problem {
+  const tableNames = p.sqlTables && p.sqlTables.length > 0 ? p.sqlTables : ['customers'];
+  const datasets: ProblemDataset[] = tableNames.map((tName) => {
+    const meta = SQL_CATALOG_MAP[tName];
+    const rows = SQL_SEED_TABLE_ROWS[tName] ?? [];
+    return {
+      name: tName,
+      description: meta?.description,
+      columns: (meta?.columns ?? []).map((c) => ({
+        name: c.name,
+        type: c.type,
+        role: c.key === 'PK' ? 'PK' : c.key === 'FK' ? 'FK' : 'Input',
+        nullable: c.key !== 'PK',
+        constraint: c.key === 'PK' ? 'PRIMARY KEY · NOT NULL' : c.key === 'FK' ? 'FOREIGN KEY' : 'NULLABLE',
+      })),
+      sampleRows: rows.slice(0, 6),
+    };
+  });
+
+  const testCases = SQL_TEST_CASE_SNAPSHOTS[p.id] ?? [];
+  const firstTc = testCases[0];
+  const exampleOutput =
+    firstTc && Array.isArray(firstTc.expectedRowsOrValue)
+      ? `${firstTc.expectedColumns.join(' | ')} (${firstTc.expectedRowsOrValue.length} row${firstTc.expectedRowsOrValue.length === 1 ? '' : 's'})`
+      : 'See structured output table below.';
+
+  const cleanStarter = [
+    `-- Available tables: ${tableNames.join(', ')}`,
+    firstTc?.expectedColumns?.length
+      ? `-- Expected columns: ${firstTc.expectedColumns.join(', ')}`
+      : '',
+    `-- Write your SQL query below (press Ctrl/Cmd+Enter to Run)`,
+    `SELECT`,
+    `  -- columns`,
+    `FROM ${tableNames[0]}`,
+    `;`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  return {
+    ...p,
+    starterCode: cleanStarter,
+    datasets,
+    testCases,
+    examples: [
+      {
+        input: `Tables: ${tableNames.map((t) => `${t} (${(SQL_SEED_TABLE_ROWS[t] ?? []).length} rows)`).join(', ')}`,
+        output: exampleOutput,
+      },
+    ],
+  };
+}
+
+function hydratePyDsaProblem(p: Problem): Problem {
+  const snap = PY_DSA_FIXTURE_SNAPSHOTS[p.id];
+  if (!snap) return p;
+  const edgeRe = /empty|null|none|zero|single|cant|fail|cycle|min|boundary/i;
+  const ordered = [...snap.testCases].sort((a, b) => {
+    const ae = edgeRe.test(a.description || '') || a.pythonExpression?.includes('([])') || a.pythonExpression?.includes('("")') ? 1 : 0;
+    const be = edgeRe.test(b.description || '') || b.pythonExpression?.includes('([])') || b.pythonExpression?.includes('("")') ? 1 : 0;
+    return ae - be;
+  });
+  const labels = ['Happy Path', 'Scale/Tie', 'Edge Cases'] as const;
+  const relabeled = ordered.map((tc, i) => ({
+    ...tc,
+    id: `${p.id}-TC${i + 1}`,
+    label: labels[i] ?? 'Edge Cases',
+  }));
+  return {
+    ...p,
+    datasets: snap.datasets,
+    testCases: relabeled,
+    pythonTests: relabeled.map((tc) => ({
+      name: tc.label,
+      expression: tc.pythonExpression || (typeof tc.inputData === 'string' ? tc.inputData : ''),
+      expectedJson: tc.expectedJson || (typeof tc.expectedRowsOrValue === 'string' ? tc.expectedRowsOrValue : '[]'),
+    })),
+    examples: relabeled.slice(0, 2).map((tc) => ({
+      input: tc.pythonExpression || (typeof tc.inputData === 'string' ? tc.inputData : ''),
+      output: tc.expectedJson || (typeof tc.expectedRowsOrValue === 'string' ? tc.expectedRowsOrValue : ''),
+    })),
+  };
+}
+
+function hydratePySparkProblem(p: Problem): Problem {
+  const bundle = getPySparkFixtures(
+    p.id,
+    p.title,
+    p.topic,
+    p.prompt,
+    (p.pysparkRules ?? []).map((r) => r.label)
+  );
+  const firstTc = bundle.testCases[0];
+  return {
+    ...p,
+    datasets: bundle.datasets,
+    testCases: bundle.testCases,
+    examples: [
+      {
+        input: bundle.datasets.map((d) => `${d.name}(${d.columns.map((c) => `${c.name}:${c.type}`).join(', ')})`).join(' · '),
+        output: firstTc
+          ? `${firstTc.expectedColumns.join(' | ')} (${Array.isArray(firstTc.expectedRowsOrValue) ? firstTc.expectedRowsOrValue.length : 1} sample rows)`
+          : 'Structured DataFrame output',
+      },
+    ],
+  };
+}
+
+export const SQL_PROBLEMS: Problem[] = RAW_SQL_PROBLEMS.map(hydrateSqlProblem);
+export const PYTHON_PROBLEMS: Problem[] = RAW_PYTHON_PROBLEMS.map(hydratePyDsaProblem);
+export const DSA_PROBLEMS: Problem[] = RAW_DSA_PROBLEMS.map(hydratePyDsaProblem);
+export const PYSPARK_PROBLEMS: Problem[] = RAW_PYSPARK_PROBLEMS.map(hydratePySparkProblem);
+
+export {
+  NEETCODE_12_TOPICS,
+  MODELING_PROBLEMS,
+  SYSTEM_DESIGN_PROBLEMS,
+  SYSTEM_DESIGN_CHECKLIST_13,
+  DE_SCENARIOS,
+  DE_KNOWLEDGE_ITEMS,
+  DE_KNOWLEDGE_CATEGORIES,
+};
+
+export const ALL_PROBLEMS: Problem[] = [
+  ...SQL_PROBLEMS,
+  ...PYTHON_PROBLEMS,
+  ...DSA_PROBLEMS,
+  ...PYSPARK_PROBLEMS,
+  ...MODELING_PROBLEMS,
+  ...SYSTEM_DESIGN_PROBLEMS,
+  ...DE_SCENARIOS,
+];
+
+export const FIXTURE_INTEGRITY_REPORT = validateCodingFixtures(ALL_PROBLEMS);
+if (!FIXTURE_INTEGRITY_REPORT.valid) {
+  console.error('[Practice] Coding fixture validation FAILED:', FIXTURE_INTEGRITY_REPORT.issues.slice(0, 10));
+}
+
+export const PROBLEMS_BY_ID: Record<string, Problem> = Object.fromEntries(
+  ALL_PROBLEMS.map((p) => [p.id, p])
+);
+
+export const PROBLEMS_BY_TRACK: Record<TrackId, Problem[]> = {
+  SQL: SQL_PROBLEMS,
+  Python: PYTHON_PROBLEMS,
+  DSA: DSA_PROBLEMS,
+  PySpark: PYSPARK_PROBLEMS,
+  'Data Modelling': MODELING_PROBLEMS,
+  'System Design': SYSTEM_DESIGN_PROBLEMS,
+  'Data Engineering': DE_SCENARIOS,
+};
+
+export const TARGET_COMPANIES = [
+  'Google',
+  'Amazon',
+  'Microsoft',
+  'Walmart',
+  'JPMorgan',
+  'Goldman Sachs',
+  'EPAM',
+  'Deloitte',
+  'EY',
+  'NielsenIQ',
+  'Accenture',
+] as const;
+
+export function getProblemById(id: string): Problem | undefined {
+  return PROBLEMS_BY_ID[id];
+}

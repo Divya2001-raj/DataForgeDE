@@ -1,0 +1,349 @@
+import React, { useMemo, useState } from 'react';
+import { ArrowUpDown, ChevronLeft, ChevronRight, Search } from 'lucide-react';
+import {
+  Difficulty,
+  Problem,
+  ProblemStatus,
+  SourceTag,
+  TrackId,
+} from '../data/types';
+import { TARGET_COMPANIES } from '../data/index';
+import { BookmarkButton, DifficultyText, StatusIcon } from './shared';
+
+const TRACK_OPTIONS: ('All' | TrackId)[] = [
+  'All',
+  'SQL',
+  'Python',
+  'DSA',
+  'PySpark',
+  'Data Modelling',
+  'System Design',
+  'Data Engineering',
+];
+
+const SOURCE_OPTIONS: ('All' | SourceTag)[] = [
+  'All',
+  'Candidate-Reported',
+  'Common Pattern',
+  'AI-Generated Practice',
+];
+
+export function ProblemTable({
+  problems,
+  statuses,
+  bookmarks,
+  onOpenProblem,
+  onToggleBookmark,
+  fixedTrack,
+  fixedCompany,
+  showSourceTag = false,
+  pageSize = 20,
+}: {
+  problems: Problem[];
+  statuses: Record<string, ProblemStatus>;
+  bookmarks: string[];
+  onOpenProblem: (id: string) => void;
+  onToggleBookmark: (id: string) => void;
+  fixedTrack?: TrackId;
+  fixedCompany?: string;
+  showSourceTag?: boolean;
+  pageSize?: number;
+}) {
+  const [search, setSearch] = useState('');
+  const [trackFilter, setTrackFilter] = useState<'All' | TrackId>(fixedTrack ?? 'All');
+  const [diffFilter, setDiffFilter] = useState<'All' | Difficulty>('All');
+  const [statusFilter, setStatusFilter] = useState<'All' | ProblemStatus>('All');
+  const [companyFilter, setCompanyFilter] = useState<string>(fixedCompany ?? 'All');
+  const [sourceFilter, setSourceFilter] = useState<'All' | SourceTag>('All');
+  const [sortBy, setSortBy] = useState<'id' | 'title' | 'difficulty'>('id');
+  const [sortAsc, setSortAsc] = useState(true);
+  const [page, setPage] = useState(1);
+
+  const bookmarkSet = useMemo(() => new Set(bookmarks), [bookmarks]);
+  const diffRank: Record<Difficulty, number> = { Easy: 1, Medium: 2, Hard: 3 };
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const list = problems.filter((p) => {
+      const effectiveTrack = fixedTrack ?? trackFilter;
+      if (effectiveTrack !== 'All' && p.track !== effectiveTrack) return false;
+      if (diffFilter !== 'All' && p.difficulty !== diffFilter) return false;
+      const st = statuses[p.id] ?? 'unattempted';
+      if (statusFilter !== 'All' && st !== statusFilter) return false;
+      const effectiveCompany = fixedCompany ?? companyFilter;
+      if (effectiveCompany !== 'All' && !p.companies.includes(effectiveCompany)) return false;
+      if (sourceFilter !== 'All' && p.sourceTag !== sourceFilter) return false;
+      if (
+        q &&
+        !`${p.id} ${p.title} ${p.topic} ${p.track} ${p.companies.join(' ')}`
+          .toLowerCase()
+          .includes(q)
+      ) {
+        return false;
+      }
+      return true;
+    });
+
+    return [...list].sort((a, b) => {
+      let cmp = 0;
+      if (sortBy === 'id') cmp = a.id.localeCompare(b.id, undefined, { numeric: true });
+      else if (sortBy === 'title') cmp = a.title.localeCompare(b.title);
+      else cmp = diffRank[a.difficulty] - diffRank[b.difficulty];
+      return sortAsc ? cmp : -cmp;
+    });
+  }, [
+    problems,
+    search,
+    trackFilter,
+    fixedTrack,
+    diffFilter,
+    statusFilter,
+    companyFilter,
+    fixedCompany,
+    sourceFilter,
+    sortBy,
+    sortAsc,
+    statuses,
+  ]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const pageItems = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
+
+  function toggleSort(col: 'id' | 'title' | 'difficulty') {
+    if (sortBy === col) setSortAsc(!sortAsc);
+    else {
+      setSortBy(col);
+      setSortAsc(true);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-3">
+      {/* Filter Controls */}
+      <div className="flex flex-wrap items-center gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-2.5">
+        <div className="relative flex-1 min-w-[200px]">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-muted)]" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Search ID, title, topic, or company..."
+            className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] py-1.5 pl-8 pr-3 text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+          />
+        </div>
+
+        {!fixedTrack && (
+          <select
+            value={trackFilter}
+            onChange={(e) => {
+              setTrackFilter(e.target.value as 'All' | TrackId);
+              setPage(1);
+            }}
+            className="rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+          >
+            {TRACK_OPTIONS.map((t) => (
+              <option key={t} value={t}>
+                Track: {t}
+              </option>
+            ))}
+          </select>
+        )}
+
+        <select
+          value={diffFilter}
+          onChange={(e) => {
+            setDiffFilter(e.target.value as 'All' | Difficulty);
+            setPage(1);
+          }}
+          className="rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+        >
+          <option value="All">Difficulty: All</option>
+          <option value="Easy">Easy</option>
+          <option value="Medium">Medium</option>
+          <option value="Hard">Hard</option>
+        </select>
+
+        <select
+          value={statusFilter}
+          onChange={(e) => {
+            setStatusFilter(e.target.value as 'All' | ProblemStatus);
+            setPage(1);
+          }}
+          className="rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+        >
+          <option value="All">Status: All</option>
+          <option value="unattempted">Unattempted</option>
+          <option value="attempted">Attempted</option>
+          <option value="solved">Solved</option>
+        </select>
+
+        {!fixedCompany && (
+          <select
+            value={companyFilter}
+            onChange={(e) => {
+              setCompanyFilter(e.target.value);
+              setPage(1);
+            }}
+            className="rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+          >
+            <option value="All">Company: All</option>
+            {TARGET_COMPANIES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        )}
+
+        {showSourceTag && (
+          <select
+            value={sourceFilter}
+            onChange={(e) => {
+              setSourceFilter(e.target.value as 'All' | SourceTag);
+              setPage(1);
+            }}
+            className="rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+          >
+            {SOURCE_OPTIONS.map((s) => (
+              <option key={s} value={s}>
+                Source: {s}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+
+      {/* Dense Grid Table */}
+      <div className="overflow-x-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+        <table className="w-full border-collapse text-left text-xs">
+          <thead>
+            <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] text-[var(--text-secondary)]">
+              <th className="w-10 px-3 py-2.5 font-medium">St</th>
+              <th className="px-3 py-2.5 font-medium">
+                <button
+                  type="button"
+                  onClick={() => toggleSort('id')}
+                  className="inline-flex items-center gap-1 hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  ID <ArrowUpDown className="h-3 w-3" />
+                </button>
+              </th>
+              <th className="px-3 py-2.5 font-medium">
+                <button
+                  type="button"
+                  onClick={() => toggleSort('title')}
+                  className="inline-flex items-center gap-1 hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  Title <ArrowUpDown className="h-3 w-3" />
+                </button>
+              </th>
+              {!fixedTrack && <th className="px-3 py-2.5 font-medium">Track</th>}
+              <th className="px-3 py-2.5 font-medium">Topic</th>
+              {showSourceTag && <th className="px-3 py-2.5 font-medium">Source</th>}
+              <th className="px-3 py-2.5 font-medium">
+                <button
+                  type="button"
+                  onClick={() => toggleSort('difficulty')}
+                  className="inline-flex items-center gap-1 hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  Difficulty <ArrowUpDown className="h-3 w-3" />
+                </button>
+              </th>
+              <th className="w-12 px-3 py-2.5 text-right font-medium">Save</th>
+            </tr>
+          </thead>
+          <tbody>
+            {pageItems.length === 0 && (
+              <tr>
+                <td colSpan={8} className="px-4 py-8 text-center text-[var(--text-secondary)]">
+                  No problems match your current filters.
+                </td>
+              </tr>
+            )}
+            {pageItems.map((p) => {
+              const st = statuses[p.id] ?? 'unattempted';
+              return (
+                <tr
+                  key={p.id}
+                  onClick={() => onOpenProblem(p.id)}
+                  className="border-b border-[var(--border-subtle)]/70 last:border-b-0 hover:bg-[var(--bg-panel-hover)] transition-colors cursor-pointer"
+                >
+                  <td className="px-3 py-2.5">
+                    <StatusIcon status={st} />
+                  </td>
+                  <td className="px-3 py-2.5 font-mono text-[var(--text-secondary)] whitespace-nowrap tabular-nums">
+                    {p.id}
+                  </td>
+                  <td className="px-3 py-2.5 font-medium text-[var(--text-primary)] max-w-[340px] truncate">
+                    {p.title}
+                  </td>
+                  {!fixedTrack && (
+                    <td className="px-3 py-2.5 text-[var(--text-secondary)] whitespace-nowrap">
+                      {p.track}
+                    </td>
+                  )}
+                  <td className="px-3 py-2.5 text-[var(--text-secondary)] whitespace-nowrap">
+                    {p.topic}
+                  </td>
+                  {showSourceTag && (
+                    <td className="px-3 py-2.5 text-[var(--text-secondary)] whitespace-nowrap">
+                      {p.sourceTag}
+                    </td>
+                  )}
+                  <td className="px-3 py-2.5 whitespace-nowrap">
+                    <DifficultyText difficulty={p.difficulty} />
+                  </td>
+                  <td
+                    className="px-3 py-2.5 text-right"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <BookmarkButton
+                      active={bookmarkSet.has(p.id)}
+                      onToggle={(e) => {
+                        e.stopPropagation();
+                        onToggleBookmark(p.id);
+                      }}
+                    />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+
+      {/* Pagination */}
+      <div className="flex items-center justify-between text-xs text-[var(--text-secondary)]">
+        <span className="tabular-nums">
+          Showing {filtered.length === 0 ? 0 : (safePage - 1) * pageSize + 1}–
+          {Math.min(safePage * pageSize, filtered.length)} of {filtered.length}
+        </span>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={safePage <= 1}
+            onClick={() => setPage(safePage - 1)}
+            className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 hover:bg-[var(--bg-panel-hover)] disabled:opacity-40 cursor-pointer"
+          >
+            <ChevronLeft className="h-3.5 w-3.5" /> Prev
+          </button>
+          <span className="px-2 tabular-nums">
+            Page {safePage} / {totalPages}
+          </span>
+          <button
+            type="button"
+            disabled={safePage >= totalPages}
+            onClick={() => setPage(safePage + 1)}
+            className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 hover:bg-[var(--bg-panel-hover)] disabled:opacity-40 cursor-pointer"
+          >
+            Next <ChevronRight className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
