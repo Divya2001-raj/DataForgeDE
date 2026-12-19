@@ -223,15 +223,16 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
   );
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+    <div className="h-full min-h-0 flex flex-col">
+      <div className="workspace-split-grid">
       <CelebrationBurst
         visible={showCelebration}
-        label="✅ Schema Approved"
+        label="Schema Approved"
         sublabel={reviewResult ? `${reviewResult.verdict} · ${reviewResult.score}/100` : 'Dimensional grain verified!'}
       />
       {/* Left Pane: Problem, Business Context, Requirements, Constraints, 5-Step Guide */}
-      <div className="lg:col-span-5 clay-card p-4 space-y-4 max-h-[680px] overflow-y-auto text-xs">
+      <div className="clay-card workspace-pane text-xs">
+        <div className="workspace-pane-body p-4 space-y-4">
         <div>
           <div className="flex items-center justify-between text-muted">
             <span className="font-mono font-semibold text-accent">
@@ -395,12 +396,29 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
         </div>
 
         <FollowUpsSection followUps={question.followUps || []} onPracticeWithAi={onAskCopilot} />
+
+        <div className="pt-2 border-t border-subtle space-y-3">
+          <SixPillarRubricPanel summary={sixPillarRubric} />
+          <SolveIOComparisonCard
+            ioPreview={ioPreview}
+            evaluationSummary={
+              reviewResult
+                ? {
+                    passed: Number(reviewResult.score) >= 65 && sixPillarRubric.coveredCount >= 4,
+                    label: `${reviewResult.verdict} · ${reviewResult.score}/100 · ${sixPillarRubric.coveredCount}/6 Pillars`,
+                    detail: reviewResult.grainCheck,
+                  }
+                : null
+            }
+          />
+        </div>
+        </div>
       </div>
 
       {/* Right Pane: Interactive ER / Dimensional Builder + Export SQL + AI Grading */}
-      <div className="lg:col-span-7 clay-card overflow-hidden flex flex-col max-h-[680px]">
+      <div className="clay-card workspace-pane">
         {/* Controls Toolbar */}
-        <div className="p-3 border-b border-subtle space-y-2.5">
+        <div className="p-3 border-b border-subtle space-y-2.5 shrink-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               <input
@@ -703,21 +721,6 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
         </div>
       )}
       </div>
-
-      <SixPillarRubricPanel summary={sixPillarRubric} />
-
-      <SolveIOComparisonCard
-        ioPreview={ioPreview}
-        evaluationSummary={
-          reviewResult
-            ? {
-                passed: Number(reviewResult.score) >= 65 && sixPillarRubric.coveredCount >= 4,
-                label: `${reviewResult.verdict} · ${reviewResult.score}/100 · ${sixPillarRubric.coveredCount}/6 Pillars`,
-                detail: reviewResult.grainCheck,
-              }
-            : null
-        }
-      />
     </div>
   );
 };

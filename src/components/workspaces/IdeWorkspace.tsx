@@ -195,6 +195,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
   const [selectedSchemaTab, setSelectedSchemaTab] = useState<string>('ALL');
 
   const [bottomTab, setBottomTab] = useState<'io' | 'result' | 'plan'>('io');
+  const [benchExpanded, setBenchExpanded] = useState(false);
   const [activeCaseIdx, setActiveCaseIdx] = useState<0 | 1 | 2>(0);
 
   const [tablePreviews, setTablePreviews] = useState<
@@ -368,6 +369,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
     setSubmitMessage(null);
     setVaultLoggedForRun(false);
     setBottomTab('result');
+    setBenchExpanded(true);
 
     if (isSql) {
       const fallbackExpected = question.examples?.[0]?.outputTable
@@ -632,7 +634,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
     <div
       data-ide-theme={ideCharcoalMode ? 'charcoal' : 'palette'}
       style={ideCharcoalMode ? IDE_CHARCOAL_STYLE : undefined}
-      className={`space-y-4 relative ${
+      className={`h-full min-h-0 flex flex-col gap-2.5 lg:pb-[56px] pb-[72px] relative ${
         ideCharcoalMode
           ? 'rounded-2xl p-3 bg-[#141414] border border-[#2E2E2E]'
           : ''
@@ -644,10 +646,14 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
         sublabel="All assertions passed & recorded!"
       />
 
-      {/* Top 2-Column Split: Balanced 50/50 Proportions for Problem+Schemas & Code/SQL Editor */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+      {/* Top 2-Column Split: Locked Equal-Height Problem+Schemas & Code/SQL Editor */}
+      <div
+        className={`workspace-split-grid workspace-split-ide${
+          focusEditorMode ? ' workspace-split-single' : ''
+        }`}
+      >
         {!focusEditorMode && (
-          <div className="lg:col-span-6 clay-card overflow-hidden flex flex-col lg:h-[540px]">
+          <div className="clay-card workspace-pane">
             <div className="px-4 py-3 border-b border-subtle space-y-2 shrink-0">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex flex-wrap items-center gap-1.5 text-muted tabular-nums">
@@ -1107,11 +1113,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
         )}
 
         {/* Right Pane: Dedicated Clean SQL/Python Code Editor */}
-        <div
-          className={`${
-            focusEditorMode ? 'lg:col-span-12' : 'lg:col-span-6'
-          } clay-card overflow-hidden flex flex-col lg:h-[540px]`}
-        >
+        <div className="clay-card workspace-pane">
           {focusEditorMode && (
             <div className="px-4 py-2 border-b border-subtle bg-secondary/50 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-primary">
@@ -1445,15 +1447,18 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Full-Width Bottom Split Bench: Input | Expected Output | Testcase & Run Results | Execution Plan */}
-      <div className="clay-card p-4 space-y-3.5">
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-subtle">
+      {/* Full-Width Bottom Split Bench: Collapsible Slim Dock + Scrollable Content */}
+      <div className={`clay-card shrink-0 overflow-hidden flex flex-col ${benchExpanded ? 'max-h-[235px]' : ''}`}>
+        <div className={`px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0 ${benchExpanded ? 'border-b border-subtle' : ''}`}>
           <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
             <button
               type="button"
-              onClick={() => setBottomTab('io')}
-              className={`px-3.5 py-1.5 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-                bottomTab === 'io' ? 'clay-btn-coral' : 'clay-pill text-primary'
+              onClick={() => {
+                setBottomTab('io');
+                setBenchExpanded(true);
+              }}
+              className={`px-3 py-1 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                bottomTab === 'io' && benchExpanded ? 'clay-btn-coral' : 'clay-pill text-primary'
               }`}
             >
               <Table2 className="w-3.5 h-3.5" />
@@ -1462,9 +1467,12 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
 
             <button
               type="button"
-              onClick={() => setBottomTab('result')}
-              className={`px-3.5 py-1.5 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-                bottomTab === 'result' ? 'clay-btn-coral' : 'clay-pill text-primary'
+              onClick={() => {
+                setBottomTab('result');
+                setBenchExpanded(true);
+              }}
+              className={`px-3 py-1 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                bottomTab === 'result' && benchExpanded ? 'clay-btn-coral' : 'clay-pill text-primary'
               }`}
             >
               <Terminal className="w-3.5 h-3.5" />
@@ -1473,9 +1481,12 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
 
             <button
               type="button"
-              onClick={() => setBottomTab('plan')}
-              className={`px-3.5 py-1.5 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
-                bottomTab === 'plan' ? 'clay-btn-coral' : 'clay-pill text-primary'
+              onClick={() => {
+                setBottomTab('plan');
+                setBenchExpanded(true);
+              }}
+              className={`px-3 py-1 inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                bottomTab === 'plan' && benchExpanded ? 'clay-btn-coral' : 'clay-pill text-primary'
               }`}
             >
               <Activity className="w-3.5 h-3.5" />
@@ -1483,13 +1494,26 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
             </button>
           </div>
 
-          {(sqlResult || pyResult) && (
-            <span className="font-mono text-[11px] text-muted tabular-nums">
-              Last run: {sqlResult ? `${displayedSqlRows.length} rows · ${sqlResult.executionMs} ms` : `${pyResult?.executionMs} ms`}
-            </span>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            {(sqlResult || pyResult) && (
+              <span className="font-mono text-[11px] text-muted tabular-nums whitespace-nowrap">
+                Last run: {sqlResult ? `${displayedSqlRows.length} rows · ${sqlResult.executionMs} ms` : `${pyResult?.executionMs} ms`}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => setBenchExpanded((v) => !v)}
+              aria-expanded={benchExpanded}
+              className="clay-pill px-2 py-1 text-[11px] font-bold text-primary inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+            >
+              <span>{benchExpanded ? 'Hide Console' : 'Show Console'}</span>
+              {benchExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronUp className="w-3.5 h-3.5" />}
+            </button>
+          </div>
         </div>
 
+        {benchExpanded && (
+        <div className="p-3.5 space-y-3 overflow-y-auto min-h-0 flex-1">
         {/* 3 Distinct Testcase Selector Bar (Shared across IO and Results) */}
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
           <div className="flex flex-wrap items-center gap-1.5">
@@ -1975,6 +1999,8 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
               </div>
             )}
           </div>
+        )}
+        </div>
         )}
       </div>
     </div>

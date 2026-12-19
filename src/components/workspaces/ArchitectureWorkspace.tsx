@@ -199,16 +199,17 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
   );
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+    <div className="h-full min-h-0 flex flex-col">
+      <div className="workspace-split-grid">
       <CelebrationBurst
         visible={showCelebration}
-        label="✅ Architecture Passed"
+        label="Architecture Passed"
         sublabel={reviewResult ? `${reviewResult.verdict} · ${reviewResult.score}/100` : 'Staff-level flow verified!'}
       />
 
       {/* Left Pane: Scenario, Task, Scale, Estimator, Hints & Follow-Ups */}
-      <div className="lg:col-span-5 clay-card p-4 space-y-4 max-h-[700px] overflow-y-auto text-xs">
+      <div className="clay-card workspace-pane text-xs">
+        <div className="workspace-pane-body p-4 space-y-4">
         <div>
           <div className="flex items-center justify-between text-muted">
             <div className="flex items-center gap-1.5">
@@ -366,11 +367,28 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
         </div>
 
         <FollowUpsSection followUps={question.followUps || []} onPracticeWithAi={onAskCopilot} />
+
+        <div className="pt-2 border-t border-subtle space-y-3">
+          <SixPillarRubricPanel summary={sixPillarRubric} />
+          <SolveIOComparisonCard
+            ioPreview={ioPreview}
+            evaluationSummary={
+              reviewResult
+                ? {
+                    passed: Number(reviewResult.score) >= 65 && sixPillarRubric.coveredCount >= 4,
+                    label: `${reviewResult.verdict} · ${reviewResult.score}/100 · ${sixPillarRubric.coveredCount}/6 Pillars`,
+                    detail: reviewResult.scaleAnalysis,
+                  }
+                : null
+            }
+          />
+        </div>
+        </div>
       </div>
 
       {/* Right Pane: Palette + Canvas + AI Review */}
-      <div className="lg:col-span-7 clay-card overflow-hidden flex flex-col max-h-[700px]">
-        <div className="p-3 border-b border-subtle space-y-2">
+      <div className="clay-card workspace-pane">
+        <div className="p-3 border-b border-subtle space-y-2 shrink-0">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold text-primary">
               Click components to add · Drag to position · Connect arrows
@@ -655,21 +673,6 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
         )}
       </div>
     </div>
-
-    <SixPillarRubricPanel summary={sixPillarRubric} />
-
-    <SolveIOComparisonCard
-      ioPreview={ioPreview}
-      evaluationSummary={
-        reviewResult
-          ? {
-              passed: Number(reviewResult.score) >= 65 && sixPillarRubric.coveredCount >= 4,
-              label: `${reviewResult.verdict} · ${reviewResult.score}/100 · ${sixPillarRubric.coveredCount}/6 Pillars`,
-              detail: reviewResult.scaleAnalysis,
-            }
-          : null
-      }
-    />
   </div>
   );
 };

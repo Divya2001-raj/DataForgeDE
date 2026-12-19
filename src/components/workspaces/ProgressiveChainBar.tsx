@@ -9,6 +9,7 @@ interface ProgressiveChainBarProps {
   allQuestions: Question[];
   solvedIds: Set<string>;
   disabled?: boolean;
+  embedded?: boolean;
   onSelectQuestion: (q: Question) => void;
 }
 
@@ -17,6 +18,7 @@ export const ProgressiveChainBar: React.FC<ProgressiveChainBarProps> = ({
   allQuestions,
   solvedIds,
   disabled = false,
+  embedded = false,
   onSelectQuestion,
 }) => {
   const chain = question.progressiveChain;
@@ -33,6 +35,75 @@ export const ProgressiveChainBar: React.FC<ProgressiveChainBarProps> = ({
     ? steps.find((s) => s.question.id === chain.nextQuestionId)
     : undefined;
   const isCurrentSolved = solvedIds.has(question.id);
+
+  if (embedded) {
+    return (
+      <div
+        aria-label="Progressive Difficulty Chain"
+        className="flex items-center gap-1.5 flex-nowrap min-w-0 flex-1 text-[11px]"
+      >
+        <span
+          className="inline-flex items-center gap-1.5 font-extrabold text-accent whitespace-nowrap shrink-0"
+          title={
+            activeStep
+              ? `${activeStep.stage === 0 ? 'Warm-Up Focus' : 'Added Complexity'}: ${activeStep.addedConstraint}`
+              : chain.chainTitle
+          }
+        >
+          <Layers className="w-3.5 h-3.5 shrink-0" />
+          <span className="truncate max-w-[190px]">{chain.chainTitle}</span>
+        </span>
+        <span className="text-muted shrink-0" aria-hidden="true">
+          ·
+        </span>
+        <div className="flex items-center gap-1 flex-nowrap min-w-0">
+          {steps.map((step, idx) => {
+            const isCurrent = step.question.id === question.id;
+            const isStepSolved = solvedIds.has(step.question.id);
+            const shortStage = `Step ${step.stage} · ${step.question.difficulty}`;
+            return (
+              <React.Fragment key={step.question.id}>
+                {idx > 0 && (
+                  <span className="text-muted font-bold px-0.5 shrink-0" aria-hidden="true">
+                    →
+                  </span>
+                )}
+                <button
+                  type="button"
+                  disabled={disabled || isCurrent}
+                  onClick={() => onSelectQuestion(step.question)}
+                  title={`${step.question.title} — ${step.addedConstraint}`}
+                  className={`px-2.5 py-0.5 rounded-full font-bold inline-flex items-center gap-1 transition-all whitespace-nowrap shrink-0 ${
+                    isCurrent
+                      ? 'clay-btn-coral cursor-default'
+                      : 'clay-pill text-primary hover:text-accent cursor-pointer disabled:opacity-50'
+                  }`}
+                >
+                  <span>{shortStage}</span>
+                  {isStepSolved && !isCurrent && (
+                    <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                  )}
+                </button>
+              </React.Fragment>
+            );
+          })}
+        </div>
+
+        {nextStep && !disabled && (
+          <button
+            type="button"
+            onClick={() => onSelectQuestion(nextStep.question)}
+            className={`ml-auto px-2.5 py-0.5 text-[11px] font-bold inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer ${
+              isCurrentSolved ? 'clay-btn-coral' : 'clay-btn-teal'
+            }`}
+          >
+            <span>Next: Step {nextStep.stage}</span>
+            <ArrowRight className="w-3 h-3 shrink-0" />
+          </button>
+        )}
+      </div>
+    );
+  }
 
   return (
     <section

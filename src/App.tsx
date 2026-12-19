@@ -2803,7 +2803,11 @@ export default function App() {
   };
 
   return (
-    <div className="app-viewport text-primary transition-colors duration-200">
+    <div
+      className={`app-viewport text-primary transition-colors duration-200 ${
+        activeTab === 'workspace' && workspaceMode === 'solve' ? 'workspace-locked' : ''
+      }`}
+    >
       <CanvasBackdropLayer
         backdrop={canvasBackdrop}
         themeId={effectiveTheme}
@@ -2857,7 +2861,11 @@ export default function App() {
         )}
       </AnimatePresence>
 
-      <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+      <div
+        className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''} ${
+          activeTab === 'workspace' && workspaceMode === 'solve' ? 'workspace-locked' : ''
+        }`}
+      >
         {/* Desktop Persistent Collapsible Left Sidebar */}
         <aside
           className={`app-aside-desktop clay-sidebar flex flex-col ${
@@ -2868,9 +2876,17 @@ export default function App() {
         </aside>
 
         {/* Right Main Column */}
-        <div className="app-main">
+        <div
+          className={`app-main ${
+            activeTab === 'workspace' && workspaceMode === 'solve' ? 'workspace-locked' : ''
+          }`}
+        >
           {/* Top Header Bar: Left Route Title | Center Wide Search Pill (⌘K) | Right 3 Action Pills */}
-          <header className="relative px-0.5 py-0.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-3 z-30">
+          <header
+            className={`relative px-0.5 py-0.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-3 z-30 ${
+              activeTab === 'workspace' && workspaceMode === 'solve' ? 'shrink-0' : ''
+            }`}
+          >
             <div className="flex items-center gap-2.5 min-w-0 shrink-0">
               <button
                 type="button"
@@ -3293,7 +3309,13 @@ export default function App() {
           </header>
 
           {/* Main Content Container */}
-          <main className="relative z-[1] flex-1 w-full pb-24">
+          <main
+            className={`relative z-[1] flex-1 w-full ${
+              activeTab === 'workspace' && workspaceMode === 'solve'
+                ? 'min-h-0 flex flex-col overflow-y-auto lg:overflow-hidden pb-0'
+                : 'pb-24'
+            }`}
+          >
             <AnimatePresence mode="wait">
               <motion.div
                 key={activeTab}
@@ -3301,6 +3323,11 @@ export default function App() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                className={
+                  activeTab === 'workspace' && workspaceMode === 'solve'
+                    ? 'flex-1 min-h-0 flex flex-col'
+                    : undefined
+                }
               >
                 {activeTab === 'dashboard' && (
                   <DashboardView
@@ -3829,10 +3856,18 @@ export default function App() {
                       }, 80);
                     };
 
+                    const isLockedSolve = workspaceMode === 'solve';
+
                     return (
-                      <div className="space-y-4">
+                      <div
+                        className={
+                          isLockedSolve
+                            ? 'flex flex-col flex-1 min-h-0 gap-2.5 lg:overflow-hidden'
+                            : 'space-y-4'
+                        }
+                      >
                         {/* Single Compact Action Toolbar */}
-                        <div className="clay-card px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                        <div className="clay-card px-3 py-1.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 shrink-0">
                           <div className="flex flex-wrap items-center gap-2 min-w-0">
                             {activeQuestContext && (
                               <button
@@ -3996,80 +4031,95 @@ export default function App() {
                           </div>
                         </div>
 
-                        {/* Progressive Difficulty Layering Stepper (or fallback Connected Domain Project Arc) */}
-                        {activeQuestion.progressiveChain ? (
-                          <ProgressiveChainBar
-                            question={activeQuestion}
-                            allQuestions={ALL_QUESTIONS}
-                            solvedIds={solvedSet}
-                            disabled={isMockLocked}
-                            onSelectQuestion={(targetQ) =>
-                              openQuestionInWorkspace(targetQ, {
-                                preserveBankScroll: true,
-                                sourceTab: workspaceReturnTab,
-                              })
-                            }
-                          />
-                        ) : (
-                          <div className="clay-card px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                              <span className="font-extrabold text-accent whitespace-nowrap">
-                                Connected Chain · {activeArcResolution.arc.domain.shortLabel}:
-                              </span>
-                              {activeArcResolution.steps.map((step, sIdx) => {
-                                const isCurrent = sIdx === activeArcResolution.activeStepIndex;
-                                const isStepSolved = solvedSet.has(step.question.id);
-                                return (
-                                  <React.Fragment key={`ws-arc-step-${step.stepNumber}`}>
-                                    {sIdx > 0 && (
-                                      <span className="text-muted font-bold" aria-hidden="true">
-                                        →
-                                      </span>
-                                    )}
-                                    <button
-                                      type="button"
-                                      disabled={isMockLocked || isCurrent}
-                                      onClick={() =>
-                                        openQuestionInWorkspace(step.question, {
-                                          preserveBankScroll: true,
-                                          sourceTab: workspaceReturnTab,
-                                        })
-                                      }
-                                      title={`${step.discipline}: ${step.question.title}`}
-                                      className={`px-2.5 py-1 rounded-full font-bold inline-flex items-center gap-1 transition-all whitespace-nowrap ${
-                                        isCurrent
-                                          ? 'clay-btn-coral cursor-default'
-                                          : 'clay-pill text-primary hover:text-accent cursor-pointer disabled:opacity-50'
-                                      }`}
-                                    >
-                                      <span>
-                                        Step {step.stepNumber} ({step.shortTag})
-                                      </span>
-                                      {isStepSolved && !isCurrent && (
-                                        <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                                      )}
-                                    </button>
-                                  </React.Fragment>
-                                );
-                              })}
-                            </div>
-                            {activeArcResolution.nextStep && !isMockLocked && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  openQuestionInWorkspace(activeArcResolution.nextStep!.question, {
+                        {/* Merged Single Slim Sub-Header Bar: Connected Chain + Collapsible 3-Minute Speak-Aloud */}
+                        <div className="clay-card px-3.5 py-2 flex items-center justify-between gap-3 flex-nowrap shrink-0 relative z-20">
+                          <div className="flex items-center gap-1.5 flex-nowrap min-w-0 flex-1 overflow-x-auto">
+                            {activeQuestion.progressiveChain ? (
+                              <ProgressiveChainBar
+                                embedded
+                                question={activeQuestion}
+                                allQuestions={ALL_QUESTIONS}
+                                solvedIds={solvedSet}
+                                disabled={isMockLocked}
+                                onSelectQuestion={(targetQ) =>
+                                  openQuestionInWorkspace(targetQ, {
                                     preserveBankScroll: true,
                                     sourceTab: workspaceReturnTab,
                                   })
                                 }
-                                className="clay-pill px-2.5 py-1 text-[10.5px] font-bold text-accent hover:text-primary inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
-                              >
-                                <span>Next in Chain</span>
-                                <ChevronRight className="w-3 h-3" />
-                              </button>
+                              />
+                            ) : (
+                              <div className="flex items-center gap-1.5 flex-nowrap min-w-0 flex-1 text-[11px]">
+                                <span className="font-extrabold text-accent whitespace-nowrap shrink-0">
+                                  Connected Chain · {activeArcResolution.arc.domain.shortLabel}:
+                                </span>
+                                {activeArcResolution.steps.map((step, sIdx) => {
+                                  const isCurrent = sIdx === activeArcResolution.activeStepIndex;
+                                  const isStepSolved = solvedSet.has(step.question.id);
+                                  return (
+                                    <React.Fragment key={`ws-arc-step-${step.stepNumber}`}>
+                                      {sIdx > 0 && (
+                                        <span className="text-muted font-bold shrink-0" aria-hidden="true">
+                                          →
+                                        </span>
+                                      )}
+                                      <button
+                                        type="button"
+                                        disabled={isMockLocked || isCurrent}
+                                        onClick={() =>
+                                          openQuestionInWorkspace(step.question, {
+                                            preserveBankScroll: true,
+                                            sourceTab: workspaceReturnTab,
+                                          })
+                                        }
+                                        title={`${step.discipline}: ${step.question.title}`}
+                                        className={`px-2.5 py-0.5 rounded-full font-bold inline-flex items-center gap-1 transition-all whitespace-nowrap shrink-0 ${
+                                          isCurrent
+                                            ? 'clay-btn-coral cursor-default'
+                                            : 'clay-pill text-primary hover:text-accent cursor-pointer disabled:opacity-50'
+                                        }`}
+                                      >
+                                        <span>
+                                          Step {step.stepNumber} ({step.shortTag})
+                                        </span>
+                                        {isStepSolved && !isCurrent && (
+                                          <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                                        )}
+                                      </button>
+                                    </React.Fragment>
+                                  );
+                                })}
+                                {activeArcResolution.nextStep && !isMockLocked && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openQuestionInWorkspace(activeArcResolution.nextStep!.question, {
+                                        preserveBankScroll: true,
+                                        sourceTab: workspaceReturnTab,
+                                      })
+                                    }
+                                    className="ml-auto clay-pill px-2.5 py-0.5 text-[10.5px] font-bold text-accent hover:text-primary inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                                  >
+                                    <span>Next</span>
+                                    <ChevronRight className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </div>
                             )}
                           </div>
-                        )}
+
+                          <SpeakAloudMiniChecklist
+                            compactCollapsible
+                            questionId={activeQuestion.id}
+                            checkState={shutdownSprint.speakAloudByKey[activeQuestion.id]}
+                            matchedSprintItem={findSprintItemsByQuestionId(activeQuestion.id)[0] || null}
+                            onToggleCheck={(field) =>
+                              setShutdownSprint((prev) =>
+                                toggleShutdownSprintSpeakAloud(prev, activeQuestion.id, field)
+                              )
+                            }
+                          />
+                        </div>
 
                         {/* 45-Min Timed Mock Live Control Bar / Post-Mock Scorecard */}
                         {timedMockSession?.active && !timedMockSession.finished && (
@@ -4305,19 +4355,7 @@ export default function App() {
                             </section>
                           )}
 
-                        {/* 3-Minute Speak-Aloud Mini-Checklist (Clarify · Approach · Scale at 10 TB) */}
-                        <SpeakAloudMiniChecklist
-                          questionId={activeQuestion.id}
-                          checkState={shutdownSprint.speakAloudByKey[activeQuestion.id]}
-                          matchedSprintItem={findSprintItemsByQuestionId(activeQuestion.id)[0] || null}
-                          onToggleCheck={(field) =>
-                            setShutdownSprint((prev) =>
-                              toggleShutdownSprintSpeakAloud(prev, activeQuestion.id, field)
-                            )
-                          }
-                        />
-
-                        <div className="space-y-4">
+                        <div className={isLockedSolve ? 'flex-1 min-h-0 flex flex-col' : 'space-y-4'}>
                           {workspaceMode === 'solve' && (
                             <>
                               {activeQuestion.workspaceType === 'ide' && (
@@ -4791,35 +4829,54 @@ export default function App() {
                               </div>
                             </div>
                           )}
-                          {/* Per-Question AI Mentor Quick Bar & Context-Aware Panel across Solve / Learn / Solution */}
-                          <div ref={questionMentorSectionRef} className="space-y-3">
-                            <div className="clay-card px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
-                              <QuestionMentorQuickBar
-                                compact
-                                activeMode={questionMentorTrigger?.mode || null}
-                                onSelectChip={(mode, prompt) =>
-                                  triggerQuestionMentorPrompt(mode, prompt)
-                                }
-                              />
-                              <button
-                                type="button"
-                                onClick={() => setQuestionMentorOpen((v) => !v)}
-                                className="clay-pill px-3 py-1 text-[11px] font-bold text-primary hover:text-accent cursor-pointer shrink-0"
+                          {/* Per-Question AI Mentor Quick Bar & Context-Aware Panel */}
+                          {isLockedSolve ? (
+                            questionMentorOpen && (
+                              <div
+                                ref={questionMentorSectionRef}
+                                className="fixed right-4 bottom-16 z-40 w-[440px] max-w-[calc(100vw-2rem)] max-h-[72vh] overflow-y-auto shadow-2xl rounded-2xl"
                               >
-                                {questionMentorOpen ? 'Collapse AI Mentor' : 'Open AI Mentor'}
-                              </button>
-                            </div>
+                                <QuestionMentorPanel
+                                  isOpen={questionMentorOpen}
+                                  onClose={() => setQuestionMentorOpen(false)}
+                                  context={questionMentorContext}
+                                  pendingTrigger={questionMentorTrigger}
+                                  onConsumeTrigger={() => setQuestionMentorTrigger(null)}
+                                  onSavePersonalNote={handlePinNote}
+                                  onScheduleRevisionReminder={handleScheduleRevisionReminder}
+                                />
+                              </div>
+                            )
+                          ) : (
+                            <div ref={questionMentorSectionRef} className="space-y-3">
+                              <div className="clay-card px-4 py-3 flex flex-wrap items-center justify-between gap-2.5">
+                                <QuestionMentorQuickBar
+                                  compact
+                                  activeMode={questionMentorTrigger?.mode || null}
+                                  onSelectChip={(mode, prompt) =>
+                                    triggerQuestionMentorPrompt(mode, prompt)
+                                  }
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => setQuestionMentorOpen((v) => !v)}
+                                  className="clay-pill px-3 py-1 text-[11px] font-bold text-primary hover:text-accent cursor-pointer shrink-0"
+                                >
+                                  {questionMentorOpen ? 'Collapse AI Mentor' : 'Open AI Mentor'}
+                                </button>
+                              </div>
 
-                            <QuestionMentorPanel
-                              isOpen={questionMentorOpen}
-                              onClose={() => setQuestionMentorOpen(false)}
-                              context={questionMentorContext}
-                              pendingTrigger={questionMentorTrigger}
-                              onConsumeTrigger={() => setQuestionMentorTrigger(null)}
-                              onSavePersonalNote={handlePinNote}
-                              onScheduleRevisionReminder={handleScheduleRevisionReminder}
-                            />
-                          </div>
+                              <QuestionMentorPanel
+                                isOpen={questionMentorOpen}
+                                onClose={() => setQuestionMentorOpen(false)}
+                                context={questionMentorContext}
+                                pendingTrigger={questionMentorTrigger}
+                                onConsumeTrigger={() => setQuestionMentorTrigger(null)}
+                                onSavePersonalNote={handlePinNote}
+                                onScheduleRevisionReminder={handleScheduleRevisionReminder}
+                              />
+                            </div>
+                          )}
                         </div>
                       </div>
                     );

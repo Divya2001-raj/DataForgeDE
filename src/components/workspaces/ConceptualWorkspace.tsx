@@ -132,38 +132,42 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
   const ioPreview = useMemo(() => buildQuestionIOPreview(question), [question]);
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
+    <div className="h-full min-h-0 flex flex-col">
+      <div className="workspace-split-grid">
       <CelebrationBurst
         visible={showCelebration}
-        label="✅ Staff-Level Answer Logged"
+        label="Staff-Level Answer Logged"
         sublabel="Rubric signals & STAR+L structure verified!"
       />
       {/* Left Pane: Prompt, Rubric, Probes */}
-      <div className="lg:col-span-5 clay-card p-5 space-y-4 text-xs">
-        <div className="flex items-center justify-between text-muted">
-          <span className="font-mono font-semibold text-accent">
-            #{String(question.number).padStart(3, '0')} · {question.company}
-          </span>
-          <div className="flex items-center gap-2">
-            {isSolved && <span className="text-success font-medium">Completed</span>}
-            <span
-              className={`px-2 py-0.5 rounded-md font-medium ${
-                question.difficulty === 'Easy'
-                  ? 'badge-easy'
-                  : question.difficulty === 'Medium'
-                  ? 'badge-medium'
-                  : 'badge-hard'
-              }`}
-            >
-              {question.difficulty}
+      <div className="clay-card workspace-pane text-xs">
+        <div className="px-5 py-3.5 border-b border-subtle space-y-1.5 shrink-0">
+          <div className="flex items-center justify-between text-muted">
+            <span className="font-mono font-semibold text-accent">
+              #{String(question.number).padStart(3, '0')} · {question.company}
             </span>
+            <div className="flex items-center gap-2">
+              {isSolved && <span className="text-success font-medium">Completed</span>}
+              <span
+                className={`px-2 py-0.5 rounded-md font-medium ${
+                  question.difficulty === 'Easy'
+                    ? 'badge-easy'
+                    : question.difficulty === 'Medium'
+                    ? 'badge-medium'
+                    : 'badge-hard'
+                }`}
+              >
+                {question.difficulty}
+              </span>
+            </div>
           </div>
+
+          <h2 className="text-base font-bold text-primary leading-snug">
+            {question.title}
+          </h2>
         </div>
 
-        <h2 className="text-base font-bold text-primary">
-          {question.title}
-        </h2>
+        <div className="workspace-pane-body px-5 py-4 space-y-4">
 
         <div className="flex flex-wrap gap-2">
           <button
@@ -234,11 +238,27 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
         </div>
 
         <FollowUpsSection followUps={question.followUps || []} onPracticeWithAi={onAskCopilot} />
+
+        <div className="pt-2 border-t border-subtle">
+          <SolveIOComparisonCard
+            ioPreview={ioPreview}
+            evaluationSummary={
+              aiFeedback
+                ? {
+                    passed: answerDraft.trim().length >= 80,
+                    label: answerDraft.trim().length >= 80 ? 'Rubric Submitted' : 'Needs More Detail',
+                    detail: stripMarkdownSyntax(aiFeedback).slice(0, 220),
+                  }
+                : null
+            }
+          />
+        </div>
+        </div>
       </div>
 
       {/* Right Pane: Structured Response Pad + AI Grading */}
-      <div className="lg:col-span-7 clay-card overflow-hidden flex flex-col">
-        <div className="px-4 py-2.5 border-b border-subtle flex flex-wrap items-center justify-between gap-2">
+      <div className="clay-card workspace-pane">
+        <div className="px-4 py-2.5 border-b border-subtle flex flex-wrap items-center justify-between gap-2 shrink-0">
           <span className="text-xs font-semibold text-primary">
             Structured Technical / STAR+L Response Pad
           </span>
@@ -247,7 +267,7 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
               type="button"
               disabled={isTranscribingVoice || grading}
               onClick={handleToggleVoiceAnswer}
-              className={`btn-tactile px-2.5 py-1.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 ${
+              className={`btn-tactile px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 isRecordingVoice
                   ? 'bg-danger text-white border-danger'
                   : 'border-accent/45 bg-accent/10 text-accent hover:bg-accent/20'
@@ -255,36 +275,43 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
             >
               {isRecordingVoice ? (
                 <>
-                  <Square className="w-3.5 h-3.5 fill-current" />
-                  Stop &amp; Transcribe
+                  <Square className="w-3.5 h-3.5 fill-current shrink-0" />
+                  <span>Stop &amp; Transcribe</span>
                 </>
               ) : isTranscribingVoice ? (
-                'Transcribing...'
+                <span>Transcribing...</span>
               ) : (
                 <>
-                  <Mic className="w-3.5 h-3.5" />
-                  🎙️ Voice Answer
+                  <Mic className="w-3.5 h-3.5 shrink-0" />
+                  <span>Voice Answer</span>
                 </>
               )}
             </button>
             <button
+              type="button"
               onClick={() => onChangeAnswer('')}
-              className="btn-tactile px-2.5 py-1.5 rounded-lg border border-danger/40 text-danger text-xs font-semibold hover:bg-danger/10 flex items-center gap-1"
+              className="btn-tactile px-2.5 py-1.5 rounded-lg border border-danger/40 text-danger text-xs font-semibold hover:bg-danger/10 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Trash2 className="w-3.5 h-3.5" />
-              Clear
+              <Trash2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Clear</span>
             </button>
             <button
+              type="button"
               disabled={grading || answerDraft.trim().length < 20}
               onClick={handleGradeResponse}
-              className="btn-tactile px-3.5 py-1.5 rounded-lg bg-accent text-accent-contrast text-xs font-bold hover:bg-accent-hover disabled:opacity-50"
+              style={{
+                backgroundColor: 'var(--accent-primary)',
+                color: 'var(--accent-text-on-primary)',
+              }}
+              className="btn-tactile px-3.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
-              {grading ? 'Reviewing...' : '✅ Submit & Grade'}
+              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+              <span>{grading ? 'Reviewing...' : 'Submit & Grade'}</span>
             </button>
           </div>
         </div>
 
-        <div className="p-4 flex-1">
+        <div className="p-4 flex-1 min-h-0 flex flex-col">
           <textarea
             value={answerDraft}
             onChange={(e) => onChangeAnswer(e.target.value)}
@@ -293,12 +320,12 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
                 ? 'Situation:\nTask:\nAction:\nResult (metrics):\nLearnings:'
                 : '1. Core Storage / Execution Mechanism:\n2. Complexity & Bottlenecks:\n3. Trade-offs & Failure Modes:'
             }
-            className="w-full h-72 rounded-lg border border-subtle bg-canvas text-primary p-3.5 text-sm leading-relaxed focus:outline-none focus:border-accent"
+            className="flex-1 w-full min-h-[240px] resize-none rounded-lg border border-subtle bg-canvas text-primary p-3.5 text-sm leading-relaxed focus:outline-none focus:border-accent"
           />
         </div>
 
         {aiError && (
-          <div className="border-t border-subtle p-4 text-xs">
+          <div className="border-t border-subtle p-4 text-xs shrink-0">
             <div className="rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/10 px-3 py-2 flex items-center justify-between gap-2 text-red-700 dark:text-[#EF4444]">
               <div className="flex items-center gap-2 min-w-0">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -308,7 +335,11 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
                 type="button"
                 disabled={grading}
                 onClick={handleGradeResponse}
-                className="btn-tactile px-2.5 py-1 rounded-md bg-accent text-accent-contrast text-[11px] font-bold hover:bg-accent-hover flex items-center gap-1 shrink-0"
+                style={{
+                  backgroundColor: 'var(--accent-primary)',
+                  color: 'var(--accent-text-on-primary)',
+                }}
+                className="btn-tactile px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
               >
                 <RefreshCw className="w-3 h-3" />
                 Retry
@@ -318,25 +349,12 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
         )}
 
         {aiFeedback && (
-          <div className="border-t border-subtle p-4 text-xs text-primary/90 max-h-60 overflow-y-auto">
+          <div className="border-t border-subtle p-4 text-xs text-primary/90 max-h-48 overflow-y-auto shrink-0">
             {renderCleanMultiline(aiFeedback)}
           </div>
         )}
       </div>
     </div>
-
-    <SolveIOComparisonCard
-      ioPreview={ioPreview}
-      evaluationSummary={
-        aiFeedback
-          ? {
-              passed: answerDraft.trim().length >= 80,
-              label: answerDraft.trim().length >= 80 ? 'Rubric Submitted' : 'Needs More Detail',
-              detail: stripMarkdownSyntax(aiFeedback).slice(0, 220),
-            }
-          : null
-      }
-    />
   </div>
   );
 };
