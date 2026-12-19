@@ -5,7 +5,16 @@ export type TrackId =
   | 'PySpark'
   | 'Data Modelling'
   | 'System Design'
-  | 'Data Engineering';
+  | 'Data Engineering'
+  | 'Senior DE';
+
+export type SeniorDeRound =
+  | 'SQL'
+  | 'PySpark'
+  | 'Python/DSA'
+  | 'Modeling'
+  | 'System Design'
+  | 'AI/ML & Behavioral';
 
 export type Difficulty = 'Easy' | 'Medium' | 'Hard';
 
@@ -16,6 +25,7 @@ export type RouteId =
   | 'problems'
   | 'today'
   | 'study-plans'
+  | 'senior-de'
   | 'sql'
   | 'python'
   | 'dsa'
@@ -155,6 +165,8 @@ export interface Problem {
   diagramEdges?: DiagramEdge[];
   // DE Mixed Scenario
   scenarioPoints?: string[];
+  // Senior DE (3+ YOE) Round metadata
+  seniorDeRound?: SeniorDeRound;
 }
 
 export interface DeKnowledgeItem {
@@ -250,6 +262,9 @@ export interface PracticeState {
   discussions: Record<string, DiscussionComment[]>;
   mockScores: MockScoreRecord[];
   activityTimestamps: string[];
+  seniorDeSwapOffset?: number;
+  seniorDeCompletedDates?: string[];
+  sidebarCollapsed?: boolean;
   settings: UserSettings;
   updatedAt: string;
 }

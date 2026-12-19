@@ -8,6 +8,7 @@ import {
 } from '../data/types';
 import { SQL_TABLE_CATALOG } from '../engines/sqlDatasets';
 import { SQL_SEED_TABLE_ROWS } from '../data/sqlFixtureSnapshots';
+import { getEffectiveTrack } from '../data/executionTrack';
 
 export function formatCellValue(cell: string | number | boolean | null | undefined): React.ReactNode {
   if (cell === null || cell === undefined) {
@@ -125,7 +126,8 @@ export function LeftFixtureSection({
 
   if (cases.length === 0 && datasets.length === 0) return null;
 
-  const isTabularTrack = problem.track === 'SQL' || problem.track === 'PySpark';
+  const effectiveTrack = getEffectiveTrack(problem);
+  const isTabularTrack = effectiveTrack === 'SQL' || effectiveTrack === 'PySpark';
 
   return (
     <div className="space-y-3">
@@ -278,7 +280,7 @@ export function LeftFixtureSection({
               </pre>
             )}
 
-            {problem.track === 'PySpark' && (
+            {effectiveTrack === 'PySpark' && (
               <div className="flex items-center gap-1.5 text-[10px] text-[var(--diff-medium)]">
                 <AlertTriangle className="h-3 w-3 shrink-0" />
                 <span>Expected schema/output preview validated locally via PySpark Logical Simulator.</span>
@@ -302,7 +304,66 @@ export function SchemaAndInputSpecsPanel({
   onSelectTable: (tableName: string) => void;
   liveTableRows?: { columns: string[]; rows: (string | number | boolean | null)[][]; engine: string } | null;
 }) {
-  if (problem.track === 'SQL') {
+  const effectiveTrack = getEffectiveTrack(problem);
+  if (effectiveTrack === 'SQL') {
+    const customDatasets = (problem.datasets ?? []).filter(
+      (ds) => !SQL_TABLE_CATALOG.some((t) => t.name === ds.name)
+    );
+    if (customDatasets.length > 0 && (problem.datasets ?? []).length > 0) {
+      const dsList = problem.datasets ?? [];
+      const activeDs = dsList.find((d) => d.name === selectedTable) ?? dsList[0];
+      const displayCols =
+        liveTableRows && liveTableRows.columns.length > 0
+          ? liveTableRows.columns
+          : activeDs.columns.map((c) => c.name);
+      const displayRows =
+        liveTableRows && liveTableRows.rows.length > 0
+          ? liveTableRows.rows
+          : activeDs.sampleRows;
+
+      return (
+        <div className="p-3 space-y-3 text-xs">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {dsList.map((ds) => {
+              const active = activeDs.name === ds.name;
+              return (
+                <button
+                  key={ds.name}
+                  type="button"
+                  onClick={() => onSelectTable(ds.name)}
+                  className={`rounded border px-2 py-1 font-mono text-[11px] cursor-pointer ${
+                    active
+                      ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]'
+                      : 'border-[var(--diff-easy)]/40 bg-[var(--bg-canvas)] text-[var(--text-primary)] hover:border-[var(--accent)]'
+                  }`}
+                >
+                  {ds.name} *
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
+            <div>
+              <span className="font-mono font-semibold text-[var(--text-primary)]">{activeDs.name}</span>
+              {activeDs.description ? ` · ${activeDs.description}` : ''}
+            </div>
+            <span className="inline-flex items-center gap-1 font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
+              <Database className="h-3 w-3" />
+              {displayRows.length} rows ({liveTableRows ? liveTableRows.engine : 'pre-hydrated snapshot'})
+            </span>
+          </div>
+
+          <DataTableGrid
+            columns={displayCols}
+            columnMeta={activeDs.columns}
+            rows={displayRows}
+            maxRows={12}
+          />
+        </div>
+      );
+    }
+
     const required = new Set(problem.sqlTables ?? []);
     const orderedTables = [
       ...SQL_TABLE_CATALOG.filter((t) => required.has(t.name)),

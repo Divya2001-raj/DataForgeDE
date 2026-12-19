@@ -3,6 +3,7 @@ import {
   Activity,
   Bookmark,
   BookOpen,
+  Briefcase,
   Building2,
   Calendar,
   Code2,
@@ -15,6 +16,8 @@ import {
   List,
   Menu,
   Network,
+  PanelLeftClose,
+  PanelLeftOpen,
   RotateCcw,
   Settings,
   Timer,
@@ -25,11 +28,14 @@ import {
   PROBLEMS_BY_ID,
   PROBLEMS_BY_TRACK,
   TARGET_COMPANIES,
+  getDailySeniorDeProblem,
+  getLocalDateKey,
 } from './data/index';
 import { DAILY_PLAN_DAYS, getDayPlan } from './data/dailyPlan';
 import {
   MockScoreRecord,
   PracticeState,
+  ProblemStatus,
   RouteId,
   SubmissionRecord,
   UserSettings,
@@ -62,12 +68,14 @@ import {
   RevisionView,
   SettingsView,
 } from './components/ProgressAndSettingsViews';
+import { SeniorDeView } from './components/SeniorDeView';
 
 const NAV_ITEMS: { id: Exclude<RouteId, 'workspace'>; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'home', label: 'Home', icon: Home },
   { id: 'problems', label: 'Problems', icon: List },
   { id: 'today', label: "Today's Practice", icon: Flame },
   { id: 'study-plans', label: 'Study Plans', icon: Calendar },
+  { id: 'senior-de', label: 'Senior DE (3+ YOE)', icon: Briefcase },
   { id: 'sql', label: 'SQL', icon: Database },
   { id: 'python', label: 'Python', icon: Code2 },
   { id: 'dsa', label: 'DSA', icon: GitBranch },
@@ -161,8 +169,49 @@ export default function App() {
     });
   }
 
+  function handleSetStatus(problemId: string, nextStatus: ProblemStatus) {
+    const now = new Date().toISOString();
+    const todayKey = getLocalDateKey();
+    updateState((prev) => {
+      const nextCompletedDates =
+        nextStatus === 'solved' && problemId.startsWith('SDE-')
+          ? Array.from(new Set([...(prev.seniorDeCompletedDates ?? []), todayKey])).slice(-400)
+          : prev.seniorDeCompletedDates ?? [];
+      return {
+        ...prev,
+        statuses: { ...prev.statuses, [problemId]: nextStatus },
+        seniorDeCompletedDates: nextCompletedDates,
+        activityTimestamps:
+          nextStatus !== 'unattempted'
+            ? [...prev.activityTimestamps, now].slice(-1000)
+            : prev.activityTimestamps,
+        updatedAt: now,
+      };
+    });
+  }
+
+  function handleSwapSeniorDeRound() {
+    updateState((prev) => {
+      const nextOffset = (prev.seniorDeSwapOffset ?? 0) + 1;
+      try {
+        window.localStorage.setItem(
+          'practice_senior_de_v1',
+          JSON.stringify({
+            dateKey: getLocalDateKey(),
+            swapOffset: nextOffset,
+            completedDates: prev.seniorDeCompletedDates ?? [],
+          })
+        );
+      } catch {
+        // Ignore storage errors
+      }
+      return { ...prev, seniorDeSwapOffset: nextOffset };
+    });
+  }
+
   function handleRecordSubmission(sub: Omit<SubmissionRecord, 'id' | 'createdAt'>, solved: boolean) {
     const now = new Date().toISOString();
+    const todayKey = getLocalDateKey();
     const record: SubmissionRecord = {
       ...sub,
       id: `sub-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
@@ -177,13 +226,34 @@ export default function App() {
         : prev.revisionQueue.includes(sub.problemId)
         ? prev.revisionQueue
         : [sub.problemId, ...prev.revisionQueue];
+      const nextCompletedDates =
+        solved && sub.track === 'Senior DE'
+          ? Array.from(new Set([...(prev.seniorDeCompletedDates ?? []), todayKey])).slice(-400)
+          : prev.seniorDeCompletedDates ?? [];
+
+      if (solved && sub.track === 'Senior DE') {
+        try {
+          window.localStorage.setItem(
+            'practice_senior_de_v1',
+            JSON.stringify({
+              dateKey: todayKey,
+              swapOffset: prev.seniorDeSwapOffset ?? 0,
+              completedDates: nextCompletedDates,
+            })
+          );
+        } catch {
+          // Ignore storage errors
+        }
+      }
 
       return {
         ...prev,
         statuses: { ...prev.statuses, [sub.problemId]: nextStatus },
         revisionQueue: nextRevision,
+        seniorDeCompletedDates: nextCompletedDates,
         submissions: [record, ...prev.submissions].slice(0, 500),
         activityTimestamps: [...prev.activityTimestamps, now].slice(-1000),
+        updatedAt: now,
       };
     });
     if (solved && retryMode) {
@@ -261,6 +331,14 @@ export default function App() {
   const activeDayPlan = getDayPlan(state.activeDay);
   const activeDaySolved = activeDayPlan.slots.filter((s) => state.statuses[s.problemId] === 'solved').length;
 
+  const todayKey = getLocalDateKey();
+  const seniorDeSwapOffset = state.seniorDeSwapOffset ?? 0;
+  const seniorDeCompletedDates = state.seniorDeCompletedDates ?? [];
+  const todaySeniorDe = getDailySeniorDeProblem(todayKey, seniorDeSwapOffset);
+  const seniorDeDailyDone =
+    seniorDeCompletedDates.includes(todayKey) || state.statuses[todaySeniorDe.id] === 'solved';
+  const sidebarCollapsed = Boolean(state.sidebarCollapsed);
+
   const activeProblem = PROBLEMS_BY_ID[activeProblemId] ?? ALL_PROBLEMS[0];
   const siblingList = PROBLEMS_BY_TRACK[activeProblem.track];
   const siblingIdx = siblingList.findIndex((p) => p.id === activeProblem.id);
@@ -278,15 +356,26 @@ export default function App() {
     [selectedCompany]
   );
 
-  const sidebarContent = (
+  const renderSidebarContent = (collapsed: boolean) => (
     <div className="flex h-full flex-col bg-[var(--bg-sidebar)] text-[var(--text-secondary)]">
-      <div className="flex h-12 items-center justify-between border-b border-[var(--border-subtle)] px-4">
+      <div className={`flex h-12 items-center border-b border-[var(--border-subtle)] ${collapsed ? 'justify-center px-2' : 'justify-between px-4'}`}>
+        {!collapsed && (
+          <button
+            type="button"
+            onClick={() => navigate('home')}
+            className="text-base font-semibold tracking-tight text-[var(--text-primary)] whitespace-nowrap cursor-pointer"
+          >
+            Practice
+          </button>
+        )}
         <button
           type="button"
-          onClick={() => navigate('home')}
-          className="text-base font-semibold tracking-tight text-[var(--text-primary)] whitespace-nowrap cursor-pointer"
+          onClick={() => updateState((prev) => ({ ...prev, sidebarCollapsed: !prev.sidebarCollapsed }))}
+          className="hidden lg:inline-flex rounded p-1 text-[var(--text-muted)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
-          Practice
+          {collapsed ? <PanelLeftOpen className="h-4 w-4" /> : <PanelLeftClose className="h-4 w-4" />}
         </button>
         <button
           type="button"
@@ -306,7 +395,8 @@ export default function App() {
               key={item.id}
               type="button"
               onClick={() => navigate(item.id)}
-              className={`flex w-full items-center justify-between gap-2 rounded px-2.5 py-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
+              title={collapsed ? item.label : undefined}
+              className={`flex w-full items-center ${collapsed ? 'justify-center px-1.5' : 'justify-between px-2.5'} gap-2 rounded py-2 text-xs font-medium transition-colors whitespace-nowrap cursor-pointer ${
                 active
                   ? 'bg-[var(--bg-panel)] text-[var(--accent)]'
                   : 'text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)]'
@@ -314,14 +404,23 @@ export default function App() {
             >
               <span className="flex items-center gap-2.5 truncate">
                 <Icon className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">{item.label}</span>
+                {!collapsed && <span className="truncate">{item.label}</span>}
               </span>
-              {item.id === 'today' && (
+              {!collapsed && item.id === 'today' && (
                 <span className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
                   {activeDaySolved}/12
                 </span>
               )}
-              {item.id === 'revision' && state.revisionQueue.length > 0 && (
+              {!collapsed && item.id === 'senior-de' && (
+                <span
+                  className={`font-mono text-[10px] tabular-nums ${
+                    seniorDeDailyDone ? 'text-[var(--status-pass)] font-semibold' : 'text-[var(--text-muted)]'
+                  }`}
+                >
+                  {seniorDeDailyDone ? '1/1' : '0/1'}
+                </span>
+              )}
+              {!collapsed && item.id === 'revision' && state.revisionQueue.length > 0 && (
                 <span className="font-mono text-[10px] text-[var(--diff-medium)] tabular-nums">
                   {state.revisionQueue.length}
                 </span>
@@ -330,9 +429,11 @@ export default function App() {
           );
         })}
       </nav>
-      <div className="border-t border-[var(--border-subtle)] px-4 py-2.5 text-[11px] text-[var(--text-muted)]">
-        {DAILY_PLAN_DAYS.length} Days · {ALL_PROBLEMS.length} Problems
-      </div>
+      {!collapsed && (
+        <div className="border-t border-[var(--border-subtle)] px-4 py-2.5 text-[11px] text-[var(--text-muted)]">
+          {DAILY_PLAN_DAYS.length} Days · {ALL_PROBLEMS.length} Problems
+        </div>
+      )}
     </div>
   );
 
@@ -387,16 +488,20 @@ export default function App() {
 
   return (
     <div className="flex h-dvh w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-      {/* Desktop Sidebar */}
-      <aside className="hidden lg:block w-[228px] shrink-0 border-r border-[var(--border-subtle)]">
-        {sidebarContent}
+      {/* Desktop Collapsible Sidebar */}
+      <aside
+        className={`hidden lg:block shrink-0 border-r border-[var(--border-subtle)] transition-all duration-150 ${
+          sidebarCollapsed ? 'w-[56px]' : 'w-[228px]'
+        }`}
+      >
+        {renderSidebarContent(sidebarCollapsed)}
       </aside>
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
         <div className="fixed inset-0 z-50 flex lg:hidden">
           <div className="w-[240px] max-w-[80vw] border-r border-[var(--border-subtle)]">
-            {sidebarContent}
+            {renderSidebarContent(false)}
           </div>
           <div
             className="flex-1 bg-black/60"
@@ -447,8 +552,10 @@ export default function App() {
               <HomeView
                 activeDay={state.activeDay}
                 statuses={state.statuses}
-                revisionCount={state.revisionQueue.length}
-                bookmarkCount={state.bookmarks.length}
+                bookmarks={state.bookmarks}
+                revisionQueue={state.revisionQueue}
+                submissions={state.submissions}
+                activityTimestamps={state.activityTimestamps}
                 onNavigate={navigate}
                 onOpenProblem={(id) => openProblem(id)}
                 onSelectDay={(day) => updateState((prev) => ({ ...prev, activeDay: day }))}
@@ -460,7 +567,7 @@ export default function App() {
                 <div>
                   <h1 className="text-lg font-semibold text-[var(--text-primary)]">Problems</h1>
                   <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                    All {ALL_PROBLEMS.length} coding, modeling, system design, and production DE problems.
+                    All {ALL_PROBLEMS.length} coding, modeling, system design, production DE, and Senior DE problems.
                   </p>
                 </div>
                 <ProblemTable
@@ -479,7 +586,9 @@ export default function App() {
                 activeDay={state.activeDay}
                 statuses={state.statuses}
                 bookmarks={state.bookmarks}
+                updatedAt={state.updatedAt}
                 onSelectDay={(day) => updateState((prev) => ({ ...prev, activeDay: day }))}
+                onSetStatus={handleSetStatus}
                 onOpenProblem={(id) => openProblem(id)}
                 onToggleBookmark={handleToggleBookmark}
               />
@@ -490,6 +599,18 @@ export default function App() {
                 statuses={state.statuses}
                 onSelectDay={(day) => updateState((prev) => ({ ...prev, activeDay: day }))}
                 onNavigate={navigate}
+              />
+            )}
+
+            {route === 'senior-de' && (
+              <SeniorDeView
+                statuses={state.statuses}
+                bookmarks={state.bookmarks}
+                swapOffset={seniorDeSwapOffset}
+                completedDates={seniorDeCompletedDates}
+                onSwapRound={handleSwapSeniorDeRound}
+                onOpenProblem={(id) => openProblem(id)}
+                onToggleBookmark={handleToggleBookmark}
               />
             )}
 

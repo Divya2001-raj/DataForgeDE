@@ -19,7 +19,18 @@ const TRACK_OPTIONS: ('All' | TrackId)[] = [
   'Data Modelling',
   'System Design',
   'Data Engineering',
+  'Senior DE',
 ];
+
+function computeAcceptancePct(p: Problem): number {
+  let hash = 0;
+  for (let i = 0; i < p.id.length; i++) {
+    hash = (hash * 31 + p.id.charCodeAt(i)) % 1000;
+  }
+  const base = p.difficulty === 'Easy' ? 62 : p.difficulty === 'Medium' ? 44 : 28;
+  const variance = (hash % 210) / 10; // 0.0 - 20.9
+  return Math.round((base + variance) * 10) / 10;
+}
 
 const SOURCE_OPTIONS: ('All' | SourceTag)[] = [
   'All',
@@ -55,7 +66,7 @@ export function ProblemTable({
   const [statusFilter, setStatusFilter] = useState<'All' | ProblemStatus>('All');
   const [companyFilter, setCompanyFilter] = useState<string>(fixedCompany ?? 'All');
   const [sourceFilter, setSourceFilter] = useState<'All' | SourceTag>('All');
-  const [sortBy, setSortBy] = useState<'id' | 'title' | 'difficulty'>('id');
+  const [sortBy, setSortBy] = useState<'id' | 'title' | 'difficulty' | 'acceptance'>('id');
   const [sortAsc, setSortAsc] = useState(true);
   const [page, setPage] = useState(1);
 
@@ -88,6 +99,7 @@ export function ProblemTable({
       let cmp = 0;
       if (sortBy === 'id') cmp = a.id.localeCompare(b.id, undefined, { numeric: true });
       else if (sortBy === 'title') cmp = a.title.localeCompare(b.title);
+      else if (sortBy === 'acceptance') cmp = computeAcceptancePct(a) - computeAcceptancePct(b);
       else cmp = diffRank[a.difficulty] - diffRank[b.difficulty];
       return sortAsc ? cmp : -cmp;
     });
@@ -110,7 +122,7 @@ export function ProblemTable({
   const safePage = Math.min(page, totalPages);
   const pageItems = filtered.slice((safePage - 1) * pageSize, safePage * pageSize);
 
-  function toggleSort(col: 'id' | 'title' | 'difficulty') {
+  function toggleSort(col: 'id' | 'title' | 'difficulty' | 'acceptance') {
     if (sortBy === col) setSortAsc(!sortAsc);
     else {
       setSortBy(col);
@@ -253,13 +265,22 @@ export function ProblemTable({
                   Difficulty <ArrowUpDown className="h-3 w-3" />
                 </button>
               </th>
+              <th className="px-3 py-2.5 font-medium">
+                <button
+                  type="button"
+                  onClick={() => toggleSort('acceptance')}
+                  className="inline-flex items-center gap-1 hover:text-[var(--text-primary)] cursor-pointer"
+                >
+                  Acceptance <ArrowUpDown className="h-3 w-3" />
+                </button>
+              </th>
               <th className="w-12 px-3 py-2.5 text-right font-medium">Save</th>
             </tr>
           </thead>
           <tbody>
             {pageItems.length === 0 && (
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-[var(--text-secondary)]">
+                <td colSpan={9} className="px-4 py-8 text-center text-[var(--text-secondary)]">
                   No problems match your current filters.
                 </td>
               </tr>
@@ -296,6 +317,9 @@ export function ProblemTable({
                   )}
                   <td className="px-3 py-2.5 whitespace-nowrap">
                     <DifficultyText difficulty={p.difficulty} />
+                  </td>
+                  <td className="px-3 py-2.5 font-mono text-[var(--text-secondary)] whitespace-nowrap tabular-nums">
+                    {computeAcceptancePct(p).toFixed(1)}%
                   </td>
                   <td
                     className="px-3 py-2.5 text-right"

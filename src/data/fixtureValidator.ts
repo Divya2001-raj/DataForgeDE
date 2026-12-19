@@ -1,4 +1,5 @@
 import { Problem, TestCaseLabel } from './types';
+import { isProblemCodeRound } from './executionTrack';
 
 export interface FixtureValidationIssue {
   problemId: string;
@@ -21,12 +22,7 @@ export function validateCodingFixtures(problems: Problem[]): FixtureIntegrityRep
   let checkedCount = 0;
 
   for (const p of problems) {
-    if (
-      p.track !== 'SQL' &&
-      p.track !== 'Python' &&
-      p.track !== 'DSA' &&
-      p.track !== 'PySpark'
-    ) {
+    if (!isProblemCodeRound(p)) {
       continue;
     }
     checkedCount++;

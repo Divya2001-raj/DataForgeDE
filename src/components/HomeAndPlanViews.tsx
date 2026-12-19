@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, CheckCircle2, Play } from 'lucide-react';
+import { ArrowRight, CheckCircle2, CloudCheck, Play } from 'lucide-react';
 import {
   ALL_PROBLEMS,
   NEETCODE_12_TOPICS,
@@ -7,22 +7,26 @@ import {
   PROBLEMS_BY_TRACK,
 } from '../data/index';
 import { DAILY_PLAN_DAYS, DAILY_PLAN_INTEGRITY, getDayPlan } from '../data/dailyPlan';
-import { ProblemStatus, RouteId, TrackId } from '../data/types';
+import { ProblemStatus, RouteId, SubmissionRecord, TrackId } from '../data/types';
 import { BookmarkButton, DifficultyText, StatusIcon } from './shared';
 
 export function HomeView({
   activeDay,
   statuses,
-  revisionCount,
-  bookmarkCount,
+  bookmarks,
+  revisionQueue,
+  submissions,
+  activityTimestamps,
   onNavigate,
   onOpenProblem,
   onSelectDay,
 }: {
   activeDay: number;
   statuses: Record<string, ProblemStatus>;
-  revisionCount: number;
-  bookmarkCount: number;
+  bookmarks: string[];
+  revisionQueue: string[];
+  submissions: SubmissionRecord[];
+  activityTimestamps: string[];
   onNavigate: (route: RouteId) => void;
   onOpenProblem: (id: string) => void;
   onSelectDay: (day: number) => void;
@@ -45,6 +49,7 @@ export function HomeView({
     'Data Modelling',
     'System Design',
     'Data Engineering',
+    'Senior DE',
   ];
 
   const trackRouteMap: Record<TrackId, RouteId> = {
@@ -55,7 +60,74 @@ export function HomeView({
     'Data Modelling': 'modeling',
     'System Design': 'system-design',
     'Data Engineering': 'data-engineering',
+    'Senior DE': 'senior-de',
   };
+
+  // Compact 84-day (12-week) GitHub-style heatmap
+  const heatmapDays = useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const ts of activityTimestamps) {
+      const day = ts.slice(0, 10);
+      counts[day] = (counts[day] ?? 0) + 1;
+    }
+    const today = new Date();
+    const list: { date: string; count: number }[] = [];
+    for (let i = 83; i >= 0; i--) {
+      const d = new Date(today);
+      d.setDate(today.getDate() - i);
+      const iso = d.toISOString().slice(0, 10);
+      list.push({ date: iso, count: counts[iso] ?? 0 });
+    }
+    return list;
+  }, [activityTimestamps]);
+
+  // Recently attempted (deduplicated from submissions)
+  const recentlyAttempted = useMemo(() => {
+    const seen = new Set<string>();
+    const out: { id: string; status: SubmissionRecord['status']; createdAt: string }[] = [];
+    for (const s of submissions) {
+      if (seen.has(s.problemId)) continue;
+      if (!PROBLEMS_BY_ID[s.problemId]) continue;
+      seen.add(s.problemId);
+      out.push({ id: s.problemId, status: s.status, createdAt: s.createdAt });
+      if (out.length >= 5) break;
+    }
+    return out;
+  }, [submissions]);
+
+  const bookmarkedPreview = useMemo(
+    () => bookmarks.map((id) => PROBLEMS_BY_ID[id]).filter(Boolean).slice(0, 5),
+    [bookmarks]
+  );
+
+  const revisionPreview = useMemo(
+    () => revisionQueue.map((id) => PROBLEMS_BY_ID[id]).filter(Boolean).slice(0, 5),
+    [revisionQueue]
+  );
+
+  // Weakest topics: lowest solved % among topics with >= 3 problems (prioritizing attempted/failed)
+  const weakestTopics = useMemo(() => {
+    const stats = new Map<string, { topic: string; track: TrackId; total: number; solved: number; attempted: number }>();
+    for (const p of ALL_PROBLEMS) {
+      const key = `${p.track}::${p.topic}`;
+      const cur = stats.get(key) ?? { topic: p.topic, track: p.track, total: 0, solved: 0, attempted: 0 };
+      cur.total += 1;
+      const st = statuses[p.id];
+      if (st === 'solved') cur.solved += 1;
+      if (st === 'attempted') cur.attempted += 1;
+      stats.set(key, cur);
+    }
+    return Array.from(stats.values())
+      .filter((t) => t.total >= 3)
+      .sort((a, b) => {
+        if (b.attempted !== a.attempted) return b.attempted - a.attempted;
+        const pa = a.solved / a.total;
+        const pb = b.solved / b.total;
+        if (pa !== pb) return pa - pb;
+        return b.total - a.total;
+      })
+      .slice(0, 5);
+  }, [statuses]);
 
   return (
     <div className="space-y-6">
@@ -125,7 +197,7 @@ export function HomeView({
         >
           <div className="text-xs text-[var(--text-secondary)]">Revision Queue</div>
           <div className="mt-1 text-2xl font-semibold text-[var(--diff-medium)] tabular-nums">
-            {revisionCount}
+            {revisionQueue.length}
           </div>
           <div className="mt-1 text-[11px] text-[var(--text-muted)]">Auto-queued failures</div>
         </button>
@@ -136,13 +208,188 @@ export function HomeView({
         >
           <div className="text-xs text-[var(--text-secondary)]">Bookmarks</div>
           <div className="mt-1 text-2xl font-semibold text-[var(--text-primary)] tabular-nums">
-            {bookmarkCount}
+            {bookmarks.length}
           </div>
           <div className="mt-1 text-[11px] text-[var(--text-muted)]">Saved for review</div>
         </button>
       </div>
 
-      {/* Track Mastery Grid */}
+      {/* Compact GitHub-style Activity Heatmap */}
+      <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 space-y-2.5">
+        <div className="flex items-center justify-between text-xs">
+          <span className="font-semibold text-[var(--text-primary)]">12-Week Practice Activity</span>
+          <button
+            type="button"
+            onClick={() => onNavigate('progress')}
+            className="text-[var(--accent)] hover:underline cursor-pointer"
+          >
+            {heatmapDays.filter((d) => d.count > 0).length} active day(s) →
+          </button>
+        </div>
+        <div className="flex flex-wrap gap-1">
+          {heatmapDays.map((d) => {
+            const bg =
+              d.count === 0
+                ? 'var(--bg-canvas)'
+                : d.count === 1
+                ? 'rgba(0, 184, 163, 0.35)'
+                : d.count <= 3
+                ? 'rgba(0, 184, 163, 0.65)'
+                : '#2CBB5D';
+            return (
+              <div
+                key={d.date}
+                title={`${d.date}: ${d.count} event(s)`}
+                className="h-3.5 w-3.5 rounded-sm border border-[var(--border-subtle)]/50"
+                style={{ backgroundColor: bg }}
+              />
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 4 Focus Widgets: Recently Attempted, Bookmarks, Needs Revision, Weakest Topics */}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 space-y-2.5">
+          <div className="flex items-center justify-between text-xs">
+            <h2 className="font-semibold text-[var(--text-primary)]">Recently Attempted</h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('progress')}
+              className="text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer"
+            >
+              History
+            </button>
+          </div>
+          {recentlyAttempted.length === 0 ? (
+            <p className="text-xs text-[var(--text-muted)]">No attempts logged yet. Run your first solution to populate history.</p>
+          ) : (
+            <div className="space-y-1.5">
+              {recentlyAttempted.map((item) => {
+                const p = PROBLEMS_BY_ID[item.id];
+                if (!p) return null;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => onOpenProblem(p.id)}
+                    className="flex w-full items-center justify-between gap-2 rounded border border-[var(--border-subtle)]/70 bg-[var(--bg-canvas)] px-2.5 py-1.5 text-left text-xs hover:border-[var(--accent)] cursor-pointer"
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <StatusIcon status={statuses[p.id] ?? 'attempted'} />
+                      <span className="font-mono text-[var(--text-muted)] shrink-0">{p.id}</span>
+                      <span className="truncate text-[var(--text-primary)]">{p.title}</span>
+                    </span>
+                    <DifficultyText difficulty={p.difficulty} />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 space-y-2.5">
+          <div className="flex items-center justify-between text-xs">
+            <h2 className="font-semibold text-[var(--text-primary)]">Needs Revision</h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('revision')}
+              className="text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer"
+            >
+              View all ({revisionQueue.length})
+            </button>
+          </div>
+          {revisionPreview.length === 0 ? (
+            <p className="text-xs text-[var(--text-muted)]">Queue clear. Failed submissions land here automatically for retry.</p>
+          ) : (
+            <div className="space-y-1.5">
+              {revisionPreview.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => onOpenProblem(p.id)}
+                  className="flex w-full items-center justify-between gap-2 rounded border border-[var(--border-subtle)]/70 bg-[var(--bg-canvas)] px-2.5 py-1.5 text-left text-xs hover:border-[var(--diff-medium)] cursor-pointer"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span className="font-mono text-[var(--diff-medium)] shrink-0">{p.id}</span>
+                    <span className="truncate text-[var(--text-primary)]">{p.title}</span>
+                  </span>
+                  <span className="text-[11px] text-[var(--text-muted)] shrink-0">{p.track}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 space-y-2.5">
+          <div className="flex items-center justify-between text-xs">
+            <h2 className="font-semibold text-[var(--text-primary)]">Bookmarks</h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('bookmarks')}
+              className="text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer"
+            >
+              View all ({bookmarks.length})
+            </button>
+          </div>
+          {bookmarkedPreview.length === 0 ? (
+            <p className="text-xs text-[var(--text-muted)]">Bookmark tricky problems to keep them pinned for quick review.</p>
+          ) : (
+            <div className="space-y-1.5">
+              {bookmarkedPreview.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => onOpenProblem(p.id)}
+                  className="flex w-full items-center justify-between gap-2 rounded border border-[var(--border-subtle)]/70 bg-[var(--bg-canvas)] px-2.5 py-1.5 text-left text-xs hover:border-[var(--accent)] cursor-pointer"
+                >
+                  <span className="flex items-center gap-2 min-w-0">
+                    <span className="font-mono text-[var(--text-muted)] shrink-0">{p.id}</span>
+                    <span className="truncate text-[var(--text-primary)]">{p.title}</span>
+                  </span>
+                  <DifficultyText difficulty={p.difficulty} />
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 space-y-2.5">
+          <div className="flex items-center justify-between text-xs">
+            <h2 className="font-semibold text-[var(--text-primary)]">Weakest Topics</h2>
+            <button
+              type="button"
+              onClick={() => onNavigate('problems')}
+              className="text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer"
+            >
+              Practice
+            </button>
+          </div>
+          <div className="space-y-1.5">
+            {weakestTopics.map((t) => {
+              const pct = Math.round((t.solved / t.total) * 100);
+              return (
+                <button
+                  key={`${t.track}-${t.topic}`}
+                  type="button"
+                  onClick={() => onNavigate(trackRouteMap[t.track])}
+                  className="flex w-full items-center justify-between gap-2 rounded border border-[var(--border-subtle)]/70 bg-[var(--bg-canvas)] px-2.5 py-1.5 text-left text-xs hover:border-[var(--accent)] cursor-pointer"
+                >
+                  <span className="truncate text-[var(--text-primary)]">
+                    {t.topic}{' '}
+                    <span className="text-[var(--text-muted)]">· {t.track}</span>
+                  </span>
+                  <span className="font-mono text-[11px] text-[var(--text-secondary)] shrink-0 tabular-nums">
+                    {t.solved}/{t.total} ({pct}%)
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+
+      {/* Track Mastery Grid (8 tracks) */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-[var(--text-primary)]">Interview Tracks</h2>
@@ -223,20 +470,35 @@ export function TodayPracticeView({
   activeDay,
   statuses,
   bookmarks,
+  updatedAt,
   onSelectDay,
+  onSetStatus,
   onOpenProblem,
   onToggleBookmark,
 }: {
   activeDay: number;
   statuses: Record<string, ProblemStatus>;
   bookmarks: string[];
+  updatedAt: string;
   onSelectDay: (day: number) => void;
+  onSetStatus: (id: string, status: ProblemStatus) => void;
   onOpenProblem: (id: string) => void;
   onToggleBookmark: (id: string) => void;
 }) {
   const dayPlan = getDayPlan(activeDay);
   const doneCount = dayPlan.slots.filter((s) => statuses[s.problemId] === 'solved').length;
   const bookmarkSet = useMemo(() => new Set(bookmarks), [bookmarks]);
+
+  // NeetCode-style grouping by Track preserving day slot order
+  const groupedSlots = useMemo(() => {
+    const map = new Map<TrackId, typeof dayPlan.slots>();
+    for (const slot of dayPlan.slots) {
+      const list = map.get(slot.track) ?? [];
+      list.push(slot);
+      map.set(slot.track, list);
+    }
+    return Array.from(map.entries());
+  }, [dayPlan]);
 
   return (
     <div className="space-y-5">
@@ -248,8 +510,14 @@ export function TodayPracticeView({
           </h1>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">{dayPlan.focus}</p>
         </div>
-        <div className="text-sm font-semibold text-[var(--accent)] tabular-nums">
-          Today&apos;s Progress: {doneCount} / 12
+        <div className="flex flex-wrap items-center gap-3">
+          <span className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)]">
+            <CloudCheck className="h-3.5 w-3.5 text-[var(--status-pass)]" />
+            Autosaved · {new Date(updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+          </span>
+          <div className="text-sm font-semibold text-[var(--accent)] tabular-nums">
+            Today&apos;s Progress: {doneCount} / 12
+          </div>
         </div>
       </div>
 
@@ -274,60 +542,80 @@ export function TodayPracticeView({
         })}
       </div>
 
-      {/* 12 Unique Assignments Table */}
-      <div className="overflow-x-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
-        <table className="w-full border-collapse text-left text-xs">
-          <thead>
-            <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] text-[var(--text-secondary)]">
-              <th className="w-10 px-3 py-2.5 font-medium">St</th>
-              <th className="px-3 py-2.5 font-medium">Slot</th>
-              <th className="px-3 py-2.5 font-medium">Track</th>
-              <th className="px-3 py-2.5 font-medium">ID</th>
-              <th className="px-3 py-2.5 font-medium">Title</th>
-              <th className="px-3 py-2.5 font-medium">Difficulty</th>
-              <th className="w-12 px-3 py-2.5 text-right font-medium">Save</th>
-            </tr>
-          </thead>
-          <tbody>
-            {dayPlan.slots.map((slot) => {
-              const p = PROBLEMS_BY_ID[slot.problemId];
-              if (!p) return null;
-              return (
-                <tr
-                  key={slot.problemId}
-                  onClick={() => onOpenProblem(p.id)}
-                  className="border-b border-[var(--border-subtle)]/70 last:border-b-0 hover:bg-[var(--bg-panel-hover)] cursor-pointer"
-                >
-                  <td className="px-3 py-2.5">
-                    <StatusIcon status={statuses[p.id] ?? 'unattempted'} />
-                  </td>
-                  <td className="px-3 py-2.5 text-[var(--text-muted)] tabular-nums">
-                    {slot.slotIndex + 1}
-                  </td>
-                  <td className="px-3 py-2.5 text-[var(--text-secondary)] whitespace-nowrap">
-                    {slot.track}
-                  </td>
-                  <td className="px-3 py-2.5 font-mono text-[var(--text-secondary)] whitespace-nowrap">
-                    {p.id}
-                  </td>
-                  <td className="px-3 py-2.5 font-medium text-[var(--text-primary)]">{p.title}</td>
-                  <td className="px-3 py-2.5 whitespace-nowrap">
-                    <DifficultyText difficulty={p.difficulty} />
-                  </td>
-                  <td className="px-3 py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
-                    <BookmarkButton
-                      active={bookmarkSet.has(p.id)}
-                      onToggle={(e) => {
-                        e.stopPropagation();
-                        onToggleBookmark(p.id);
-                      }}
-                    />
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      {/* NeetCode-Style Grouped 12 Unique Assignments */}
+      <div className="space-y-3">
+        {groupedSlots.map(([track, slots]) => {
+          const trackSolved = slots.filter((s) => statuses[s.problemId] === 'solved').length;
+          return (
+            <div
+              key={track}
+              className="overflow-x-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)]"
+            >
+              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-3.5 py-2 text-xs">
+                <span className="font-semibold text-[var(--text-primary)]">{track}</span>
+                <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
+                  {trackSolved} / {slots.length}
+                </span>
+              </div>
+              <table className="w-full border-collapse text-left text-xs">
+                <tbody>
+                  {slots.map((slot) => {
+                    const p = PROBLEMS_BY_ID[slot.problemId];
+                    if (!p) return null;
+                    const st = statuses[p.id] ?? 'unattempted';
+                    return (
+                      <tr
+                        key={slot.problemId}
+                        onClick={() => onOpenProblem(p.id)}
+                        className="border-b border-[var(--border-subtle)]/70 last:border-b-0 hover:bg-[var(--bg-panel-hover)] cursor-pointer"
+                      >
+                        <td className="w-10 px-3 py-2.5">
+                          <StatusIcon status={st} />
+                        </td>
+                        <td className="w-24 px-3 py-2.5 font-mono text-[var(--text-secondary)] whitespace-nowrap">
+                          {p.id}
+                        </td>
+                        <td className="px-3 py-2.5 font-medium text-[var(--text-primary)]">
+                          {p.title}
+                        </td>
+                        <td className="w-20 px-3 py-2.5 whitespace-nowrap">
+                          <DifficultyText difficulty={p.difficulty} />
+                        </td>
+                        <td
+                          className="w-36 px-3 py-2.5"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <select
+                            value={st}
+                            onChange={(e) => onSetStatus(p.id, e.target.value as ProblemStatus)}
+                            aria-label={`Status for ${p.id}`}
+                            className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1 text-[11px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none cursor-pointer"
+                          >
+                            <option value="unattempted">Unattempted</option>
+                            <option value="attempted">Attempted</option>
+                            <option value="solved">Solved</option>
+                          </select>
+                        </td>
+                        <td
+                          className="w-12 px-3 py-2.5 text-right"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <BookmarkButton
+                            active={bookmarkSet.has(p.id)}
+                            onToggle={(e) => {
+                              e.stopPropagation();
+                              onToggleBookmark(p.id);
+                            }}
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

@@ -126,12 +126,22 @@ export function ProgressView({
       'Data Modelling',
       'System Design',
       'Data Engineering',
+      'Senior DE',
     ];
     return tracks.map((track) => {
       const total = PROBLEMS_BY_TRACK[track].length;
       const solved = PROBLEMS_BY_TRACK[track].filter((p) => statuses[p.id] === 'solved').length;
       return {
-        name: track === 'Data Engineering' ? 'DE' : track === 'Data Modelling' ? 'Model' : track === 'System Design' ? 'Design' : track,
+        name:
+          track === 'Data Engineering'
+            ? 'DE'
+            : track === 'Data Modelling'
+            ? 'Model'
+            : track === 'System Design'
+            ? 'Design'
+            : track === 'Senior DE'
+            ? 'SDE'
+            : track,
         solved,
         remaining: total - solved,
         total,
@@ -167,7 +177,7 @@ export function ProgressView({
       <div>
         <h1 className="text-lg font-semibold text-[var(--text-primary)]">Progress & Activity</h1>
         <p className="mt-1 text-xs text-[var(--text-secondary)]">
-          Track mastery across all 7 domains, 12-week submission heatmap, and recent run history.
+          Track mastery across all 8 domains, 12-week submission heatmap, and recent run history.
         </p>
       </div>
 

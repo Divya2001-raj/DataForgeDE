@@ -7,11 +7,122 @@ import { MODELING_PROBLEMS } from './modelingProblems';
 import { SYSTEM_DESIGN_PROBLEMS, SYSTEM_DESIGN_CHECKLIST_13 } from './systemDesignProblems';
 import { DE_SCENARIOS } from './deScenarios';
 import { DE_KNOWLEDGE_CATEGORIES, DE_KNOWLEDGE_ITEMS } from './deKnowledge';
+import {
+  SENIOR_DE_PROBLEMS as RAW_SENIOR_DE_PROBLEMS,
+  SENIOR_DE_ROUNDS,
+  getDailySeniorDeProblem,
+  getLocalDateKey,
+} from './seniorDeProblems';
+import { SDE_SQL_DEFS } from './seniorDeSqlDefs';
+import { SDE_SQL_SNAPSHOTS } from './seniorDeSqlSnapshots';
+import { SDE_PY_DEFS, SDE_PYSPARK_FIXTURES } from './seniorDeCodeDefs';
+import { SDE_PY_SNAPSHOTS } from './seniorDePySnapshots';
 import { SQL_TABLE_CATALOG } from '../engines/sqlDatasets';
 import { SQL_SEED_TABLE_ROWS, SQL_TEST_CASE_SNAPSHOTS } from './sqlFixtureSnapshots';
 import { PY_DSA_FIXTURE_SNAPSHOTS } from './pyDsaFixtureSnapshots';
 import { getPySparkFixtures } from './pysparkFixtures';
 import { validateCodingFixtures } from './fixtureValidator';
+
+const SDE_SQL_DEF_MAP = Object.fromEntries(SDE_SQL_DEFS.map((d) => [d.id, d]));
+const SDE_PY_DEF_MAP = Object.fromEntries(SDE_PY_DEFS.map((d) => [d.id, d]));
+
+function hydrateSeniorDeProblem(p: Problem): Problem {
+  // SQL round (SDE-001..SDE-015)
+  const sqlDef = SDE_SQL_DEF_MAP[p.id];
+  if (sqlDef) {
+    const testCases = SDE_SQL_SNAPSHOTS[p.id] ?? [];
+    const firstTc = testCases[0];
+    const exampleOutput =
+      firstTc && Array.isArray(firstTc.expectedRowsOrValue)
+        ? `${firstTc.expectedColumns.join(' | ')} (${firstTc.expectedRowsOrValue.length} row${firstTc.expectedRowsOrValue.length === 1 ? '' : 's'})`
+        : 'See structured output table below.';
+    const tableNames = sqlDef.datasets.map((d) => d.name);
+    return {
+      ...p,
+      sqlTables: tableNames,
+      sqlOrderMatters: sqlDef.orderSensitive,
+      sqlExpectedQuery: sqlDef.expectedQuery,
+      starterCode: sqlDef.starterCode,
+      solutionCode: sqlDef.expectedQuery,
+      datasets: sqlDef.datasets,
+      testCases,
+      examples: [
+        {
+          input: `Tables: ${sqlDef.datasets.map((d) => `${d.name} (${d.sampleRows.length} sample rows)`).join(', ')}`,
+          output: exampleOutput,
+        },
+      ],
+    };
+  }
+
+  // PySpark round (SDE-016..SDE-030)
+  const sparkFx = SDE_PYSPARK_FIXTURES[p.id];
+  if (sparkFx) {
+    const firstTc = sparkFx.testCases[0];
+    return {
+      ...p,
+      datasets: sparkFx.datasets,
+      testCases: sparkFx.testCases,
+      starterCode: sparkFx.starterCode,
+      solutionCode: sparkFx.solutionCode,
+      pysparkRules: sparkFx.pysparkRules,
+      pysparkAntiPatterns: sparkFx.pysparkAntiPatterns,
+      examples: [
+        {
+          input: sparkFx.datasets
+            .map((d) => `${d.name}(${d.columns.map((c) => `${c.name}:${c.type}`).join(', ')})`)
+            .join(' · '),
+          output:
+            firstTc && Array.isArray(firstTc.expectedRowsOrValue)
+              ? `${firstTc.expectedColumns.join(' | ')} (${firstTc.expectedRowsOrValue.length} sample row${firstTc.expectedRowsOrValue.length === 1 ? '' : 's'})`
+              : 'Structured DataFrame output',
+        },
+      ],
+    };
+  }
+
+  // Python/DSA round (SDE-031..SDE-045)
+  const pyDef = SDE_PY_DEF_MAP[p.id];
+  if (pyDef) {
+    const testCases = SDE_PY_SNAPSHOTS[p.id] ?? [];
+    const firstTc = testCases[0];
+    return {
+      ...p,
+      starterCode: pyDef.starter,
+      solutionCode: pyDef.solution,
+      datasets: [
+        {
+          name: pyDef.inputName,
+          description: `Executable Python input fixture for ${p.id}`,
+          columns: [
+            { name: 'expression', type: 'str', role: 'Input', nullable: false },
+            { name: 'expected_json', type: 'json', role: 'Output', nullable: false },
+          ],
+          sampleRows: testCases.map((tc) => [
+            tc.pythonExpression ?? '',
+            tc.expectedJson ?? '',
+          ]),
+        },
+      ],
+      testCases,
+      pythonTests: testCases.map((tc) => ({
+        name: tc.label,
+        expression: tc.pythonExpression ?? '',
+        expectedJson: tc.expectedJson ?? 'null',
+      })),
+      examples: firstTc
+        ? [
+            {
+              input: firstTc.pythonExpression ?? '',
+              output: firstTc.expectedJson ?? '',
+            },
+          ]
+        : p.examples,
+    };
+  }
+
+  return p;
+}
 
 const SQL_CATALOG_MAP = Object.fromEntries(SQL_TABLE_CATALOG.map((t) => [t.name, t]));
 
@@ -128,6 +239,7 @@ export const SQL_PROBLEMS: Problem[] = RAW_SQL_PROBLEMS.map(hydrateSqlProblem);
 export const PYTHON_PROBLEMS: Problem[] = RAW_PYTHON_PROBLEMS.map(hydratePyDsaProblem);
 export const DSA_PROBLEMS: Problem[] = RAW_DSA_PROBLEMS.map(hydratePyDsaProblem);
 export const PYSPARK_PROBLEMS: Problem[] = RAW_PYSPARK_PROBLEMS.map(hydratePySparkProblem);
+export const SENIOR_DE_PROBLEMS: Problem[] = RAW_SENIOR_DE_PROBLEMS.map(hydrateSeniorDeProblem);
 
 export {
   NEETCODE_12_TOPICS,
@@ -137,6 +249,9 @@ export {
   DE_SCENARIOS,
   DE_KNOWLEDGE_ITEMS,
   DE_KNOWLEDGE_CATEGORIES,
+  SENIOR_DE_ROUNDS,
+  getDailySeniorDeProblem,
+  getLocalDateKey,
 };
 
 export const ALL_PROBLEMS: Problem[] = [
@@ -147,6 +262,7 @@ export const ALL_PROBLEMS: Problem[] = [
   ...MODELING_PROBLEMS,
   ...SYSTEM_DESIGN_PROBLEMS,
   ...DE_SCENARIOS,
+  ...SENIOR_DE_PROBLEMS,
 ];
 
 export const FIXTURE_INTEGRITY_REPORT = validateCodingFixtures(ALL_PROBLEMS);
@@ -166,6 +282,7 @@ export const PROBLEMS_BY_TRACK: Record<TrackId, Problem[]> = {
   'Data Modelling': MODELING_PROBLEMS,
   'System Design': SYSTEM_DESIGN_PROBLEMS,
   'Data Engineering': DE_SCENARIOS,
+  'Senior DE': SENIOR_DE_PROBLEMS,
 };
 
 export const TARGET_COMPANIES = [

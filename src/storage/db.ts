@@ -31,6 +31,9 @@ export function createDefaultState(): PracticeState {
     discussions: {},
     mockScores: [],
     activityTimestamps: [],
+    seniorDeSwapOffset: 0,
+    seniorDeCompletedDates: [],
+    sidebarCollapsed: false,
     settings: {
       theme: preset.mode,
       themeId: preset.id,
@@ -75,6 +78,16 @@ function sanitizeState(raw: unknown): PracticeState {
     activityTimestamps: Array.isArray(obj.activityTimestamps)
       ? obj.activityTimestamps.filter((x): x is string => typeof x === 'string').slice(-1000)
       : [],
+    seniorDeSwapOffset:
+      typeof obj.seniorDeSwapOffset === 'number' && Number.isFinite(obj.seniorDeSwapOffset)
+        ? Math.max(0, Math.floor(obj.seniorDeSwapOffset))
+        : 0,
+    seniorDeCompletedDates: Array.isArray(obj.seniorDeCompletedDates)
+      ? Array.from(
+          new Set(obj.seniorDeCompletedDates.filter((x): x is string => typeof x === 'string'))
+        ).slice(-400)
+      : [],
+    sidebarCollapsed: Boolean(obj.sidebarCollapsed),
     settings: (() => {
       const storedTheme = loadStoredThemePreference();
       const rawThemeId =

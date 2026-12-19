@@ -50,9 +50,10 @@ import {
   LeftFixtureSection,
   SchemaAndInputSpecsPanel,
 } from './FixtureViews';
+import { getEffectiveTrack, isCodeExecutionTrack } from '../data/executionTrack';
 
 type LeftTab = 'description' | 'editorial' | 'submissions' | 'solutions' | 'discussion';
-type BottomTab = 'results' | 'schema' | 'ai';
+type BottomTab = 'results' | 'schema' | 'rubric' | 'ai';
 
 export function ProblemWorkspace({
   problem,
@@ -99,8 +100,17 @@ export function ProblemWorkspace({
   onRecordSubmission: (sub: Omit<SubmissionRecord, 'id' | 'createdAt'>, solved: boolean) => void;
   onAddComment: (text: string) => void;
 }) {
+  const effectiveTrack = getEffectiveTrack(problem);
+  const isCodeEngineTrack = isCodeExecutionTrack(effectiveTrack);
+  const firstSqlSetup = problem.testCases?.[0]?.sqlSetup ?? '';
+  const isStandaloneSqlTable =
+    effectiveTrack === 'SQL' &&
+    Boolean(firstSqlSetup) &&
+    (problem.sqlTables ?? []).length > 0 &&
+    (problem.sqlTables ?? []).some((t) => !SQL_TABLE_CATALOG.some((c) => c.name === t));
+
   const [leftTab, setLeftTab] = useState<LeftTab>('description');
-  const [bottomTab, setBottomTab] = useState<BottomTab>('results');
+  const [bottomTab, setBottomTab] = useState<BottomTab>(isCodeEngineTrack ? 'results' : 'rubric');
   const [hintsOpen, setHintsOpen] = useState<Record<number, boolean>>({});
   const [running, setRunning] = useState(false);
   const runningRef = useRef(false);
@@ -110,6 +120,7 @@ export function ProblemWorkspace({
   const [saveToast, setSaveToast] = useState(false);
   const [commentText, setCommentText] = useState('');
   const [expandedSubId, setExpandedSubId] = useState<string | null>(null);
+  const [showSubDiff, setShowSubDiff] = useState(false);
 
   // Split-pane sizing (desktop resizable)
   const [leftWidthPct, setLeftWidthPct] = useState(42);
@@ -136,13 +147,14 @@ export function ProblemWorkspace({
   const [activeSqlEngine, setActiveSqlEngine] = useState<string>(getActiveSqlEngineName() ?? 'sql.js (pre-hydrated)');
 
   // Schema inspector (hydrated immediately on mount)
-  const defaultTable = problem.sqlTables?.[0] ?? SQL_TABLE_CATALOG[0].name;
+  const defaultTable =
+    problem.sqlTables?.[0] ?? problem.datasets?.[0]?.name ?? SQL_TABLE_CATALOG[0].name;
   const [selectedTable, setSelectedTable] = useState(defaultTable);
   const [tableSample, setTableSample] = useState<SqlExecutionResult | null>(null);
 
   useEffect(() => {
     setLeftTab('description');
-    setBottomTab('results');
+    setBottomTab(isCodeExecutionTrack(getEffectiveTrack(problem)) ? 'results' : 'rubric');
     setHintsOpen({});
     setActiveCaseIdx(0);
     setSqlCaseResults([]);
@@ -157,15 +169,23 @@ export function ProblemWorkspace({
         ? JSON.stringify(problem.datasets[0].sampleRows.slice(0, 2))
         : '[]'
     );
-    setSelectedTable(problem.sqlTables?.[0] ?? SQL_TABLE_CATALOG[0].name);
+    setSelectedTable(problem.sqlTables?.[0] ?? problem.datasets?.[0]?.name ?? SQL_TABLE_CATALOG[0].name);
     setTableSample(null);
   }, [problem.id]);
 
   // Immediately hydrate live SQL table rows when inspecting SQL schema (fallback snapshot already renders on frame 0)
   useEffect(() => {
-    if (problem.track !== 'SQL') return;
+    if (effectiveTrack !== 'SQL') return;
     let cancelled = false;
-    void inspectSqlTable(selectedTable, 12).then((res) => {
+    const isCustomTable =
+      Boolean(firstSqlSetup) &&
+      (problem.sqlTables ?? []).includes(selectedTable) &&
+      !SQL_TABLE_CATALOG.some((c) => c.name === selectedTable);
+    const safeTable = selectedTable.replace(/[^a-zA-Z0-9_]/g, '');
+    const runner = isCustomTable && safeTable
+      ? runSqlWithSetup(`SELECT * FROM ${safeTable} LIMIT 12;`, firstSqlSetup)
+      : inspectSqlTable(selectedTable, 12);
+    void runner.then((res) => {
       if (cancelled) return;
       if (!res.error) {
         setTableSample(res);
@@ -175,13 +195,7 @@ export function ProblemWorkspace({
     return () => {
       cancelled = true;
     };
-  }, [selectedTable, problem.track, problem.id]);
-
-  const isCodeEngineTrack =
-    problem.track === 'SQL' ||
-    problem.track === 'Python' ||
-    problem.track === 'DSA' ||
-    problem.track === 'PySpark';
+  }, [selectedTable, effectiveTrack, problem.id, firstSqlSetup, problem.sqlTables]);
 
   const canViewSolution = !hideSolutionForRetry && (solutionUnlocked || status === 'solved');
 
@@ -192,7 +206,7 @@ export function ProblemWorkspace({
     if (problem.track === 'System Design' && problem.checklist13) {
       return problem.checklist13.map((text, idx) => ({ id: `sd-${idx}`, label: text, detail: '' }));
     }
-    if (problem.track === 'Data Engineering' && problem.scenarioPoints) {
+    if ((problem.track === 'Data Engineering' || problem.track === 'Senior DE') && problem.scenarioPoints) {
       return problem.scenarioPoints.map((text, idx) => ({ id: `de-${idx}`, label: text, detail: '' }));
     }
     return [];
@@ -211,31 +225,34 @@ export function ProblemWorkspace({
 
   const caseStatuses = useMemo(() => {
     const map: Record<number, 'pass' | 'fail' | undefined> = {};
-    if (problem.track === 'SQL') {
+    if (effectiveTrack === 'SQL') {
       sqlCaseResults.forEach((r, i) => {
         map[i] = r.passed ? 'pass' : 'fail';
       });
-    } else if (problem.track === 'Python' || problem.track === 'DSA') {
+    } else if (effectiveTrack === 'Python' || effectiveTrack === 'DSA') {
       pyEvalResult?.results.forEach((r, i) => {
         map[i] = r.passed ? 'pass' : 'fail';
       });
-    } else if (problem.track === 'PySpark' && sparkEvalResult) {
+    } else if (effectiveTrack === 'PySpark' && sparkEvalResult) {
       (problem.testCases ?? []).forEach((_, i) => {
         map[i] = sparkEvalResult.passed ? 'pass' : 'fail';
       });
     }
     return map;
-  }, [problem.track, problem.testCases, sqlCaseResults, pyEvalResult, sparkEvalResult]);
+  }, [effectiveTrack, problem.testCases, sqlCaseResults, pyEvalResult, sparkEvalResult]);
 
   async function handleRun(isSubmit: boolean) {
     if (runningRef.current) return;
     runningRef.current = true;
     setRunning(true);
-    setBottomTab('results');
+    setBottomTab(isCodeEngineTrack ? 'results' : 'rubric');
     try {
-      if (problem.track === 'SQL') {
+      if (effectiveTrack === 'SQL') {
         if (activeCaseIdx === 3 && !isSubmit) {
-          const run = await runSqlWithSetup(code, customSqlSetup);
+          const setupScript = isStandaloneSqlTable
+            ? `${firstSqlSetup}\n${customSqlSetup}`.trim()
+            : customSqlSetup;
+          const run = await runSqlWithSetup(code, setupScript);
           setSqlCustomResult(run);
           setActiveSqlEngine(run.engine);
           return;
@@ -273,7 +290,7 @@ export function ProblemWorkspace({
             allPassed
           );
         }
-      } else if (problem.track === 'Python' || problem.track === 'DSA') {
+      } else if (effectiveTrack === 'Python' || effectiveTrack === 'DSA') {
         if (activeCaseIdx === 3 && !isSubmit) {
           const customRes = await runCustomPythonExpression(code, customPyExpr);
           setPyCustomResult(customRes);
@@ -308,7 +325,7 @@ export function ProblemWorkspace({
             res.passed
           );
         }
-      } else if (problem.track === 'PySpark') {
+      } else if (effectiveTrack === 'PySpark') {
         const res = validatePySparkCode(code, problem.pysparkRules, problem.pysparkAntiPatterns);
         setSparkEvalResult(res);
         if (isSubmit) {
@@ -537,7 +554,7 @@ export function ProblemWorkspace({
       </div>
 
       {/* Explicit PySpark Simulator banner when on PySpark */}
-      {problem.track === 'PySpark' && (
+      {effectiveTrack === 'PySpark' && (
         <div className="flex items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5 text-xs text-[var(--diff-medium)]">
           <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
           <span className="font-medium">PySpark Logical Simulator (local validation)</span>
@@ -665,6 +682,28 @@ export function ProblemWorkspace({
                     );
                   })}
                 </div>
+
+                {/* Related Topics */}
+                <div className="space-y-2 pt-2 border-t border-[var(--border-subtle)]">
+                  <h3 className="text-xs font-semibold text-[var(--text-secondary)]">Related Topics</h3>
+                  <div className="flex flex-wrap gap-1.5">
+                    {Array.from(
+                      new Set([
+                        problem.track,
+                        problem.seniorDeRound,
+                        problem.topic,
+                        ...problem.companies.slice(0, 3),
+                      ].filter(Boolean) as string[])
+                    ).map((tag) => (
+                      <span
+                        key={tag}
+                        className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[11px] text-[var(--text-secondary)]"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                </div>
               </>
             )}
 
@@ -754,12 +793,53 @@ export function ProblemWorkspace({
                       </button>
                       {expandedSubId === s.id && (
                         <div className="border-t border-[var(--border-subtle)] p-3 space-y-2 text-xs">
-                          <div className="text-[var(--text-secondary)]">
-                            {s.engine} · {s.summary}
+                          <div className="flex items-center justify-between gap-2 text-[var(--text-secondary)]">
+                            <span>
+                              {s.engine} · {s.summary}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setShowSubDiff((v) => !v)}
+                              className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[11px] text-[var(--text-primary)] hover:border-[var(--accent)] cursor-pointer"
+                            >
+                              {showSubDiff ? 'Raw Code' : 'Diff vs Starter'}
+                            </button>
                           </div>
-                          <pre className="overflow-x-auto rounded bg-[var(--bg-canvas)] p-2 font-mono text-[11px] text-[var(--text-primary)]">
-                            {s.code}
-                          </pre>
+                          {!showSubDiff ? (
+                            <pre className="overflow-x-auto rounded bg-[var(--bg-canvas)] p-2 font-mono text-[11px] text-[var(--text-primary)]">
+                              {s.code}
+                            </pre>
+                          ) : (
+                            <div className="overflow-x-auto rounded bg-[var(--bg-canvas)] p-2 font-mono text-[11px] space-y-0.5">
+                              {(() => {
+                                const starterLines = new Set(problem.starterCode.split('\n').map((l) => l.trimEnd()));
+                                const subLines = s.code.split('\n');
+                                const removed = problem.starterCode
+                                  .split('\n')
+                                  .filter((l) => !subLines.some((sl) => sl.trimEnd() === l.trimEnd()));
+                                return (
+                                  <>
+                                    {removed.slice(0, 8).map((l, idx) => (
+                                      <div key={`rem-${idx}`} className="text-[var(--status-fail)] opacity-80">
+                                        - {l}
+                                      </div>
+                                    ))}
+                                    {subLines.map((l, idx) => {
+                                      const added = !starterLines.has(l.trimEnd());
+                                      return (
+                                        <div
+                                          key={`add-${idx}`}
+                                          className={added ? 'text-[var(--status-pass)]' : 'text-[var(--text-muted)]'}
+                                        >
+                                          {added ? `+ ${l}` : `  ${l}`}
+                                        </div>
+                                      );
+                                    })}
+                                  </>
+                                );
+                              })()}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -826,13 +906,14 @@ export function ProblemWorkspace({
           <div className="practice-editor-frame flex-1 flex flex-col min-h-[260px] overflow-hidden bg-[var(--bg-editor)]">
             <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-3 py-1 text-xs text-[var(--text-secondary)]">
               <span className="font-mono">
-                {problem.track === 'SQL'
+                {effectiveTrack === 'SQL'
                   ? `SQL · ${activeSqlEngine}`
-                  : problem.track === 'PySpark'
+                  : effectiveTrack === 'PySpark'
                   ? 'PySpark (Python 3)'
-                  : problem.track === 'Python' || problem.track === 'DSA'
+                  : effectiveTrack === 'Python' || effectiveTrack === 'DSA'
                   ? 'Python 3 · Pyodide'
                   : `${problem.track} Editor`}
+                {problem.seniorDeRound && isCodeEngineTrack ? ` · ${problem.seniorDeRound}` : ''}
               </span>
               <span className="hidden sm:inline text-[11px] text-[var(--text-muted)]">
                 Ctrl/Cmd+Enter Run · Ctrl/Cmd+Shift+Enter Submit · Ctrl/Cmd+S Save
@@ -842,9 +923,9 @@ export function ProblemWorkspace({
               <Editor
                 height="100%"
                 language={
-                  problem.track === 'SQL' || problem.track === 'Data Modelling'
+                  effectiveTrack === 'SQL' || effectiveTrack === 'Data Modelling'
                     ? 'sql'
-                    : problem.track === 'System Design' || problem.track === 'Data Engineering'
+                    : effectiveTrack === 'System Design' || effectiveTrack === 'Data Engineering'
                     ? 'markdown'
                     : 'python'
                 }
@@ -895,39 +976,58 @@ export function ProblemWorkspace({
             style={{ flexBasis: `${bottomHeightPct}%` }}
             className="flex min-h-[220px] lg:min-h-0 shrink-0 flex-col border-t lg:border-t-0 border-[var(--border-subtle)] bg-[var(--bg-panel)] overflow-hidden"
           >
-            <div className="flex items-center gap-1 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-2 py-1">
-              <button
-                type="button"
-                onClick={() => setBottomTab('results')}
-                className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium cursor-pointer ${
-                  bottomTab === 'results'
-                    ? 'bg-[var(--bg-panel)] text-[var(--text-primary)]'
-                    : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                }`}
-              >
-                <Table2 className="h-3.5 w-3.5" />
-                {isCodeEngineTrack ? 'Test Results & Output' : 'Rubric / Checklist'}
-              </button>
+            <div className="flex items-center gap-1 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-2 py-1">
+              {isCodeEngineTrack && (
+                <button
+                  type="button"
+                  onClick={() => setBottomTab('results')}
+                  className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap cursor-pointer ${
+                    bottomTab === 'results'
+                      ? 'bg-[var(--bg-panel)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <Table2 className="h-3.5 w-3.5" />
+                  Test Results & Output
+                </button>
+              )}
               {isCodeEngineTrack && (
                 <button
                   type="button"
                   onClick={() => setBottomTab('schema')}
-                  className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                  className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap cursor-pointer ${
                     bottomTab === 'schema'
                       ? 'bg-[var(--bg-panel)] text-[var(--text-primary)]'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                   }`}
                 >
                   <Database className="h-3.5 w-3.5" />
-                  {problem.track === 'SQL' || problem.track === 'PySpark'
+                  {effectiveTrack === 'SQL' || effectiveTrack === 'PySpark'
                     ? 'Schema & Sample Data'
                     : 'Input Specs'}
+                </button>
+              )}
+              {checklistItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setBottomTab('rubric')}
+                  className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap cursor-pointer ${
+                    bottomTab === 'rubric'
+                      ? 'bg-[var(--bg-panel)] text-[var(--text-primary)]'
+                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  }`}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  Rubric / Checklist
+                  <span className="ml-0.5 text-[10px] text-[var(--text-muted)] tabular-nums">
+                    {checklistItems.filter((c) => rubricChecks[c.id]).length}/{checklistItems.length}
+                  </span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={() => setBottomTab('ai')}
-                className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium cursor-pointer ${
+                className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium whitespace-nowrap cursor-pointer ${
                   bottomTab === 'ai'
                     ? 'bg-[var(--bg-panel)] text-[var(--text-primary)]'
                     : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -941,7 +1041,7 @@ export function ProblemWorkspace({
             <div className="flex-1 overflow-auto">
               {bottomTab === 'ai' && (
                 <AiTutorPanel
-                  mode={problem.track}
+                  mode={effectiveTrack}
                   problemTitle={`${problem.id}: ${problem.title}`}
                   problemPrompt={problem.prompt}
                   userCode={code}
@@ -967,41 +1067,45 @@ export function ProblemWorkspace({
                 />
               )}
 
-              {bottomTab === 'results' && (
-                <div className="p-3 text-xs space-y-3">
-                  {!isCodeEngineTrack ? (
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between text-[var(--text-secondary)]">
-                        <span className="font-medium text-[var(--text-primary)]">
-                          {problem.track === 'System Design'
-                            ? '13-Point System Design Checklist'
-                            : problem.track === 'Data Modelling'
-                            ? 'Data Modelling Self-Eval Rubric'
-                            : 'Production Scenario Checkpoints'}
-                        </span>
-                        <span className="tabular-nums">
-                          {checklistItems.filter((c) => rubricChecks[c.id]).length} / {checklistItems.length} checked
-                        </span>
+              {bottomTab === 'rubric' && (
+                <div className="p-3 text-xs space-y-2">
+                  <div className="flex items-center justify-between text-[var(--text-secondary)]">
+                    <span className="font-medium text-[var(--text-primary)]">
+                      {problem.track === 'System Design'
+                        ? '13-Point System Design Checklist'
+                        : problem.track === 'Data Modelling'
+                        ? 'Data Modelling Self-Eval Rubric'
+                        : problem.track === 'Senior DE' && problem.seniorDeRound
+                        ? `${problem.seniorDeRound} Interview Rubric / Checklist`
+                        : 'Production Scenario Checkpoints'}
+                    </span>
+                    <span className="tabular-nums">
+                      {checklistItems.filter((c) => rubricChecks[c.id]).length} / {checklistItems.length} checked
+                    </span>
+                  </div>
+                  {checklistItems.map((item) => (
+                    <label
+                      key={item.id}
+                      className="flex items-start gap-2.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 cursor-pointer hover:bg-[var(--bg-panel-hover)]"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={Boolean(rubricChecks[item.id])}
+                        onChange={() => onToggleRubricCheck(item.id)}
+                        className="mt-0.5 accent-[var(--accent)]"
+                      />
+                      <div>
+                        <div className="text-[var(--text-primary)]">{item.label}</div>
+                        {item.detail && <div className="text-[11px] text-[var(--text-secondary)]">{item.detail}</div>}
                       </div>
-                      {checklistItems.map((item) => (
-                        <label
-                          key={item.id}
-                          className="flex items-start gap-2.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 cursor-pointer hover:bg-[var(--bg-panel-hover)]"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={Boolean(rubricChecks[item.id])}
-                            onChange={() => onToggleRubricCheck(item.id)}
-                            className="mt-0.5 accent-[var(--accent)]"
-                          />
-                          <div>
-                            <div className="text-[var(--text-primary)]">{item.label}</div>
-                            {item.detail && <div className="text-[11px] text-[var(--text-secondary)]">{item.detail}</div>}
-                          </div>
-                        </label>
-                      ))}
-                    </div>
-                  ) : (
+                    </label>
+                  ))}
+                </div>
+              )}
+
+              {bottomTab === 'results' && isCodeEngineTrack && (
+                <div className="p-3 text-xs space-y-3">
+                  {(
                     <div className="space-y-3">
                       {/* Persistent Case 1 / Case 2 / Case 3 / Custom Input Selector */}
                       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] pb-2">
@@ -1040,7 +1144,7 @@ export function ProblemWorkspace({
                           </button>
                         </div>
 
-                        {problem.track === 'PySpark' && (
+                        {effectiveTrack === 'PySpark' && (
                           <span className="rounded border border-[var(--diff-medium)]/40 bg-[var(--diff-medium)]/10 px-2 py-0.5 font-mono text-[10px] text-[var(--diff-medium)]">
                             PySpark Logical Simulator (local validation)
                           </span>
@@ -1052,9 +1156,9 @@ export function ProblemWorkspace({
                           <Loader2 className="h-4 w-4 animate-spin text-[var(--accent)]" />
                           <span>
                             Executing{' '}
-                            {problem.track === 'SQL'
+                            {effectiveTrack === 'SQL'
                               ? 'all 3 cases via DuckDB-WASM / sql.js'
-                              : problem.track === 'PySpark'
+                              : effectiveTrack === 'PySpark'
                               ? 'PySpark Logical Simulator (local validation)'
                               : 'via Pyodide (Python 3)'}
                             ...
@@ -1063,16 +1167,22 @@ export function ProblemWorkspace({
                       ) : activeCaseIdx === 3 ? (
                         /* Custom Input Tab across all 4 tracks */
                         <div className="space-y-2.5">
-                          {problem.track === 'SQL' && (
+                          {effectiveTrack === 'SQL' && (
                             <>
                               <label className="block text-[11px] text-[var(--text-secondary)]">
-                                Optional SQL setup statements (applied to an isolated DB before running your query):
+                                {isStandaloneSqlTable
+                                  ? `Optional SQL setup statements (appended to ${problem.sqlTables?.[0] ?? 'table'} schema in an isolated DB):`
+                                  : 'Optional SQL setup statements (applied to an isolated DB before running your query):'}
                               </label>
                               <textarea
                                 rows={3}
                                 value={customSqlSetup}
                                 onChange={(e) => setCustomSqlSetup(e.target.value)}
-                                placeholder="e.g., INSERT INTO orders VALUES (9999, 1, '2026-04-01', 'completed', 500.0, 0.0);"
+                                placeholder={
+                                  isStandaloneSqlTable
+                                    ? `e.g., INSERT INTO ${problem.sqlTables?.[0] ?? 'table'} VALUES (...);`
+                                    : "e.g., INSERT INTO orders VALUES (9999, 1, '2026-04-01', 'completed', 500.0, 0.0);"
+                                }
                                 className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-2 font-mono text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
                               />
                               {sqlCustomResult && (
@@ -1102,7 +1212,7 @@ export function ProblemWorkspace({
                               )}
                             </>
                           )}
-                          {(problem.track === 'Python' || problem.track === 'DSA') && (
+                          {(effectiveTrack === 'Python' || effectiveTrack === 'DSA') && (
                             <>
                               <label className="block text-[11px] text-[var(--text-secondary)]">
                                 Custom Python call expression (click Run to evaluate live in Pyodide):
@@ -1138,7 +1248,7 @@ export function ProblemWorkspace({
                               )}
                             </>
                           )}
-                          {problem.track === 'PySpark' && (
+                          {effectiveTrack === 'PySpark' && (
                             <>
                               <label className="block text-[11px] text-[var(--text-secondary)]">
                                 Custom sample JSON rows for local AST & schema validation preview:
@@ -1155,7 +1265,7 @@ export function ProblemWorkspace({
                             </>
                           )}
                         </div>
-                      ) : problem.track === 'SQL' && sqlCaseResults.length > 0 ? (
+                      ) : effectiveTrack === 'SQL' && sqlCaseResults.length > 0 ? (
                         (() => {
                           const tc = problem.testCases?.[activeCaseIdx];
                           const res = sqlCaseResults[activeCaseIdx] ?? sqlCaseResults[0];
@@ -1247,7 +1357,7 @@ export function ProblemWorkspace({
                             </div>
                           );
                         })()
-                      ) : (problem.track === 'Python' || problem.track === 'DSA') && pyEvalResult ? (
+                      ) : (effectiveTrack === 'Python' || effectiveTrack === 'DSA') && pyEvalResult ? (
                         (() => {
                           const r = pyEvalResult.results[activeCaseIdx] ?? pyEvalResult.results[0];
                           const tc = problem.testCases?.[activeCaseIdx];
@@ -1318,7 +1428,7 @@ export function ProblemWorkspace({
                             </div>
                           );
                         })()
-                      ) : problem.track === 'PySpark' && sparkEvalResult ? (
+                      ) : effectiveTrack === 'PySpark' && sparkEvalResult ? (
                         (() => {
                           const tc = problem.testCases?.[activeCaseIdx] ?? problem.testCases?.[0];
                           return (
