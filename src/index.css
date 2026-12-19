@@ -1786,6 +1786,10 @@
 
   .workspace-split-grid.workspace-split-ide {
     padding-bottom: 0;
+    height: calc(100vh - 210px);
+    height: calc(100dvh - 210px);
+    max-height: 100%;
+    min-height: 300px;
   }
 
   .workspace-split-grid.workspace-split-single {
@@ -1805,6 +1809,28 @@
     min-height: 0;
     overflow-y: auto;
   }
+}
+
+.btn-submit-primary {
+  background-color: var(--accent-primary);
+  color: var(--accent-text-on-primary);
+  border: 1px solid transparent;
+}
+
+.btn-submit-primary:hover:not(:disabled) {
+  background-color: var(--accent-primary-hover);
+}
+
+:root[data-palette="noir"] .btn-submit-primary,
+:root[data-palette="noir-monochrome"] .btn-submit-primary {
+  background-color: var(--text-primary);
+  color: var(--bg-surface);
+}
+
+:root[data-palette="noir"] .btn-submit-primary:hover:not(:disabled),
+:root[data-palette="noir-monochrome"] .btn-submit-primary:hover:not(:disabled) {
+  background-color: var(--text-primary);
+  opacity: 0.88;
 }
 
 @media (max-width: 1023px) {

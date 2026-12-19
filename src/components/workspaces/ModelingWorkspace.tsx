@@ -223,16 +223,15 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
   );
 
   return (
-    <div className="h-full min-h-0 flex flex-col">
-      <div className="workspace-split-grid">
+    <div className="w-full max-w-[960px] mx-auto flex flex-col gap-4 pb-2">
       <CelebrationBurst
         visible={showCelebration}
         label="Schema Approved"
         sublabel={reviewResult ? `${reviewResult.verdict} · ${reviewResult.score}/100` : 'Dimensional grain verified!'}
       />
-      {/* Left Pane: Problem, Business Context, Requirements, Constraints, 5-Step Guide */}
-      <div className="clay-card workspace-pane text-xs">
-        <div className="workspace-pane-body p-4 space-y-4">
+      {/* Top Card: Problem, Business Context, Requirements, Constraints, 5-Step Guide */}
+      <section className="clay-card p-5 space-y-4 text-xs">
+        <div className="space-y-4">
         <div>
           <div className="flex items-center justify-between text-muted">
             <span className="font-mono font-semibold text-accent">
@@ -413,12 +412,12 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
           />
         </div>
         </div>
-      </div>
+      </section>
 
-      {/* Right Pane: Interactive ER / Dimensional Builder + Export SQL + AI Grading */}
-      <div className="clay-card workspace-pane">
+      {/* Bottom Card: Interactive ER / Dimensional Builder + Export SQL + AI Grading */}
+      <section className="clay-card flex flex-col">
         {/* Controls Toolbar */}
-        <div className="p-3 border-b border-subtle space-y-2.5 shrink-0">
+        <div className="p-3.5 border-b border-subtle space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               <input
@@ -523,7 +522,7 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
           ref={canvasRef}
           onPointerMove={handlePointerMove}
           onPointerUp={() => setDraggingId(null)}
-          className="relative flex-1 min-h-[380px] bg-canvas overflow-auto"
+          className="relative flex-1 min-h-[440px] bg-canvas overflow-auto"
           style={{
             backgroundImage:
               'radial-gradient(circle, rgba(var(--accent-rgb), 0.16) 1px, transparent 1px)',
@@ -686,7 +685,7 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
             )}
           </div>
         )}
-      </div>
+      </section>
 
       {/* Export SQL DDL Modal */}
       {showDdlModal && (
@@ -720,7 +719,6 @@ export const ModelingWorkspace: React.FC<ModelingWorkspaceProps> = ({
           </div>
         </div>
       )}
-      </div>
     </div>
   );
 };

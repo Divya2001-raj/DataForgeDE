@@ -5,11 +5,18 @@ import {
   JobApplicationRecord,
   MockAttemptRecord,
   Question,
+  ShutdownSprintDaySpec,
+  ShutdownSprintState,
   Sm2ReviewItem,
   TrackId,
   UserProgressState,
 } from '../types/platform';
 import { ALL_QUESTIONS } from '../data/questions';
+import {
+  SHUTDOWN_SPRINT_DAYS,
+  getCalibratedDifficultyLabel,
+  getShutdownSprintDayByDate,
+} from '../data/shutdownSprint';
 import { STUDY_PLAN_TASKS, StudyPlanTask, UNIFIED_STUDY_PHASES } from '../data/studyPlan';
 import { TRACKS } from '../data/tracks';
 import {
@@ -49,10 +56,14 @@ interface CalendarViewProps {
   onUpsertCustomEvent: (ev: CustomCalendarEvent) => void;
   onToggleCustomEvent: (eventId: string) => void;
   onDeleteCustomEvent: (eventId: string) => void;
+  shutdownSprint?: ShutdownSprintState;
+  onToggleSprintItem?: (itemId: string) => void;
+  onOpenSprintDay?: (dayNumber: number) => void;
 }
 
 type CalendarDisplayMode = 'month' | 'week' | 'agenda';
 type EventKind =
+  | 'shutdown-sprint'
   | 'study-task'
   | 'activity'
   | 'sm2'
@@ -78,6 +89,7 @@ interface UnifiedCalendarItem {
   jobApp?: JobApplicationRecord;
   customEvent?: CustomCalendarEvent;
   activityEntry?: CalendarActivityEntry;
+  sprintDaySpec?: ShutdownSprintDaySpec;
 }
 
 const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -117,6 +129,11 @@ const KIND_STYLES: Record<
   EventKind,
   { dotColor: string; pillBg: string; label: string }
 > = {
+  'shutdown-sprint': {
+    dotColor: 'var(--accent-primary)',
+    pillBg: 'bg-[var(--accent-soft-bg)] text-accent border-[var(--accent-soft-border)]',
+    label: 'Shutdown Sprint',
+  },
   'study-task': {
     dotColor: '#3B82F6',
     pillBg: 'bg-sky-500/15 text-sky-700 dark:text-sky-300 border-sky-500/30',
@@ -167,8 +184,19 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   onUpsertCustomEvent,
   onToggleCustomEvent,
   onDeleteCustomEvent,
+  shutdownSprint,
+  onToggleSprintItem,
+  onOpenSprintDay,
 }) => {
   const todayIso = useMemo(() => getTodayIso(), []);
+  const sprintCompletedSet = useMemo(
+    () => new Set(shutdownSprint?.completedItemIds || []),
+    [shutdownSprint?.completedItemIds]
+  );
+  const solvedIdSet = useMemo(
+    () => new Set(progress.solvedQuestionIds || []),
+    [progress.solvedQuestionIds]
+  );
   const [displayMode, setDisplayMode] = useState<CalendarDisplayMode>('month');
   const [selectedDate, setSelectedDate] = useState<string>(todayIso);
   const [monthCursor, setMonthCursor] = useState<{ year: number; month: number }>(() => {
@@ -214,6 +242,28 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
 
     const completedTasks = new Set(progress.studyPlanCompletedTaskIds || []);
     let overdueCount = 0;
+
+    // 0) Shutdown Sprint Days (Sat, Dec 19, 2026 – Fri, Jan 1, 2027) synced from dataforge_de_shutdown_sprint_v1
+    if (shutdownSprint) {
+      for (const sDay of SHUTDOWN_SPRINT_DAYS) {
+        const cleared = sDay.items.filter(
+          (item) => sprintCompletedSet.has(item.id) || solvedIdSet.has(item.questionId)
+        ).length;
+        const done = cleared === sDay.items.length;
+        push({
+          id: `sprint-cal-day-${sDay.dayNumber}`,
+          date: sDay.dateIso,
+          kind: 'shutdown-sprint',
+          title: `Day ${String(sDay.dayNumber).padStart(2, '0')} · ${sDay.conceptTitle}`,
+          subtitle: `${sDay.domainTag} · ${cleared} / 9 cleared`,
+          completed: done,
+          badgeLabel: done
+            ? `Day ${String(sDay.dayNumber).padStart(2, '0')} ✓`
+            : `Day ${String(sDay.dayNumber).padStart(2, '0')} · ${cleared}/9`,
+          sprintDaySpec: sDay,
+        });
+      }
+    }
 
     // 1) Study Plan Tasks
     for (const task of horizonTasks) {
@@ -436,6 +486,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     progress.targetInterviewDate,
     questionById,
     todayIso,
+    shutdownSprint,
+    sprintCompletedSet,
+    solvedIdSet,
   ]);
 
   // Build 42-day Month Grid (Monday-start 6x7)
@@ -867,10 +920,25 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                   const hasOverdue = dayItems.some((it) => it.overdue);
                   const uniqueKinds = Array.from(new Set(dayItems.map((it) => it.kind)));
 
+                  const sprintDay = shutdownSprint ? getShutdownSprintDayByDate(cell.iso) : null;
+                  const sprintCleared = sprintDay
+                    ? sprintDay.items.filter(
+                        (item) =>
+                          sprintCompletedSet.has(item.id) || solvedIdSet.has(item.questionId)
+                      ).length
+                    : 0;
+                  const sprintAllDone = sprintDay ? sprintCleared === sprintDay.items.length : false;
+                  const sprintIsActive =
+                    Boolean(sprintDay && shutdownSprint?.activeDay === sprintDay.dayNumber);
+                  const cellTooltip = sprintDay
+                    ? `Day ${String(sprintDay.dayNumber).padStart(2, '0')}: ${sprintDay.conceptTitle} · ${sprintDay.domainTag} (${sprintCleared}/9)`
+                    : undefined;
+
                   return (
                     <button
                       key={cell.iso}
                       type="button"
+                      title={cellTooltip}
                       onClick={() => setSelectedDate(cell.iso)}
                       className={`min-h-[76px] sm:min-h-[86px] rounded-2xl p-1.5 sm:p-2 text-left flex flex-col justify-between transition-all cursor-pointer border ${
                         isSelected
@@ -895,6 +963,25 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                           {cell.dayNum}
                         </span>
                         <span className="flex items-center gap-0.5">
+                          {sprintDay && (
+                            <span
+                              title={cellTooltip}
+                              className={`inline-flex items-center justify-center rounded-full ${
+                                sprintAllDone
+                                  ? 'w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400'
+                                  : sprintIsActive || isToday
+                                  ? 'w-2.5 h-2.5'
+                                  : 'w-2 h-2 bg-muted/45'
+                              }`}
+                              style={
+                                !sprintAllDone && (sprintIsActive || isToday)
+                                  ? { backgroundColor: 'var(--accent-primary)' }
+                                  : undefined
+                              }
+                            >
+                              {sprintAllDone && <CheckCircle2 className="w-3.5 h-3.5" />}
+                            </span>
+                          )}
                           {hasOverdue && (
                             <span
                               title="Has overdue items"
@@ -913,15 +1000,33 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       </div>
 
                       <div className="space-y-1 mt-1">
-                        {/* First compact event pill preview on sm+ */}
-                        {dayItems.slice(0, 1).map((ev) => (
+                        {sprintDay ? (
                           <div
-                            key={ev.id}
-                            className="hidden sm:block truncate px-1.5 py-0.5 rounded-md text-[9.5px] font-semibold bg-card/80 text-primary border border-subtle"
+                            className={`hidden sm:flex items-center justify-between gap-1 px-1.5 py-0.5 rounded-md text-[9.5px] font-bold border ${
+                              sprintAllDone
+                                ? 'badge-easy'
+                                : sprintIsActive || isToday
+                                ? 'bg-[var(--accent-soft-bg)] border-[var(--accent-soft-border)] text-accent'
+                                : 'bg-card/85 border-subtle text-primary'
+                            }`}
                           >
-                            {ev.title}
+                            <span className="truncate">
+                              D{String(sprintDay.dayNumber).padStart(2, '0')}
+                            </span>
+                            <span className="font-mono tabular-nums shrink-0">
+                              {sprintCleared}/9
+                            </span>
                           </div>
-                        ))}
+                        ) : (
+                          dayItems.slice(0, 1).map((ev) => (
+                            <div
+                              key={ev.id}
+                              className="hidden sm:block truncate px-1.5 py-0.5 rounded-md text-[9.5px] font-semibold bg-card/80 text-primary border border-subtle"
+                            >
+                              {ev.title}
+                            </div>
+                          ))
+                        )}
                         {/* Color-coded kind dots */}
                         <div className="flex flex-wrap items-center gap-1">
                           {uniqueKinds.slice(0, 5).map((kind) => (
@@ -1141,6 +1246,97 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
               <span>{showAddForm ? 'Close' : 'Log Goal'}</span>
             </button>
           </div>
+
+          {/* Synced Shutdown Sprint Card inside Day Drawer for Dec 19, 2026 – Jan 1, 2027 */}
+          {(() => {
+            const sDay = shutdownSprint ? getShutdownSprintDayByDate(selectedDate) : null;
+            if (!sDay) return null;
+            const sCleared = sDay.items.filter(
+              (item) => sprintCompletedSet.has(item.id) || solvedIdSet.has(item.questionId)
+            ).length;
+            return (
+              <div
+                className="rounded-2xl border p-3 space-y-2.5 text-xs"
+                style={{
+                  backgroundColor: 'var(--accent-soft-bg)',
+                  borderColor: 'var(--accent-soft-border)',
+                }}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono text-[10.5px] font-extrabold text-accent">
+                        Day {String(sDay.dayNumber).padStart(2, '0')} · Shutdown Sprint
+                      </span>
+                      <span className="font-mono text-[10.5px] font-bold text-primary tabular-nums">
+                        {sCleared}/9
+                      </span>
+                    </div>
+                    <div className="font-bold text-primary leading-snug mt-0.5">
+                      {sDay.conceptTitle}
+                    </div>
+                    <div className="text-[11px] text-muted">{sDay.domainTag}</div>
+                  </div>
+                  {onOpenSprintDay && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenSprintDay(sDay.dayNumber)}
+                      className="btn-submit-primary px-2.5 py-1 rounded-full text-[10.5px] font-bold whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      Open Day {String(sDay.dayNumber).padStart(2, '0')}
+                    </button>
+                  )}
+                </div>
+
+                <div className="space-y-1 max-h-[260px] overflow-y-auto pr-0.5">
+                  {sDay.items.map((item) => {
+                    const q = questionById.get(item.questionId);
+                    const done =
+                      sprintCompletedSet.has(item.id) || (q ? solvedIdSet.has(q.id) : false);
+                    const diffLabel = getCalibratedDifficultyLabel(item.slotType, q?.difficulty);
+                    return (
+                      <div
+                        key={item.id}
+                        className="rounded-xl bg-card border border-subtle px-2.5 py-1.5 flex items-center justify-between gap-2"
+                      >
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          {onToggleSprintItem && (
+                            <input
+                              type="checkbox"
+                              checked={done}
+                              onChange={() => onToggleSprintItem(item.id)}
+                              aria-label={`Mark Day ${sDay.dayNumber} ${item.slotLabel} complete`}
+                              className="w-3.5 h-3.5 accent-[var(--accent-primary)] shrink-0 cursor-pointer"
+                            />
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (onOpenSprintDay) onOpenSprintDay(sDay.dayNumber);
+                              if (q) onOpenQuestion(q);
+                            }}
+                            title={q?.title || item.quickNote}
+                            className="min-w-0 flex-1 text-left cursor-pointer group"
+                          >
+                            <div className="text-[10px] font-bold text-accent">
+                              {item.slotLabel} · {diffLabel}
+                            </div>
+                            <div
+                              className={`text-[11px] font-semibold truncate group-hover:text-accent ${
+                                done ? 'line-through text-muted' : 'text-primary'
+                              }`}
+                            >
+                              {q ? q.title : item.quickNote}
+                            </div>
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* + Log Custom Goal / Interview / Reminder Form */}
           {showAddForm && (

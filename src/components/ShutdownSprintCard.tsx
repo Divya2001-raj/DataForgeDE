@@ -12,10 +12,9 @@ import {
 import { ALL_QUESTIONS } from '../data/questions';
 import {
   SHUTDOWN_SPRINT_DAYS,
-  SHUTDOWN_SPRINT_END_ISO,
-  SHUTDOWN_SPRINT_START_ISO,
   TOTAL_SHUTDOWN_SPRINT_DAYS,
   TOTAL_SHUTDOWN_SPRINT_ITEMS,
+  getCalibratedDifficultyLabel,
   getShutdownSprintDay,
 } from '../data/shutdownSprint';
 import {
@@ -23,7 +22,6 @@ import {
   ShutdownSprintItemSpec,
   ShutdownSprintState,
 } from '../types/platform';
-import { getTodayIso } from '../utils/storage';
 import { renderCleanText } from './CleanFormattedText';
 
 interface ShutdownSprintCardProps {
@@ -36,25 +34,6 @@ interface ShutdownSprintCardProps {
   onStartTimedMock?: () => void;
   onOpenMistakeVault?: () => void;
   onOpenCarlBank?: () => void;
-}
-
-function getDaysRemainingLabel(todayIso: string): string {
-  const todayMs = new Date(`${todayIso}T00:00:00`).getTime();
-  const startMs = new Date(`${SHUTDOWN_SPRINT_START_ISO}T00:00:00`).getTime();
-  const endMs = new Date(`${SHUTDOWN_SPRINT_END_ISO}T00:00:00`).getTime();
-  const dayMs = 1000 * 60 * 60 * 24;
-
-  if (todayMs < startMs) {
-    const daysToStart = Math.round((startMs - todayMs) / dayMs);
-    return daysToStart === 1
-      ? 'Starts Tomorrow (Sat, Dec 19) · 14 Days Left'
-      : `Starts in ${daysToStart}d · 14-Day Window`;
-  }
-  if (todayMs <= endMs) {
-    const remaining = Math.max(1, Math.round((endMs - todayMs) / dayMs) + 1);
-    return `${remaining} ${remaining === 1 ? 'Day' : 'Days'} Remaining`;
-  }
-  return 'Sprint Window Complete · Review Mode';
 }
 
 export const ShutdownSprintCard: React.FC<ShutdownSprintCardProps> = ({
@@ -85,6 +64,16 @@ export const ShutdownSprintCard: React.FC<ShutdownSprintCardProps> = ({
     [sprintState.activeDay]
   );
 
+  const daysCompletedCount = useMemo(
+    () =>
+      SHUTDOWN_SPRINT_DAYS.filter((day) =>
+        day.items.every(
+          (item) => completedSet.has(item.id) || solvedSet.has(item.questionId)
+        )
+      ).length,
+    [completedSet, solvedSet]
+  );
+
   const totalCleared = useMemo(() => {
     let count = 0;
     for (const day of SHUTDOWN_SPRINT_DAYS) {
@@ -97,8 +86,6 @@ export const ShutdownSprintCard: React.FC<ShutdownSprintCardProps> = ({
     return count;
   }, [completedSet, solvedSet]);
 
-  const overallPct = Math.round((totalCleared / TOTAL_SHUTDOWN_SPRINT_ITEMS) * 100);
-
   const activeDayCleared = useMemo(
     () =>
       activeDaySpec.items.filter(
@@ -106,6 +93,9 @@ export const ShutdownSprintCard: React.FC<ShutdownSprintCardProps> = ({
       ).length,
     [activeDaySpec, completedSet, solvedSet]
   );
+
+  const activeDayPct = Math.round((activeDayCleared / activeDaySpec.items.length) * 100);
+  const overallPct = Math.round((totalCleared / TOTAL_SHUTDOWN_SPRINT_ITEMS) * 100);
 
   const nextUncompletedItem: ShutdownSprintItemSpec = useMemo(() => {
     const inActiveDay = activeDaySpec.items.find(
@@ -121,11 +111,15 @@ export const ShutdownSprintCard: React.FC<ShutdownSprintCardProps> = ({
     return activeDaySpec.items[0];
   }, [activeDaySpec, completedSet, solvedSet]);
 
-  const handleResumeLoop = () => {
-    const targetQ = questionById.get(nextUncompletedItem.questionId);
+  const handlePrimaryCta = () => {
+    const targetItem =
+      activeDaySpec.items.find(
+        (item) => !completedSet.has(item.id) && !solvedSet.has(item.questionId)
+      ) || nextUncompletedItem;
+    const targetQ = questionById.get(targetItem.questionId);
     if (targetQ) {
-      if (nextUncompletedItem.dayNumber !== sprintState.activeDay) {
-        onChangeActiveDay(nextUncompletedItem.dayNumber);
+      if (targetItem.dayNumber !== sprintState.activeDay) {
+        onChangeActiveDay(targetItem.dayNumber);
       }
       onOpenQuestion(targetQ, 'solve');
     } else {
@@ -133,8 +127,13 @@ export const ShutdownSprintCard: React.FC<ShutdownSprintCardProps> = ({
     }
   };
 
-  const todayIso = getTodayIso();
-  const countdownText = getDaysRemainingLabel(todayIso);
+  const dayPadded = String(activeDaySpec.dayNumber).padStart(2, '0');
+  const primaryLabel =
+    activeDayCleared === 0
+      ? `Start Day ${dayPadded}`
+      : activeDayCleared < activeDaySpec.items.length
+      ? `Resume Day ${activeDaySpec.dayNumber}`
+      : `Review Day ${activeDaySpec.dayNumber}`;
 
   return (
     <section
@@ -153,20 +152,21 @@ export const ShutdownSprintCard: React.FC<ShutdownSprintCardProps> = ({
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11.5px] text-muted">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11.5px] text-muted">
             <span className="inline-flex items-center gap-1.5 font-semibold text-primary tabular-nums">
               <Calendar className="w-3.5 h-3.5 text-accent shrink-0" />
-              Day {activeDaySpec.dayNumber} of {TOTAL_SHUTDOWN_SPRINT_DAYS} ·{' '}
-              {activeDaySpec.dateLabel}
+              Day {activeDaySpec.dayNumber} of {TOTAL_SHUTDOWN_SPRINT_DAYS} · Ends Jan 1
             </span>
             <span aria-hidden="true">·</span>
-            <span className="font-medium tabular-nums">{countdownText}</span>
+            <span className="font-medium text-primary/80">
+              {activeDaySpec.dateLabel}
+            </span>
             {sprintState.streakDays > 0 && (
               <>
                 <span aria-hidden="true">·</span>
                 <span className="inline-flex items-center gap-1 font-bold text-accent tabular-nums">
                   <Flame className="w-3.5 h-3.5 shrink-0" />
-                  {sprintState.streakDays}d sprint streak
+                  {sprintState.streakDays}d streak
                 </span>
               </>
             )}
@@ -186,7 +186,7 @@ export const ShutdownSprintCard: React.FC<ShutdownSprintCardProps> = ({
               <ChevronLeft className="w-3.5 h-3.5" />
             </button>
             <span className="px-1.5 text-[11px] font-mono font-bold text-primary tabular-nums whitespace-nowrap">
-              Day {String(activeDaySpec.dayNumber).padStart(2, '0')}
+              Day {dayPadded}
             </span>
             <button
               type="button"
@@ -202,11 +202,11 @@ export const ShutdownSprintCard: React.FC<ShutdownSprintCardProps> = ({
 
           <button
             type="button"
-            onClick={handleResumeLoop}
-            className="clay-btn-coral px-3.5 py-2 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={handlePrimaryCta}
+            className="btn-submit-primary px-3.5 py-2 rounded-full text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Play className="w-3.5 h-3.5 fill-current" />
-            <span>Resume Today's Loop</span>
+            <span>{primaryLabel}</span>
           </button>
 
           <button
@@ -215,8 +215,7 @@ export const ShutdownSprintCard: React.FC<ShutdownSprintCardProps> = ({
             className="clay-pill px-3.5 py-2 text-xs font-bold text-primary hover:text-accent inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Layers className="w-3.5 h-3.5 text-accent" />
-            <span>View Full Sprint</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <span>Full Sprint Topics →</span>
           </button>
         </div>
       </div>
@@ -228,21 +227,15 @@ export const ShutdownSprintCard: React.FC<ShutdownSprintCardProps> = ({
             <span className="font-bold text-primary">
               {renderCleanText(activeDaySpec.conceptTitle)}
             </span>
-            <span className="text-muted" aria-hidden="true">
-              ·
-            </span>
-            <span className="font-semibold text-accent">
-              {renderCleanText(activeDaySpec.domainTag)}
-            </span>
             <span className="hidden sm:inline text-muted" aria-hidden="true">
               ·
             </span>
             <span className="hidden sm:inline text-muted">
-              {renderCleanText(activeDaySpec.phaseNote)}
+              {totalCleared} / {TOTAL_SHUTDOWN_SPRINT_ITEMS} total ({overallPct}%)
             </span>
           </div>
           <div className="font-mono font-bold text-primary tabular-nums whitespace-nowrap">
-            {totalCleared} / {TOTAL_SHUTDOWN_SPRINT_ITEMS} items cleared ({overallPct}%)
+            {activeDayCleared} / 9 today · {daysCompletedCount} / {TOTAL_SHUTDOWN_SPRINT_DAYS} days
           </div>
         </div>
 
@@ -250,40 +243,62 @@ export const ShutdownSprintCard: React.FC<ShutdownSprintCardProps> = ({
           <div
             className="h-full rounded-full transition-all duration-300"
             style={{
-              width: `${Math.max(totalCleared > 0 ? 2 : 0, overallPct)}%`,
+              width: `${Math.max(activeDayCleared > 0 ? 4 : overallPct > 0 ? 2 : 0, activeDayPct)}%`,
               backgroundColor: 'var(--accent-primary)',
             }}
           />
         </div>
       </div>
 
-      {/* Active Day 9-Item Checklist Strip (Interdependent Loop) */}
+      {/* Active Day 9-Item Loop Grid */}
       <div className="clay-inset p-3.5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[11px] font-extrabold uppercase tracking-wider text-muted">
-            {activeDaySpec.dateLabel} · 9-Item Interdependent Loop
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-muted">
+              Day {dayPadded} · 9-Item Loop
+            </span>
+            <span
+              className="px-2.5 py-0.5 rounded-full border text-[10.5px] font-bold text-accent"
+              style={{
+                backgroundColor: 'var(--accent-soft-bg)',
+                borderColor: 'var(--accent-soft-border)',
+              }}
+            >
+              Domain: {renderCleanText(activeDaySpec.domainTag)}
+            </span>
+          </div>
           <span className="text-[11px] font-mono font-bold text-primary tabular-nums">
-            {activeDayCleared} / 9 cleared today
+            {activeDayCleared} / 9 cleared
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
           {activeDaySpec.items.map((item) => {
             const q = questionById.get(item.questionId);
             const isChecked =
               completedSet.has(item.id) || (q ? solvedSet.has(q.id) : false);
             const isNextUp = nextUncompletedItem.id === item.id && !isChecked;
+            const fullTitle = q ? renderCleanText(q.title) : renderCleanText(item.quickNote);
+            const rawTitleText = q ? q.title : item.quickNote;
+            const diffLabel = getCalibratedDifficultyLabel(item.slotType, q?.difficulty);
 
             return (
               <div
                 key={item.id}
-                className={`rounded-xl border px-3 py-2 flex items-start gap-2.5 transition-colors ${
+                style={
+                  isNextUp
+                    ? {
+                        borderColor: 'var(--accent-primary)',
+                        backgroundColor: 'var(--accent-soft-bg)',
+                      }
+                    : undefined
+                }
+                className={`rounded-xl border px-3 py-2.5 flex items-start gap-2.5 transition-colors ${
                   isChecked
-                    ? 'bg-card/60 border-subtle opacity-85'
+                    ? 'bg-card/65 border-subtle opacity-85'
                     : isNextUp
-                    ? 'bg-card border-accent/45'
-                    : 'bg-card border-subtle hover:border-accent/35'
+                    ? 'border-[1.5px]'
+                    : 'bg-card border-subtle hover:border-accent/40'
                 }`}
               >
                 <button
@@ -292,46 +307,59 @@ export const ShutdownSprintCard: React.FC<ShutdownSprintCardProps> = ({
                   aria-checked={isChecked}
                   aria-label={`Mark ${item.slotLabel} complete`}
                   onClick={() => onToggleItem(item.id)}
-                  className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center shrink-0 border transition-colors cursor-pointer ${
+                  style={
                     isChecked
-                      ? 'bg-accent border-accent text-accent-contrast'
-                      : 'bg-elevated border-subtle hover:border-accent'
+                      ? {
+                          backgroundColor: 'var(--accent-primary)',
+                          color: 'var(--accent-text-on-primary)',
+                          borderColor: 'transparent',
+                        }
+                      : undefined
+                  }
+                  className={`mt-0.5 w-4 h-4 rounded flex items-center justify-center shrink-0 border transition-colors cursor-pointer ${
+                    isChecked ? '' : 'bg-elevated border-subtle hover:border-accent'
                   }`}
                 >
-                  {isChecked && <Check className="w-3 h-3 stroke-[2.5]" />}
+                  {isChecked && <Check className="w-3 h-3 stroke-[2.75]" />}
                 </button>
 
                 <button
                   type="button"
+                  title={rawTitleText}
                   onClick={() => {
                     if (q) onOpenQuestion(q, 'solve');
                   }}
-                  className="min-w-0 flex-1 text-left space-y-0.5 cursor-pointer group"
+                  className="min-w-0 flex-1 text-left space-y-1 cursor-pointer group"
                 >
                   <div className="flex items-center justify-between gap-1.5">
                     <span className="text-[10.5px] font-bold text-accent truncate">
                       {item.slotIndex}. {item.slotLabel}
                     </span>
-                    {q && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      {isNextUp && (
+                        <span className="btn-submit-primary px-1.5 py-0.5 rounded-full text-[9.5px] font-extrabold uppercase tracking-wide">
+                          Next
+                        </span>
+                      )}
                       <span
-                        className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
-                          q.difficulty === 'Easy'
+                        className={`text-[9.5px] font-bold px-1.5 py-0.5 rounded ${
+                          diffLabel === 'Easy' || diffLabel === 'Foundation'
                             ? 'badge-easy'
-                            : q.difficulty === 'Medium'
+                            : diffLabel === 'Medium'
                             ? 'badge-medium'
                             : 'badge-hard'
                         }`}
                       >
-                        {q.difficulty}
+                        {diffLabel}
                       </span>
-                    )}
+                    </div>
                   </div>
                   <div
-                    className={`text-[11.5px] font-semibold leading-snug line-clamp-1 group-hover:text-accent transition-colors ${
+                    className={`text-[11.5px] font-semibold leading-snug line-clamp-2 group-hover:text-accent transition-colors ${
                       isChecked ? 'line-through text-muted' : 'text-primary'
                     }`}
                   >
-                    {q ? renderCleanText(q.title) : renderCleanText(item.quickNote)}
+                    {fullTitle}
                   </div>
                 </button>
               </div>
@@ -339,10 +367,14 @@ export const ShutdownSprintCard: React.FC<ShutdownSprintCardProps> = ({
           })}
         </div>
 
-        {(activeDaySpec.dayNumber === 13 || activeDaySpec.dayNumber === 14) && (
-          <div className="pt-1 border-t border-subtle/60 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        {(activeDaySpec.dayNumber === 5 ||
+          activeDaySpec.dayNumber === 13 ||
+          activeDaySpec.dayNumber === 14) && (
+          <div className="pt-2 border-t border-subtle/60 flex flex-wrap items-center justify-between gap-2 text-[11px]">
             <span className="text-muted font-medium">
-              {activeDaySpec.dayNumber === 13
+              {activeDaySpec.dayNumber === 5
+                ? 'Mid-Sprint Checkpoint:'
+                : activeDaySpec.dayNumber === 13
                 ? 'Simulation & Behavioral Tools:'
                 : 'Vault Sweep & Calibration Tools:'}
             </span>
@@ -356,7 +388,7 @@ export const ShutdownSprintCard: React.FC<ShutdownSprintCardProps> = ({
                   Launch 45-Min Timed Mock
                 </button>
               )}
-              {onOpenCarlBank && (
+              {activeDaySpec.dayNumber === 13 && onOpenCarlBank && (
                 <button
                   type="button"
                   onClick={onOpenCarlBank}
@@ -369,9 +401,10 @@ export const ShutdownSprintCard: React.FC<ShutdownSprintCardProps> = ({
                 <button
                   type="button"
                   onClick={onOpenMistakeVault}
-                  className="clay-pill px-2.5 py-1 text-[11px] font-bold text-primary hover:text-accent whitespace-nowrap shrink-0 cursor-pointer"
+                  className="clay-pill px-2.5 py-1 text-[11px] font-bold text-primary hover:text-accent whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1"
                 >
-                  Open Mistake Vault
+                  <span>Open Mistake Vault</span>
+                  <ArrowRight className="w-3 h-3" />
                 </button>
               )}
             </div>

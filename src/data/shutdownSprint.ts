@@ -13,7 +13,7 @@ export const TOTAL_SHUTDOWN_SPRINT_ITEMS =
 
 const SLOT_LABELS: Record<ShutdownSprintSlotType, string> = {
   'de-concept': 'DE Concept',
-  'sql-1': 'SQL #1 (Easy Warm-Up)',
+  'sql-1': 'SQL #1 (Easy)',
   'sql-2': 'SQL #2 (Edge Cases)',
   python: 'Python',
   dsa: 'DSA',
@@ -22,6 +22,106 @@ const SLOT_LABELS: Record<ShutdownSprintSlotType, string> = {
   sysdesign: 'System Design',
   wildcard: 'Wildcard',
 };
+
+export interface ShutdownSprintTopicArea {
+  slotType: ShutdownSprintSlotType;
+  label: string;
+  shortLabel: string;
+  description: string;
+}
+
+export const SHUTDOWN_SPRINT_TOPIC_AREAS: ShutdownSprintTopicArea[] = [
+  {
+    slotType: 'de-concept',
+    label: 'DE Concept',
+    shortLabel: 'DE Concept',
+    description: 'Core distributed systems, storage layout, CDC, and execution mechanics.',
+  },
+  {
+    slotType: 'sql-1',
+    label: 'SQL #1 (Easy)',
+    shortLabel: 'SQL #1',
+    description: 'Approachable 1-concept warm-up on 1–2 clean tables.',
+  },
+  {
+    slotType: 'sql-2',
+    label: 'SQL #2 (Edge Cases)',
+    shortLabel: 'SQL #2',
+    description: 'Production edge cases: NULLs, ties, gaps-and-islands, late arrivals.',
+  },
+  {
+    slotType: 'python',
+    label: 'Python',
+    shortLabel: 'Python',
+    description: 'Generators, streaming transforms, DQ assertions, and ETL debugging.',
+  },
+  {
+    slotType: 'dsa',
+    label: 'DSA',
+    shortLabel: 'DSA',
+    description: 'Hash sets, heaps, sliding windows, intervals, and DAG topological sort.',
+  },
+  {
+    slotType: 'pyspark',
+    label: 'PySpark',
+    shortLabel: 'PySpark',
+    description: 'Windows, watermarks, salting, AQE, Delta merges, and shuffle tuning.',
+  },
+  {
+    slotType: 'modeling',
+    label: 'Data Modeling',
+    shortLabel: 'Modeling',
+    description: 'Dimensional grain, star schemas, SCD Type 2, and snapshot facts.',
+  },
+  {
+    slotType: 'sysdesign',
+    label: 'System Design',
+    shortLabel: 'Sys Design',
+    description: 'End-to-end streaming, batch, Lakehouse, and RAG architectures.',
+  },
+  {
+    slotType: 'wildcard',
+    label: 'Wildcard',
+    shortLabel: 'Wildcard',
+    description: 'dbt, Data Quality, H3, Snowflake, Databricks, Spark UI, CI/CD, AI/RAG & CARL.',
+  },
+];
+
+export type SprintChainStageId =
+  | 'de-concept'
+  | 'sql'
+  | 'python'
+  | 'dsa'
+  | 'pyspark'
+  | 'modeling'
+  | 'sysdesign'
+  | 'wildcard';
+
+export interface SprintChainStage {
+  id: SprintChainStageId;
+  label: string;
+  slotTypes: ShutdownSprintSlotType[];
+}
+
+export const SHUTDOWN_SPRINT_CHAIN_STAGES: SprintChainStage[] = [
+  { id: 'de-concept', label: 'DE Concept', slotTypes: ['de-concept'] },
+  { id: 'sql', label: 'SQL', slotTypes: ['sql-1', 'sql-2'] },
+  { id: 'python', label: 'Python', slotTypes: ['python'] },
+  { id: 'dsa', label: 'DSA', slotTypes: ['dsa'] },
+  { id: 'pyspark', label: 'PySpark', slotTypes: ['pyspark'] },
+  { id: 'modeling', label: 'Data Modeling', slotTypes: ['modeling'] },
+  { id: 'sysdesign', label: 'System Design', slotTypes: ['sysdesign'] },
+  { id: 'wildcard', label: 'Wildcard', slotTypes: ['wildcard'] },
+];
+
+export function getCalibratedDifficultyLabel(
+  slotType: ShutdownSprintSlotType,
+  rawDifficulty?: string
+): string {
+  if (slotType === 'de-concept') return 'Foundation';
+  if (slotType === 'sql-1') return 'Easy';
+  return rawDifficulty || 'Medium';
+}
 
 interface DaySeed {
   dayNumber: number;
@@ -57,7 +157,7 @@ const DAY_SEEDS: DaySeed[] = [
       { slotType: 'pyspark', questionId: 'pyspark-002', quickNote: 'Window.partitionBy vs dropDuplicates' },
       { slotType: 'modeling', questionId: 'modeling-106', quickNote: 'Core store orders & customers star grain' },
       { slotType: 'sysdesign', questionId: 'sysdesign-007', quickNote: 'Oversell-safe reservation & exactly-once sink' },
-      { slotType: 'wildcard', questionId: 'databricks-016', quickNote: 'Idempotent Delta MERGE INTO partition pruning' },
+      { slotType: 'wildcard', questionId: 'dataops-005', quickNote: 'dbt Incremental MERGE + Slim CI / Unit Testing (pytest/chispa)' },
     ],
   },
   {
@@ -77,7 +177,7 @@ const DAY_SEEDS: DaySeed[] = [
       { slotType: 'pyspark', questionId: 'pyspark-103', quickNote: 'Null-safe key filtering before Spark joins' },
       { slotType: 'modeling', questionId: 'modeling-006', quickNote: 'Double-entry ledger & balance snapshot grain' },
       { slotType: 'sysdesign', questionId: 'sysdesign-012', quickNote: 'Double-entry settlement reconciliation pipeline' },
-      { slotType: 'wildcard', questionId: 'sql-206', quickNote: 'Fast predicate filtering & NULL threshold guard' },
+      { slotType: 'wildcard', questionId: 'concepts-099', quickNote: 'Data Quality & Contracts (completeness, uniqueness, integrity)' },
     ],
   },
   {
@@ -97,7 +197,7 @@ const DAY_SEEDS: DaySeed[] = [
       { slotType: 'pyspark', questionId: 'pyspark-005', quickNote: 'Structured Streaming watermark + dropDuplicates' },
       { slotType: 'modeling', questionId: 'modeling-107', quickNote: 'City trips & driver star schema warm-up' },
       { slotType: 'sysdesign', questionId: 'sysdesign-002', quickNote: 'Real-time rider-driver matching telemetry' },
-      { slotType: 'wildcard', questionId: 'geospatial-001', quickNote: 'H3 hexagonal grid surge aggregation' },
+      { slotType: 'wildcard', questionId: 'geospatial-001', quickNote: 'Geospatial Indexing: S2 vs H3 hexagon grids vs polygon joins' },
     ],
   },
   {
@@ -117,7 +217,7 @@ const DAY_SEEDS: DaySeed[] = [
       { slotType: 'pyspark', questionId: 'pyspark-101', quickNote: 'Filter status and group-sum PySpark warm-up' },
       { slotType: 'modeling', questionId: 'modeling-002', quickNote: 'Accumulating snapshot order milestones' },
       { slotType: 'sysdesign', questionId: 'sysdesign-011', quickNote: 'Streaming AB experimentation metric pipeline' },
-      { slotType: 'wildcard', questionId: 'neetcode-sql-011', quickNote: 'Cumulative daily running total with partition reset' },
+      { slotType: 'wildcard', questionId: 'snowflake-002', quickNote: 'Snowflake Internals: Dynamic Tables, Materialized Views, Streams & Tasks' },
     ],
   },
   {
@@ -137,7 +237,7 @@ const DAY_SEEDS: DaySeed[] = [
       { slotType: 'pyspark', questionId: 'pyspark-013', quickNote: 'Stateful session windowing in Spark Streaming' },
       { slotType: 'modeling', questionId: 'modeling-010', quickNote: 'Playback sessions & catalog conformed model' },
       { slotType: 'sysdesign', questionId: 'sysdesign-001', quickNote: 'Real-time video view counter at YouTube scale' },
-      { slotType: 'wildcard', questionId: 'sql-007', quickNote: 'Consecutive active streak gaps-and-islands' },
+      { slotType: 'wildcard', questionId: 'sql-007', quickNote: 'Mistake Vault Sweep: re-solve top 3 traps from Days 1–4', actionType: 'mistake-vault' },
     ],
   },
   {
@@ -157,7 +257,7 @@ const DAY_SEEDS: DaySeed[] = [
       { slotType: 'pyspark', questionId: 'pyspark-009', quickNote: 'Incremental Delta SCD2 merge pipeline' },
       { slotType: 'modeling', questionId: 'modeling-004', quickNote: 'Bi-temporal SaaS MRR, upgrades & churn model' },
       { slotType: 'sysdesign', questionId: 'sysdesign-004', quickNote: 'Exactly-once Debezium CDC to Iceberg/BigQuery' },
-      { slotType: 'wildcard', questionId: 'dataops-008', quickNote: 'dbt Snapshots handling late hard deletes' },
+      { slotType: 'wildcard', questionId: 'pyspark-080', quickNote: 'Databricks Deep Dive: Unity Catalog, Liquid Clustering, Photon, Time Travel' },
     ],
   },
   {
@@ -177,7 +277,7 @@ const DAY_SEEDS: DaySeed[] = [
       { slotType: 'pyspark', questionId: 'pyspark-001', quickNote: 'Dynamic salting & broadcast skew mitigation' },
       { slotType: 'modeling', questionId: 'modeling-005', quickNote: 'Impressions, clicks & attribution bridge model' },
       { slotType: 'sysdesign', questionId: 'sysdesign-003', quickNote: '1M QPS click attribution & bot filtering' },
-      { slotType: 'wildcard', questionId: 'pyspark-014', quickNote: 'Isolating NULL-key skew before sort-merge join' },
+      { slotType: 'wildcard', questionId: 'pyspark-020', quickNote: 'Spark UI Diagnostics: DAG/Stage reading, shuffle spill, OOM fixes' },
     ],
   },
   {
@@ -197,7 +297,7 @@ const DAY_SEEDS: DaySeed[] = [
       { slotType: 'pyspark', questionId: 'pyspark-007', quickNote: 'Coalesce, repartition & maxRecordsPerFile' },
       { slotType: 'modeling', questionId: 'modeling-026', quickNote: 'IoT 15-min rollup star schema to daily mart' },
       { slotType: 'sysdesign', questionId: 'sysdesign-010', quickNote: 'IoT car telemetry handling offline reconnect bursts' },
-      { slotType: 'wildcard', questionId: 'geospatial-013', quickNote: 'Compacting 100TB/day append-only GPS logs' },
+      { slotType: 'wildcard', questionId: 'snowflake-010', quickNote: 'Snowflake Security, Governance & FinOps (RBAC, PII masking, policies)' },
     ],
   },
   {
@@ -217,7 +317,7 @@ const DAY_SEEDS: DaySeed[] = [
       { slotType: 'pyspark', questionId: 'pyspark-016', quickNote: 'Dynamic Partition Pruning (DPP) over Parquet' },
       { slotType: 'modeling', questionId: 'modeling-009', quickNote: 'Semi-additive supply chain inventory snapshot' },
       { slotType: 'sysdesign', questionId: 'sysdesign-019', quickNote: 'Self-healing 90-day GCS/Kafka replay architecture' },
-      { slotType: 'wildcard', questionId: 'dataops-002', quickNote: 'Airflow dynamic task mapping (.expand) backfills' },
+      { slotType: 'wildcard', questionId: 'cloud-025', quickNote: 'CI/CD & Production Engineering: Airflow DAGs, GitHub Actions, Terraform IaC' },
     ],
   },
   {
@@ -237,7 +337,7 @@ const DAY_SEEDS: DaySeed[] = [
       { slotType: 'pyspark', questionId: 'pyspark-006', quickNote: 'Vectorized Pandas Arrow UDF (applyInPandas)' },
       { slotType: 'modeling', questionId: 'modeling-027', quickNote: 'LLM token usage, RAG citations & eval star schema' },
       { slotType: 'sysdesign', questionId: 'genai-001', quickNote: 'Multi-tenant hybrid RAG platform on GCP' },
-      { slotType: 'wildcard', questionId: 'python-052', quickNote: 'Compute Precision, Recall & MRR@K for RAG eval' },
+      { slotType: 'wildcard', questionId: 'genai-002', quickNote: 'AI/LLM Agent Workflows: chunking, embeddings, hybrid retrieval & stories' },
     ],
   },
   {
@@ -352,6 +452,15 @@ export function getShutdownSprintDay(dayNumber: number): ShutdownSprintDaySpec {
   );
 }
 
+export function getShutdownSprintDayByDate(dateIso: string): ShutdownSprintDaySpec | null {
+  return SHUTDOWN_SPRINT_DAYS.find((d) => d.dateIso === dateIso) || null;
+}
+
 export function findSprintItemsByQuestionId(questionId: string): ShutdownSprintItemSpec[] {
   return ALL_SHUTDOWN_SPRINT_ITEMS.filter((item) => item.questionId === questionId);
+}
+
+export function resolveStageIdForSlot(slotType: ShutdownSprintSlotType): SprintChainStageId {
+  if (slotType === 'sql-1' || slotType === 'sql-2') return 'sql';
+  return slotType;
 }

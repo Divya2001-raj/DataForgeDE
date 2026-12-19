@@ -199,17 +199,16 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
   );
 
   return (
-    <div className="h-full min-h-0 flex flex-col">
-      <div className="workspace-split-grid">
+    <div className="w-full max-w-[960px] mx-auto flex flex-col gap-4 pb-2">
       <CelebrationBurst
         visible={showCelebration}
         label="Architecture Passed"
         sublabel={reviewResult ? `${reviewResult.verdict} · ${reviewResult.score}/100` : 'Staff-level flow verified!'}
       />
 
-      {/* Left Pane: Scenario, Task, Scale, Estimator, Hints & Follow-Ups */}
-      <div className="clay-card workspace-pane text-xs">
-        <div className="workspace-pane-body p-4 space-y-4">
+      {/* Top Card: Scenario, Task, Scale, Estimator, Hints & Follow-Ups */}
+      <section className="clay-card p-5 space-y-4 text-xs">
+        <div className="space-y-4">
         <div>
           <div className="flex items-center justify-between text-muted">
             <div className="flex items-center gap-1.5">
@@ -384,11 +383,11 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
           />
         </div>
         </div>
-      </div>
+      </section>
 
-      {/* Right Pane: Palette + Canvas + AI Review */}
-      <div className="clay-card workspace-pane">
-        <div className="p-3 border-b border-subtle space-y-2 shrink-0">
+      {/* Bottom Card: Palette + Canvas + AI Review */}
+      <section className="clay-card flex flex-col">
+        <div className="p-3.5 border-b border-subtle space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs font-semibold text-primary">
               Click components to add · Drag to position · Connect arrows
@@ -446,7 +445,7 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
           ref={canvasRef}
           onPointerMove={handleCanvasPointerMove}
           onPointerUp={() => setDraggingId(null)}
-          className="relative flex-1 min-h-[360px] bg-canvas overflow-hidden select-none"
+          className="relative flex-1 min-h-[440px] bg-canvas overflow-hidden select-none"
           style={{
             backgroundImage: 'radial-gradient(circle, rgba(var(--accent-rgb), 0.18) 1px, transparent 1px)',
             backgroundSize: '20px 20px',
@@ -671,8 +670,7 @@ export const ArchitectureWorkspace: React.FC<ArchitectureWorkspaceProps> = ({
             )}
           </div>
         )}
-      </div>
+      </section>
     </div>
-  </div>
   );
 };

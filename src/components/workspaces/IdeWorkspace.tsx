@@ -561,17 +561,20 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
         if (e.code === 'Digit1' || e.key === '1') {
           e.preventDefault();
           setActiveCaseIdx(0);
+          setBenchExpanded(true);
           return;
         }
         if (e.code === 'Digit2' || e.key === '2') {
           e.preventDefault();
           setActiveCaseIdx(1);
+          setBenchExpanded(true);
           return;
         }
         if (e.code === 'Digit3' || e.key === '3') {
           if (actions.testCaseCount >= 3) {
             e.preventDefault();
             setActiveCaseIdx(2);
+            setBenchExpanded(true);
           }
           return;
         }
@@ -634,7 +637,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
     <div
       data-ide-theme={ideCharcoalMode ? 'charcoal' : 'palette'}
       style={ideCharcoalMode ? IDE_CHARCOAL_STYLE : undefined}
-      className={`h-full min-h-0 flex flex-col gap-2.5 lg:pb-[56px] pb-[72px] relative ${
+      className={`h-full min-h-0 flex flex-col gap-2.5 pb-1 relative ${
         ideCharcoalMode
           ? 'rounded-2xl p-3 bg-[#141414] border border-[#2E2E2E]'
           : ''

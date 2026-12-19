@@ -132,24 +132,24 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
   const ioPreview = useMemo(() => buildQuestionIOPreview(question), [question]);
 
   return (
-    <div className="h-full min-h-0 flex flex-col">
-      <div className="workspace-split-grid">
+    <div className="w-full max-w-[960px] mx-auto flex flex-col gap-4 pb-2">
       <CelebrationBurst
         visible={showCelebration}
         label="Staff-Level Answer Logged"
         sublabel="Rubric signals & STAR+L structure verified!"
       />
-      {/* Left Pane: Prompt, Rubric, Probes */}
-      <div className="clay-card workspace-pane text-xs">
-        <div className="px-5 py-3.5 border-b border-subtle space-y-1.5 shrink-0">
-          <div className="flex items-center justify-between text-muted">
+
+      {/* Top Card: Prompt, Goal, Description, Rubric Signals & Follow-Up Probes */}
+      <section className="clay-card p-5 sm:p-6 space-y-4 text-xs">
+        <div className="space-y-2 pb-3 border-b border-subtle">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-muted">
             <span className="font-mono font-semibold text-accent">
               #{String(question.number).padStart(3, '0')} · {question.company}
             </span>
             <div className="flex items-center gap-2">
-              {isSolved && <span className="text-success font-medium">Completed</span>}
+              {isSolved && <span className="text-success font-semibold">Completed</span>}
               <span
-                className={`px-2 py-0.5 rounded-md font-medium ${
+                className={`px-2.5 py-0.5 rounded-full font-semibold ${
                   question.difficulty === 'Easy'
                     ? 'badge-easy'
                     : question.difficulty === 'Medium'
@@ -162,24 +162,23 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
             </div>
           </div>
 
-          <h2 className="text-base font-bold text-primary leading-snug">
+          <h2 className="font-display text-lg font-extrabold text-primary leading-snug">
             {question.title}
           </h2>
-        </div>
 
-        <div className="workspace-pane-body px-5 py-4 space-y-4">
-
-        <div className="flex flex-wrap gap-2">
-          <button
-            onClick={() => onOpenConcept(question.concept)}
-            className="btn-tactile inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-secondary text-accent border border-subtle hover:border-accent"
-          >
-            {question.concept}
-          </button>
+          <div className="flex flex-wrap gap-2 pt-0.5">
+            <button
+              type="button"
+              onClick={() => onOpenConcept(question.concept)}
+              className="btn-tactile inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-medium bg-secondary text-accent border border-subtle hover:border-accent cursor-pointer"
+            >
+              {question.concept}
+            </button>
+          </div>
         </div>
 
         <div
-          className="rounded-xl border px-3 py-2 space-y-0.5"
+          className="rounded-xl border px-3.5 py-2.5 space-y-0.5"
           style={{
             backgroundColor: 'var(--accent-soft-bg)',
             borderColor: 'var(--accent-soft-border)',
@@ -188,50 +187,53 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
           <div className="text-[10px] font-extrabold uppercase tracking-wider text-accent">
             Goal
           </div>
-          <p className="text-[12.5px] font-medium text-primary leading-snug">
+          <p className="text-[13px] font-medium text-primary leading-snug">
             {plainEnglishGoal}
           </p>
         </div>
 
-        <p className="text-sm text-primary/85 leading-relaxed">
+        <p className="text-sm text-primary/90 leading-relaxed">
           {renderCleanText(spec.scenario)}
         </p>
 
-        <div>
-          <h3 className="font-semibold text-primary mb-1.5">
-            Evaluation Rubric Signals
-          </h3>
-          <ul className="space-y-1.5 text-primary/85">
-            {spec.rubricChecklist.map((item, i) => (
-              <li key={i} className="flex items-start gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0 mt-0.5" />
-                <span>{renderCleanText(item)}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-1">
+          <div className="clay-inset p-4 space-y-2">
+            <h3 className="font-bold text-primary">
+              Evaluation Rubric Signals
+            </h3>
+            <ul className="space-y-1.5 text-primary/85 leading-relaxed">
+              {spec.rubricChecklist.map((item, i) => (
+                <li key={i} className="flex items-start gap-2">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0 mt-0.5" />
+                  <span>{renderCleanText(item)}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
 
-        <div>
-          <h3 className="font-semibold text-primary mb-1.5">
-            Likely Follow-Up Probes
-          </h3>
-          <ul className="space-y-1.5 text-primary/85">
-            {spec.followUpProbes.map((p, i) => (
-              <li key={i}>• {renderCleanText(p)}</li>
-            ))}
-          </ul>
+          <div className="clay-inset p-4 space-y-2">
+            <h3 className="font-bold text-primary">
+              Likely Follow-Up Probes
+            </h3>
+            <ul className="space-y-1.5 text-primary/85 leading-relaxed">
+              {spec.followUpProbes.map((p, i) => (
+                <li key={i}>• {renderCleanText(p)}</li>
+              ))}
+            </ul>
+          </div>
         </div>
 
         <div className="pt-2 border-t border-subtle">
           <button
+            type="button"
             onClick={() => setShowOutline((v) => !v)}
-            className="text-accent font-semibold hover:underline flex items-center gap-1"
+            className="text-accent font-semibold hover:underline inline-flex items-center gap-1 cursor-pointer"
           >
             <Eye className="w-3.5 h-3.5" />
             {showOutline ? 'Hide Sample Outline' : 'Show Sample Outline'}
           </button>
           {showOutline && (
-            <pre className="mt-2 p-3 rounded-lg bg-canvas border border-subtle whitespace-pre-wrap text-xs text-primary/85">
+            <pre className="mt-2 p-3.5 rounded-xl bg-canvas border border-subtle whitespace-pre-wrap text-xs text-primary/90 leading-relaxed">
               {spec.sampleOutline}
             </pre>
           )}
@@ -253,13 +255,12 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
             }
           />
         </div>
-        </div>
-      </div>
+      </section>
 
-      {/* Right Pane: Structured Response Pad + AI Grading */}
-      <div className="clay-card workspace-pane">
-        <div className="px-4 py-2.5 border-b border-subtle flex flex-wrap items-center justify-between gap-2 shrink-0">
-          <span className="text-xs font-semibold text-primary">
+      {/* Bottom Card: Structured Technical / STAR+L Response Pad */}
+      <section className="clay-card flex flex-col">
+        <div className="px-5 py-3 border-b border-subtle flex flex-wrap items-center justify-between gap-2.5">
+          <span className="text-xs sm:text-sm font-bold text-primary">
             Structured Technical / STAR+L Response Pad
           </span>
           <div className="flex flex-wrap items-center gap-2">
@@ -267,7 +268,7 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
               type="button"
               disabled={isTranscribingVoice || grading}
               onClick={handleToggleVoiceAnswer}
-              className={`btn-tactile px-2.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+              className={`btn-tactile px-3 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
                 isRecordingVoice
                   ? 'bg-danger text-white border-danger'
                   : 'border-accent/45 bg-accent/10 text-accent hover:bg-accent/20'
@@ -290,7 +291,7 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
             <button
               type="button"
               onClick={() => onChangeAnswer('')}
-              className="btn-tactile px-2.5 py-1.5 rounded-lg border border-danger/40 text-danger text-xs font-semibold hover:bg-danger/10 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+              className="btn-tactile px-3 py-1.5 rounded-lg border border-danger/40 text-danger text-xs font-semibold hover:bg-danger/10 inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5 shrink-0" />
               <span>Clear</span>
@@ -299,11 +300,7 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
               type="button"
               disabled={grading || answerDraft.trim().length < 20}
               onClick={handleGradeResponse}
-              style={{
-                backgroundColor: 'var(--accent-primary)',
-                color: 'var(--accent-text-on-primary)',
-              }}
-              className="btn-tactile px-3.5 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
+              className="btn-tactile btn-submit-primary px-4 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed"
             >
               <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
               <span>{grading ? 'Reviewing...' : 'Submit & Grade'}</span>
@@ -311,7 +308,7 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
           </div>
         </div>
 
-        <div className="p-4 flex-1 min-h-0 flex flex-col">
+        <div className="p-5">
           <textarea
             value={answerDraft}
             onChange={(e) => onChangeAnswer(e.target.value)}
@@ -320,12 +317,15 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
                 ? 'Situation:\nTask:\nAction:\nResult (metrics):\nLearnings:'
                 : '1. Core Storage / Execution Mechanism:\n2. Complexity & Bottlenecks:\n3. Trade-offs & Failure Modes:'
             }
-            className="flex-1 w-full min-h-[240px] resize-none rounded-lg border border-subtle bg-canvas text-primary p-3.5 text-sm leading-relaxed focus:outline-none focus:border-accent"
+            className="w-full min-h-[260px] resize-y rounded-xl border border-subtle bg-canvas text-primary p-4 text-sm leading-relaxed focus:outline-none focus:border-accent"
           />
+          <p className="mt-2 text-[11px] text-muted">
+            Write at least 20 characters to enable grading (80+ characters logs a full pass against the rubric).
+          </p>
         </div>
 
         {aiError && (
-          <div className="border-t border-subtle p-4 text-xs shrink-0">
+          <div className="border-t border-subtle px-5 py-4 text-xs">
             <div className="rounded-lg border border-[#EF4444]/40 bg-[#EF4444]/10 px-3 py-2 flex items-center justify-between gap-2 text-red-700 dark:text-[#EF4444]">
               <div className="flex items-center gap-2 min-w-0">
                 <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -335,11 +335,7 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
                 type="button"
                 disabled={grading}
                 onClick={handleGradeResponse}
-                style={{
-                  backgroundColor: 'var(--accent-primary)',
-                  color: 'var(--accent-text-on-primary)',
-                }}
-                className="btn-tactile px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
+                className="btn-tactile btn-submit-primary px-2.5 py-1 rounded-md text-[11px] font-bold flex items-center gap-1 shrink-0 cursor-pointer"
               >
                 <RefreshCw className="w-3 h-3" />
                 Retry
@@ -349,12 +345,12 @@ export const ConceptualWorkspace: React.FC<ConceptualWorkspaceProps> = ({
         )}
 
         {aiFeedback && (
-          <div className="border-t border-subtle p-4 text-xs text-primary/90 max-h-48 overflow-y-auto shrink-0">
+          <div className="border-t border-subtle px-5 py-4 text-xs text-primary/90 leading-relaxed space-y-2">
+            <div className="font-bold text-primary">Rubric Evaluation</div>
             {renderCleanMultiline(aiFeedback)}
           </div>
         )}
-      </div>
+      </section>
     </div>
-  </div>
   );
 };

@@ -11,13 +11,28 @@ function cleanGoalText(raw: string): string {
     .trim();
 }
 
-export function getPlainEnglishGoal(q: Pick<Question, 'title' | 'prompt' | 'goalSummary' | 'difficulty'>): string {
+export function getPlainEnglishGoal(
+  q: Pick<Question, 'title' | 'prompt' | 'goalSummary' | 'difficulty'> & {
+    concept?: string;
+    workspaceType?: Question['workspaceType'];
+  }
+): string {
+  const norm = (s: string) =>
+    s
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, ' ')
+      .trim();
+
+  const normalizedTitle = norm(q.title);
+
   if (q.goalSummary && q.goalSummary.trim().length > 0) {
     const cleaned = cleanGoalText(q.goalSummary);
-    return /[.!?]$/.test(cleaned) ? cleaned : `${cleaned}.`;
+    if (norm(cleaned) !== normalizedTitle) {
+      return /[.!?]$/.test(cleaned) ? cleaned : `${cleaned}.`;
+    }
   }
 
-  let source = cleanGoalText(q.prompt || q.title);
+  let source = cleanGoalText(q.prompt || '');
 
   // Strip boilerplate trailing edge-case instruction sentences
   source = source
@@ -26,13 +41,26 @@ export function getPlainEnglishGoal(q: Pick<Question, 'title' | 'prompt' | 'goal
     .replace(/Implement\s+solve\([^)]*\)\s+in Python using the\s+[^.]+\s+pattern\s+for\s+/gi, 'Write a Python function for ')
     .trim();
 
-  // Extract first clear sentence
-  const firstSentenceMatch = source.match(/^(.{12,180}?[.!?])(?:\s|$)/);
-  let candidate = firstSentenceMatch ? firstSentenceMatch[1].trim() : source;
+  // Extract first clear sentence that doesn't simply repeat the title
+  const sentences = source
+    .split(/(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 12);
 
-  // Fallback to concise title-derived goal if sentence is still empty or overly long
-  if (!candidate || candidate.length < 10) {
-    candidate = cleanGoalText(q.title);
+  let candidate =
+    sentences.find((s) => norm(s) !== normalizedTitle && !normalizedTitle.startsWith(norm(s))) || '';
+
+  if (!candidate || norm(candidate) === normalizedTitle) {
+    const conceptPart = q.concept ? cleanGoalText(q.concept) : 'the core engineering pattern';
+    if (q.workspaceType === 'conceptual') {
+      candidate = `Explain the mechanics, trade-offs, and production failure modes of ${conceptPart}.`;
+    } else if (q.workspaceType === 'architecture') {
+      candidate = `Design a reliable, scalable end-to-end architecture applying ${conceptPart}.`;
+    } else if (q.workspaceType === 'modeling') {
+      candidate = `Define clean grain, keys, and relationships to model ${conceptPart}.`;
+    } else {
+      candidate = `Produce the expected deterministic result using ${conceptPart}.`;
+    }
   }
 
   if (candidate.length > 165) {

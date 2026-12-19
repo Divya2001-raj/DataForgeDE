@@ -114,7 +114,13 @@ import {
   upsertCustomCalendarEvent,
   upsertJobApplication,
 } from './utils/storage';
-import { findSprintItemsByQuestionId } from './data/shutdownSprint';
+import {
+  findSprintItemsByQuestionId,
+  getShutdownSprintDay,
+  resolveStageIdForSlot,
+  SHUTDOWN_SPRINT_CHAIN_STAGES,
+  SHUTDOWN_SPRINT_DAYS,
+} from './data/shutdownSprint';
 import { extractDatasetPreviewFromSql } from './utils/datasetPreviewExtractor';
 import { QuestLevelContext } from './data/questBriefings';
 import { getProblemStudySession } from './data/problemStudySessions';
@@ -157,7 +163,6 @@ import { IdeWorkspace } from './components/workspaces/IdeWorkspace';
 import { ArchitectureWorkspace } from './components/workspaces/ArchitectureWorkspace';
 import { ModelingWorkspace } from './components/workspaces/ModelingWorkspace';
 import { ConceptualWorkspace } from './components/workspaces/ConceptualWorkspace';
-import { ProgressiveChainBar } from './components/workspaces/ProgressiveChainBar';
 import { SpeakAloudMiniChecklist } from './components/workspaces/SpeakAloudMiniChecklist';
 import { AnimatedConceptDiagram } from './components/visuals/AnimatedConceptDiagram';
 import {
@@ -2805,7 +2810,11 @@ export default function App() {
   return (
     <div
       className={`app-viewport text-primary transition-colors duration-200 ${
-        activeTab === 'workspace' && workspaceMode === 'solve' ? 'workspace-locked' : ''
+        activeTab === 'workspace' &&
+        workspaceMode === 'solve' &&
+        activeQuestion.workspaceType === 'ide'
+          ? 'workspace-locked'
+          : ''
       }`}
     >
       <CanvasBackdropLayer
@@ -2863,7 +2872,11 @@ export default function App() {
 
       <div
         className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''} ${
-          activeTab === 'workspace' && workspaceMode === 'solve' ? 'workspace-locked' : ''
+          activeTab === 'workspace' &&
+          workspaceMode === 'solve' &&
+          activeQuestion.workspaceType === 'ide'
+            ? 'workspace-locked'
+            : ''
         }`}
       >
         {/* Desktop Persistent Collapsible Left Sidebar */}
@@ -2878,13 +2891,21 @@ export default function App() {
         {/* Right Main Column */}
         <div
           className={`app-main ${
-            activeTab === 'workspace' && workspaceMode === 'solve' ? 'workspace-locked' : ''
+            activeTab === 'workspace' &&
+            workspaceMode === 'solve' &&
+            activeQuestion.workspaceType === 'ide'
+              ? 'workspace-locked'
+              : ''
           }`}
         >
           {/* Top Header Bar: Left Route Title | Center Wide Search Pill (⌘K) | Right 3 Action Pills */}
           <header
             className={`relative px-0.5 py-0.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-3 z-30 ${
-              activeTab === 'workspace' && workspaceMode === 'solve' ? 'shrink-0' : ''
+              activeTab === 'workspace' &&
+              workspaceMode === 'solve' &&
+              activeQuestion.workspaceType === 'ide'
+                ? 'shrink-0'
+                : ''
             }`}
           >
             <div className="flex items-center gap-2.5 min-w-0 shrink-0">
@@ -2912,7 +2933,7 @@ export default function App() {
                   onFocus={() => setSearchFocused(true)}
                   onBlur={() => window.setTimeout(() => setSearchFocused(false), 180)}
                   onChange={(e) => setGlobalSearchQuery(e.target.value)}
-                  placeholder="Search 150+ questions across 8 Rounds, Vault, MCQs..."
+                  placeholder="Search questions, Vault, MCQs..."
                   className="w-full bg-transparent text-xs text-primary placeholder:text-muted focus:outline-none"
                 />
                 {globalSearchQuery ? (
@@ -3311,7 +3332,9 @@ export default function App() {
           {/* Main Content Container */}
           <main
             className={`relative z-[1] flex-1 w-full ${
-              activeTab === 'workspace' && workspaceMode === 'solve'
+              activeTab === 'workspace' &&
+              workspaceMode === 'solve' &&
+              activeQuestion.workspaceType === 'ide'
                 ? 'min-h-0 flex flex-col overflow-y-auto lg:overflow-hidden pb-0'
                 : 'pb-24'
             }`}
@@ -3324,7 +3347,9 @@ export default function App() {
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                 className={
-                  activeTab === 'workspace' && workspaceMode === 'solve'
+                  activeTab === 'workspace' &&
+                  workspaceMode === 'solve' &&
+                  activeQuestion.workspaceType === 'ide'
                     ? 'flex-1 min-h-0 flex flex-col'
                     : undefined
                 }
@@ -3466,6 +3491,14 @@ export default function App() {
                     onDeleteCustomEvent={(eventId) =>
                       setProgress((prev) => deleteCustomCalendarEvent(prev, eventId))
                     }
+                    shutdownSprint={shutdownSprint}
+                    onToggleSprintItem={(itemId) =>
+                      setShutdownSprint((prev) => toggleShutdownSprintItem(prev, itemId))
+                    }
+                    onOpenSprintDay={(dayNumber) => {
+                      setShutdownSprint((prev) => setShutdownSprintActiveDay(prev, dayNumber));
+                      navigateTab('shutdown-sprint');
+                    }}
                   />
                 )}
 
@@ -3765,7 +3798,68 @@ export default function App() {
                         q.id !== activeQuestion.id &&
                         (q.id === siblingBaseId || q.variantOfId === siblingBaseId)
                     );
-                    const activeArcResolution = resolveQuestionProjectArc(activeQuestion);
+                    const sprintCompletedSet = new Set(shutdownSprint.completedItemIds);
+                    const matchedSprintItems = findSprintItemsByQuestionId(activeQuestion.id);
+                    const matchedSprintItemForActiveDay =
+                      matchedSprintItems.find((it) => it.dayNumber === shutdownSprint.activeDay) ||
+                      matchedSprintItems[0] ||
+                      null;
+                    const activeChainDayNumber = matchedSprintItemForActiveDay
+                      ? matchedSprintItemForActiveDay.dayNumber
+                      : shutdownSprint.activeDay;
+                    const activeChainDay = getShutdownSprintDay(activeChainDayNumber);
+                    const activeChainStageId = matchedSprintItemForActiveDay
+                      ? resolveStageIdForSlot(matchedSprintItemForActiveDay.slotType)
+                      : null;
+                    const nextLoopTarget = (() => {
+                      if (matchedSprintItemForActiveDay) {
+                        const idxInDay = activeChainDay.items.findIndex(
+                          (it) => it.id === matchedSprintItemForActiveDay.id
+                        );
+                        if (idxInDay >= 0 && idxInDay < activeChainDay.items.length - 1) {
+                          const nextItem = activeChainDay.items[idxInDay + 1];
+                          const nextQ = ALL_QUESTIONS.find((q) => q.id === nextItem.questionId);
+                          if (nextQ) {
+                            return {
+                              dayNumber: activeChainDay.dayNumber,
+                              label: nextItem.slotLabel,
+                              question: nextQ,
+                              title: nextQ.title,
+                            };
+                          }
+                        }
+                        if (activeChainDay.dayNumber < SHUTDOWN_SPRINT_DAYS.length) {
+                          const nextDay = getShutdownSprintDay(activeChainDay.dayNumber + 1);
+                          const firstItem = nextDay.items[0];
+                          const nextQ = ALL_QUESTIONS.find((q) => q.id === firstItem.questionId);
+                          if (nextQ) {
+                            return {
+                              dayNumber: nextDay.dayNumber,
+                              label: `Day ${String(nextDay.dayNumber).padStart(2, '0')} · ${firstItem.slotLabel}`,
+                              question: nextQ,
+                              title: nextQ.title,
+                            };
+                          }
+                        }
+                        return null;
+                      }
+                      const firstPending =
+                        activeChainDay.items.find(
+                          (it) =>
+                            !sprintCompletedSet.has(it.id) && !solvedSet.has(it.questionId)
+                        ) || activeChainDay.items[0];
+                      const nextQ = firstPending
+                        ? ALL_QUESTIONS.find((q) => q.id === firstPending.questionId)
+                        : null;
+                      return firstPending && nextQ
+                        ? {
+                            dayNumber: activeChainDay.dayNumber,
+                            label: `Day ${String(activeChainDay.dayNumber).padStart(2, '0')} · ${firstPending.slotLabel}`,
+                            question: nextQ,
+                            title: nextQ.title,
+                          }
+                        : null;
+                    })();
 
                     const isMockLocked = Boolean(
                       timedMockSession?.active && !timedMockSession.finished
@@ -3856,7 +3950,8 @@ export default function App() {
                       }, 80);
                     };
 
-                    const isLockedSolve = workspaceMode === 'solve';
+                    const isLockedSolve =
+                      workspaceMode === 'solve' && activeQuestion.workspaceType === 'ide';
 
                     return (
                       <div
@@ -4031,88 +4126,91 @@ export default function App() {
                           </div>
                         </div>
 
-                        {/* Merged Single Slim Sub-Header Bar: Connected Chain + Collapsible 3-Minute Speak-Aloud */}
+                        {/* Merged Single Slim Sub-Header Bar: 8-Stage Connected Chain + Collapsible 3-Minute Speak-Aloud */}
                         <div className="clay-card px-3.5 py-2 flex items-center justify-between gap-3 flex-nowrap shrink-0 relative z-20">
-                          <div className="flex items-center gap-1.5 flex-nowrap min-w-0 flex-1 overflow-x-auto">
-                            {activeQuestion.progressiveChain ? (
-                              <ProgressiveChainBar
-                                embedded
-                                question={activeQuestion}
-                                allQuestions={ALL_QUESTIONS}
-                                solvedIds={solvedSet}
-                                disabled={isMockLocked}
-                                onSelectQuestion={(targetQ) =>
-                                  openQuestionInWorkspace(targetQ, {
-                                    preserveBankScroll: true,
-                                    sourceTab: workspaceReturnTab,
-                                  })
-                                }
-                              />
-                            ) : (
-                              <div className="flex items-center gap-1.5 flex-nowrap min-w-0 flex-1 text-[11px]">
-                                <span className="font-extrabold text-accent whitespace-nowrap shrink-0">
-                                  Connected Chain · {activeArcResolution.arc.domain.shortLabel}:
-                                </span>
-                                {activeArcResolution.steps.map((step, sIdx) => {
-                                  const isCurrent = sIdx === activeArcResolution.activeStepIndex;
-                                  const isStepSolved = solvedSet.has(step.question.id);
-                                  return (
-                                    <React.Fragment key={`ws-arc-step-${step.stepNumber}`}>
-                                      {sIdx > 0 && (
-                                        <span className="text-muted font-bold shrink-0" aria-hidden="true">
-                                          →
-                                        </span>
-                                      )}
-                                      <button
-                                        type="button"
-                                        disabled={isMockLocked || isCurrent}
-                                        onClick={() =>
-                                          openQuestionInWorkspace(step.question, {
-                                            preserveBankScroll: true,
-                                            sourceTab: workspaceReturnTab,
-                                          })
-                                        }
-                                        title={`${step.discipline}: ${step.question.title}`}
-                                        className={`px-2.5 py-0.5 rounded-full font-bold inline-flex items-center gap-1 transition-all whitespace-nowrap shrink-0 ${
-                                          isCurrent
-                                            ? 'clay-btn-coral cursor-default'
-                                            : 'clay-pill text-primary hover:text-accent cursor-pointer disabled:opacity-50'
-                                        }`}
-                                      >
-                                        <span>
-                                          Step {step.stepNumber} ({step.shortTag})
-                                        </span>
-                                        {isStepSolved && !isCurrent && (
-                                          <CheckCircle2 className="w-3 h-3 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                                        )}
-                                      </button>
-                                    </React.Fragment>
-                                  );
-                                })}
-                                {activeArcResolution.nextStep && !isMockLocked && (
+                          <div className="flex items-center gap-1.5 flex-nowrap min-w-0 flex-1 overflow-x-auto whitespace-nowrap">
+                            <span
+                              className="text-[11px] font-extrabold whitespace-nowrap shrink-0 mr-0.5"
+                              style={{ color: 'var(--accent-ink)' }}
+                              title={`Day ${String(activeChainDayNumber).padStart(2, '0')}: ${activeChainDay.conceptTitle}`}
+                            >
+                              Day {String(activeChainDayNumber).padStart(2, '0')} Loop:
+                            </span>
+                            {SHUTDOWN_SPRINT_CHAIN_STAGES.map((stage, sIdx) => {
+                              const stageItems = activeChainDay.items.filter((it) =>
+                                stage.slotTypes.includes(it.slotType)
+                              );
+                              const isCurrent = stage.id === activeChainStageId;
+                              const isStageDone =
+                                stageItems.length > 0 &&
+                                stageItems.every(
+                                  (it) =>
+                                    sprintCompletedSet.has(it.id) ||
+                                    solvedSet.has(it.questionId)
+                                );
+                              const targetItem =
+                                stageItems.find(
+                                  (it) =>
+                                    !sprintCompletedSet.has(it.id) &&
+                                    !solvedSet.has(it.questionId)
+                                ) || stageItems[0];
+                              const targetQuestion = targetItem
+                                ? ALL_QUESTIONS.find((q) => q.id === targetItem.questionId)
+                                : null;
+
+                              return (
+                                <React.Fragment key={`sprint-chain-stage-${stage.id}`}>
+                                  {sIdx > 0 && (
+                                    <span
+                                      className="text-muted text-[11px] font-bold shrink-0 select-none"
+                                      aria-hidden="true"
+                                    >
+                                      →
+                                    </span>
+                                  )}
                                   <button
                                     type="button"
-                                    onClick={() =>
-                                      openQuestionInWorkspace(activeArcResolution.nextStep!.question, {
+                                    disabled={isMockLocked || !targetQuestion}
+                                    onClick={() => {
+                                      if (!targetQuestion) return;
+                                      setShutdownSprint((prev) =>
+                                        setShutdownSprintActiveDay(prev, activeChainDayNumber)
+                                      );
+                                      openQuestionInWorkspace(targetQuestion, {
                                         preserveBankScroll: true,
                                         sourceTab: workspaceReturnTab,
-                                      })
+                                      });
+                                    }}
+                                    title={
+                                      targetQuestion
+                                        ? `${stage.label} (Day ${String(activeChainDayNumber).padStart(2, '0')}): ${targetQuestion.title}`
+                                        : stage.label
                                     }
-                                    className="ml-auto clay-pill px-2.5 py-0.5 text-[10.5px] font-bold text-accent hover:text-primary inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
+                                      isCurrent ? 'btn-submit-primary' : 'clay-pill text-primary'
+                                    }`}
                                   >
-                                    <span>Next</span>
-                                    <ChevronRight className="w-3 h-3" />
+                                    <span>{stage.label}</span>
+                                    {isStageDone && (
+                                      <CheckCircle2
+                                        className={`w-3 h-3 shrink-0 ${
+                                          isCurrent
+                                            ? 'opacity-90'
+                                            : 'text-emerald-600 dark:text-emerald-400'
+                                        }`}
+                                      />
+                                    )}
                                   </button>
-                                )}
-                              </div>
-                            )}
+                                </React.Fragment>
+                              );
+                            })}
                           </div>
 
                           <SpeakAloudMiniChecklist
                             compactCollapsible
                             questionId={activeQuestion.id}
                             checkState={shutdownSprint.speakAloudByKey[activeQuestion.id]}
-                            matchedSprintItem={findSprintItemsByQuestionId(activeQuestion.id)[0] || null}
+                            matchedSprintItem={matchedSprintItemForActiveDay}
                             onToggleCheck={(field) =>
                               setShutdownSprint((prev) =>
                                 toggleShutdownSprintSpeakAloud(prev, activeQuestion.id, field)
@@ -4436,6 +4534,56 @@ export default function App() {
                                   }
                                   isSolved={solvedSet.has(activeQuestion.id)}
                                 />
+                              )}
+
+                              {nextLoopTarget && !isMockLocked ? (
+                                <div
+                                  className={
+                                    isLockedSolve
+                                      ? 'shrink-0 pt-1.5 pb-[72px] lg:pb-1 lg:max-w-[calc(100%-460px)] flex items-center'
+                                      : 'w-full max-w-[960px] mx-auto pt-1 flex items-center'
+                                  }
+                                >
+                                  <div
+                                    className={`clay-card w-full flex items-center justify-between gap-3 ${
+                                      isLockedSolve
+                                        ? 'px-3.5 py-2 flex-nowrap'
+                                        : 'px-4 py-2.5 flex-wrap'
+                                    }`}
+                                    style={{ borderColor: 'var(--border-hairline)' }}
+                                  >
+                                    <div className="min-w-0 flex-1">
+                                      <div className="text-[10.5px] font-bold uppercase tracking-wider text-muted leading-tight">
+                                        Day {String(nextLoopTarget.dayNumber).padStart(2, '0')} Loop
+                                      </div>
+                                      <div
+                                        className="text-xs font-semibold text-primary truncate leading-snug"
+                                        title={nextLoopTarget.title}
+                                      >
+                                        {nextLoopTarget.title}
+                                      </div>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setShutdownSprint((prev) =>
+                                          setShutdownSprintActiveDay(prev, nextLoopTarget.dayNumber)
+                                        );
+                                        openQuestionInWorkspace(nextLoopTarget.question, {
+                                          preserveBankScroll: true,
+                                          sourceTab: workspaceReturnTab,
+                                        });
+                                      }}
+                                      className="btn-submit-primary px-3.5 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                                    >
+                                      <span>Next in Loop: {nextLoopTarget.label} →</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                isLockedSolve && (
+                                  <div className="shrink-0 h-[72px] lg:h-[58px]" aria-hidden="true" />
+                                )
                               )}
                             </>
                           )}
