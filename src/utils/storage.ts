@@ -1360,6 +1360,16 @@ export function importProgressJson(rawJson: string): {
           typeof parsed.shutdownSprint.notesByDay === 'object'
             ? parsed.shutdownSprint.notesByDay
             : def.notesByDay,
+        conceptHighlightsByDay:
+          parsed.shutdownSprint.conceptHighlightsByDay &&
+          typeof parsed.shutdownSprint.conceptHighlightsByDay === 'object'
+            ? parsed.shutdownSprint.conceptHighlightsByDay
+            : {},
+        conceptReadProgressByDay:
+          parsed.shutdownSprint.conceptReadProgressByDay &&
+          typeof parsed.shutdownSprint.conceptReadProgressByDay === 'object'
+            ? parsed.shutdownSprint.conceptReadProgressByDay
+            : {},
         activityDates:
           parsed.shutdownSprint.activityDates &&
           typeof parsed.shutdownSprint.activityDates === 'object'
@@ -1452,6 +1462,14 @@ export function loadShutdownSprintState(): ShutdownSprintState {
           : {},
       notesByDay:
         parsed.notesByDay && typeof parsed.notesByDay === 'object' ? parsed.notesByDay : {},
+      conceptHighlightsByDay:
+        parsed.conceptHighlightsByDay && typeof parsed.conceptHighlightsByDay === 'object'
+          ? parsed.conceptHighlightsByDay
+          : {},
+      conceptReadProgressByDay:
+        parsed.conceptReadProgressByDay && typeof parsed.conceptReadProgressByDay === 'object'
+          ? parsed.conceptReadProgressByDay
+          : {},
       activityDates:
         parsed.activityDates && typeof parsed.activityDates === 'object'
           ? parsed.activityDates
@@ -1575,6 +1593,66 @@ export function saveShutdownSprintDayNote(
     notesByDay: {
       ...prev.notesByDay,
       [dayNumber]: note,
+    },
+    updatedAt: new Date().toISOString(),
+  };
+  saveShutdownSprintState(next);
+  return next;
+}
+
+export function saveShutdownSprintDayHighlight(
+  prev: ShutdownSprintState,
+  dayNumber: number,
+  highlight: string
+): ShutdownSprintState {
+  const trimmed = highlight.trim();
+  if (!trimmed) return prev;
+  const existing = prev.conceptHighlightsByDay?.[dayNumber] || [];
+  if (existing.includes(trimmed)) return prev;
+  const next: ShutdownSprintState = {
+    ...prev,
+    conceptHighlightsByDay: {
+      ...(prev.conceptHighlightsByDay || {}),
+      [dayNumber]: [trimmed, ...existing],
+    },
+    updatedAt: new Date().toISOString(),
+  };
+  saveShutdownSprintState(next);
+  return next;
+}
+
+export function deleteShutdownSprintDayHighlight(
+  prev: ShutdownSprintState,
+  dayNumber: number,
+  index: number
+): ShutdownSprintState {
+  const existing = prev.conceptHighlightsByDay?.[dayNumber] || [];
+  const nextList = existing.filter((_, idx) => idx !== index);
+  const next: ShutdownSprintState = {
+    ...prev,
+    conceptHighlightsByDay: {
+      ...(prev.conceptHighlightsByDay || {}),
+      [dayNumber]: nextList,
+    },
+    updatedAt: new Date().toISOString(),
+  };
+  saveShutdownSprintState(next);
+  return next;
+}
+
+export function saveShutdownSprintReadProgress(
+  prev: ShutdownSprintState,
+  dayNumber: number,
+  pct: number
+): ShutdownSprintState {
+  const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+  const current = prev.conceptReadProgressByDay?.[dayNumber] || 0;
+  if (clamped <= current) return prev;
+  const next: ShutdownSprintState = {
+    ...prev,
+    conceptReadProgressByDay: {
+      ...(prev.conceptReadProgressByDay || {}),
+      [dayNumber]: clamped,
     },
     updatedAt: new Date().toISOString(),
   };

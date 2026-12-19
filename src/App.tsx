@@ -95,7 +95,10 @@ import {
   saveCloudStagesConfig,
   saveFontPreset,
   saveLastActiveContext,
+  deleteShutdownSprintDayHighlight,
+  saveShutdownSprintDayHighlight,
   saveShutdownSprintDayNote,
+  saveShutdownSprintReadProgress,
   saveThemeScheduler,
   saveThemeV3,
   setQuestionConfidence,
@@ -121,6 +124,16 @@ import {
   SHUTDOWN_SPRINT_CHAIN_STAGES,
   SHUTDOWN_SPRINT_DAYS,
 } from './data/shutdownSprint';
+import { getDeConceptGuideByQuestionId } from './data/deConceptGuides';
+import {
+  loadCustomQaItems,
+  loadQaProgress,
+  QaItem,
+  QaProgressState,
+  saveCustomQaItems,
+  saveQaProgress,
+  SEED_QA_ITEMS,
+} from './data/qaBankData';
 import { extractDatasetPreviewFromSql } from './utils/datasetPreviewExtractor';
 import { QuestLevelContext } from './data/questBriefings';
 import { getProblemStudySession } from './data/problemStudySessions';
@@ -163,6 +176,8 @@ import { IdeWorkspace } from './components/workspaces/IdeWorkspace';
 import { ArchitectureWorkspace } from './components/workspaces/ArchitectureWorkspace';
 import { ModelingWorkspace } from './components/workspaces/ModelingWorkspace';
 import { ConceptualWorkspace } from './components/workspaces/ConceptualWorkspace';
+import { DeConceptReader } from './components/workspaces/DeConceptReader';
+import { QaBankView } from './components/QaBankView';
 import { SpeakAloudMiniChecklist } from './components/workspaces/SpeakAloudMiniChecklist';
 import { AnimatedConceptDiagram } from './components/visuals/AnimatedConceptDiagram';
 import {
@@ -173,6 +188,7 @@ import { useAvatarAsset } from './hooks/useAvatarAsset';
 import {
   ArrowLeft,
   Bookmark,
+  BookOpen,
   Bot,
   Boxes,
   Briefcase,
@@ -202,6 +218,7 @@ import {
   LayoutDashboard,
   Lightbulb,
   Menu,
+  MessageSquareText,
   Moon,
   Palette,
   PanelLeftClose,
@@ -235,6 +252,7 @@ type AppTab =
   | 'quests'
   | 'mcq'
   | 'ai-agent'
+  | 'qa-bank'
   | 'shortcuts'
   | 'workspace';
 
@@ -275,6 +293,7 @@ const ROUTE_TITLES: Record<AppTab, string> = {
   quests: 'Google Cloud DE Quest Roadmap',
   mcq: 'Topic MCQ Bank',
   'ai-agent': 'Workspace AI Agent',
+  'qa-bank': 'Q&A Bank',
   shortcuts: 'Keyboard Shortcuts',
   workspace: 'Practice Workspace',
 };
@@ -706,6 +725,9 @@ export default function App() {
   const [shutdownSprint, setShutdownSprint] = useState<ShutdownSprintState>(() =>
     loadShutdownSprintState()
   );
+  const [qaProgress, setQaProgress] = useState<QaProgressState>(() => loadQaProgress());
+  const [customQaItems, setCustomQaItems] = useState<QaItem[]>(() => loadCustomQaItems());
+  const allQaItems = useMemo(() => [...customQaItems, ...SEED_QA_ITEMS], [customQaItems]);
 
   const [codeBuffer, setCodeBuffer] = useState<string>(QUESTIONS_BY_TRACK.sql[0].starterCode || '');
   const [conceptualBuffer, setConceptualBuffer] = useState<string>('');
@@ -2920,7 +2942,7 @@ export default function App() {
             </div>
 
             {/* Center Wide Rounded Search Pill */}
-            <div className="relative flex-1 max-w-[460px] min-w-[200px] mx-auto">
+            <div className="relative flex-1 max-w-[400px] min-w-[170px] mx-auto">
               <div className="clay-search-pill flex items-center gap-2 px-3.5 py-2">
                 <Search className="w-3.5 h-3.5 text-muted shrink-0" />
                 <input
@@ -3108,6 +3130,26 @@ export default function App() {
               >
                 <FileText className="w-3.5 h-3.5 text-accent shrink-0" />
                 <span>DE Cheat Sheet</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  navigateTab('qa-bank');
+                  setShowThemePopover(false);
+                  setShowProgressPopover(false);
+                }}
+                title="DE Interview Q&A Bank"
+                className={`clay-pill h-[38px] px-3 text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer ${
+                  activeTab === 'qa-bank' ? 'btn-submit-primary' : 'text-primary'
+                }`}
+              >
+                <MessageSquareText
+                  className={`w-3.5 h-3.5 shrink-0 ${
+                    activeTab === 'qa-bank' ? '' : 'text-accent'
+                  }`}
+                />
+                <span>Q&amp;A</span>
               </button>
 
               <ThemeSwitcherPopover
@@ -3761,6 +3803,74 @@ export default function App() {
                   />
                 )}
 
+                {activeTab === 'qa-bank' && (
+                  <QaBankView
+                    items={allQaItems}
+                    progress={qaProgress}
+                    onToggleReviewed={(id) => {
+                      setQaProgress((prev) => {
+                        const set = new Set(prev.reviewedIds);
+                        if (set.has(id)) set.delete(id);
+                        else set.add(id);
+                        const next: QaProgressState = {
+                          ...prev,
+                          reviewedIds: Array.from(set),
+                          updatedAt: new Date().toISOString(),
+                        };
+                        saveQaProgress(next);
+                        return next;
+                      });
+                    }}
+                    onToggleBookmark={(id) => {
+                      setQaProgress((prev) => {
+                        const set = new Set(prev.bookmarkedIds);
+                        if (set.has(id)) set.delete(id);
+                        else set.add(id);
+                        const next: QaProgressState = {
+                          ...prev,
+                          bookmarkedIds: Array.from(set),
+                          updatedAt: new Date().toISOString(),
+                        };
+                        saveQaProgress(next);
+                        return next;
+                      });
+                    }}
+                    onAddCustomQa={(entry) => {
+                      const created: QaItem = {
+                        ...entry,
+                        id: `qa-custom-${Date.now()}`,
+                        isCustom: true,
+                      };
+                      setCustomQaItems((prev) => {
+                        const next = [created, ...prev];
+                        saveCustomQaItems(next);
+                        return next;
+                      });
+                    }}
+                    onDeleteCustomQa={(id) => {
+                      setCustomQaItems((prev) => {
+                        const next = prev.filter((item) => item.id !== id);
+                        saveCustomQaItems(next);
+                        return next;
+                      });
+                    }}
+                    onAddToMistakeVault={(qa) => {
+                      setProgress((prev) =>
+                        addMistakeLog(prev, {
+                          id: `mistake-qa-${Date.now()}-${qa.id}`,
+                          questionId: qa.id,
+                          title: qa.question,
+                          technology: qa.category.toUpperCase(),
+                          company: 'Q&A Bank',
+                          rootCause: qa.followUpProbe,
+                          fixTakeaway: qa.followUpAnswer,
+                          createdAt: new Date().toISOString(),
+                        })
+                      );
+                    }}
+                  />
+                )}
+
                 {activeTab === 'shortcuts' && (
                   <KeyboardShortcutsView
                     onReturnPrevious={() =>
@@ -3870,6 +3980,19 @@ export default function App() {
                       }
                       setWorkspaceMode(nextMode);
                     };
+
+                    const activeDeConceptGuide =
+                      !isMockLocked && matchedSprintItemForActiveDay?.slotType === 'de-concept'
+                        ? getDeConceptGuideByQuestionId(activeQuestion.id, activeChainDayNumber)
+                        : !isMockLocked
+                        ? getDeConceptGuideByQuestionId(activeQuestion.id)
+                        : null;
+                    const isConceptReaderActive = Boolean(activeDeConceptGuide);
+                    const activeConceptSprintItem = activeDeConceptGuide
+                      ? getShutdownSprintDay(activeDeConceptGuide.dayNumber).items.find(
+                          (it) => it.slotType === 'de-concept'
+                        ) || null
+                      : null;
 
                     const switcherItems: Array<{ id: WorkspaceViewMode; label: string }> =
                       isMockLocked
@@ -4002,31 +4125,45 @@ export default function App() {
                                 <span className="truncate">{compactBackLabel}</span>
                               </button>
 
-                              <div
-                                role="tablist"
-                                aria-label="Opened Question Mode Switcher"
-                                className="flex items-center gap-1 text-xs font-bold ml-1"
-                              >
-                                {switcherItems.map((item) => {
-                                  const active = workspaceMode === item.id;
-                                  return (
-                                    <button
-                                      key={item.id}
-                                      type="button"
-                                      role="tab"
-                                      aria-selected={active}
-                                      onClick={() => handleSwitchMode(item.id)}
-                                      className={`px-3 py-1 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                                        active
-                                          ? 'clay-btn-coral font-bold'
-                                          : 'clay-pill hover:text-primary'
-                                      }`}
-                                    >
-                                      {item.label}
-                                    </button>
-                                  );
-                                })}
-                              </div>
+                              {isConceptReaderActive ? (
+                                <span
+                                  className="px-3 py-1 rounded-full text-xs font-extrabold inline-flex items-center gap-1.5 ml-1 whitespace-nowrap shrink-0 border"
+                                  style={{
+                                    backgroundColor: 'var(--accent-soft-bg)',
+                                    borderColor: 'var(--accent-soft-border)',
+                                    color: 'var(--accent-ink)',
+                                  }}
+                                >
+                                  <BookOpen className="w-3.5 h-3.5" />
+                                  <span>Study Reader</span>
+                                </span>
+                              ) : (
+                                <div
+                                  role="tablist"
+                                  aria-label="Opened Question Mode Switcher"
+                                  className="flex items-center gap-1 text-xs font-bold ml-1"
+                                >
+                                  {switcherItems.map((item) => {
+                                    const active = workspaceMode === item.id;
+                                    return (
+                                      <button
+                                        key={item.id}
+                                        type="button"
+                                        role="tab"
+                                        aria-selected={active}
+                                        onClick={() => handleSwitchMode(item.id)}
+                                        className={`px-3 py-1 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                                          active
+                                            ? 'clay-btn-coral font-bold'
+                                            : 'clay-pill hover:text-primary'
+                                        }`}
+                                      >
+                                        {item.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
                             </div>
 
                             <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -4497,7 +4634,118 @@ export default function App() {
                             </section>
                           )}
 
-                        <div className={isLockedSolve ? 'flex-1 min-h-0 flex flex-col' : 'p-4 sm:p-5 space-y-4'}>
+                        <div
+                          className={
+                            isLockedSolve
+                              ? 'flex-1 min-h-0 flex flex-col'
+                              : isConceptReaderActive
+                              ? 'flex-1 min-h-0'
+                              : 'p-4 sm:p-5 space-y-4'
+                          }
+                        >
+                          {isConceptReaderActive && activeDeConceptGuide ? (
+                            <DeConceptReader
+                              guide={activeDeConceptGuide}
+                              isCompleted={
+                                (activeConceptSprintItem
+                                  ? sprintCompletedSet.has(activeConceptSprintItem.id)
+                                  : false) || solvedSet.has(activeQuestion.id)
+                              }
+                              savedNote={
+                                shutdownSprint.notesByDay[activeDeConceptGuide.dayNumber] || ''
+                              }
+                              savedHighlights={
+                                shutdownSprint.conceptHighlightsByDay?.[
+                                  activeDeConceptGuide.dayNumber
+                                ] || []
+                              }
+                              savedReadPct={
+                                shutdownSprint.conceptReadProgressByDay?.[
+                                  activeDeConceptGuide.dayNumber
+                                ] || 0
+                              }
+                              onSaveNote={(note) =>
+                                setShutdownSprint((prev) =>
+                                  saveShutdownSprintDayNote(
+                                    prev,
+                                    activeDeConceptGuide.dayNumber,
+                                    note
+                                  )
+                                )
+                              }
+                              onAddHighlight={(text) =>
+                                setShutdownSprint((prev) =>
+                                  saveShutdownSprintDayHighlight(
+                                    prev,
+                                    activeDeConceptGuide.dayNumber,
+                                    text
+                                  )
+                                )
+                              }
+                              onDeleteHighlight={(idx) =>
+                                setShutdownSprint((prev) =>
+                                  deleteShutdownSprintDayHighlight(
+                                    prev,
+                                    activeDeConceptGuide.dayNumber,
+                                    idx
+                                  )
+                                )
+                              }
+                              onUpdateReadProgress={(pct) =>
+                                setShutdownSprint((prev) =>
+                                  saveShutdownSprintReadProgress(
+                                    prev,
+                                    activeDeConceptGuide.dayNumber,
+                                    pct
+                                  )
+                                )
+                              }
+                              onOpenQuestion={(targetQ) => {
+                                setShutdownSprint((prev) =>
+                                  setShutdownSprintActiveDay(prev, activeDeConceptGuide.dayNumber)
+                                );
+                                openQuestionInWorkspace(targetQ, {
+                                  preserveBankScroll: true,
+                                  sourceTab: workspaceReturnTab,
+                                });
+                              }}
+                              onMarkReadAndStartSql={() => {
+                                if (activeConceptSprintItem) {
+                                  setShutdownSprint((prev) =>
+                                    toggleShutdownSprintItem(prev, activeConceptSprintItem.id, true)
+                                  );
+                                }
+                                setProgress((prev) =>
+                                  setQuestionStatus(prev, activeQuestion.id, 'Solved', {
+                                    title: activeQuestion.title,
+                                    trackId: activeQuestion.trackId,
+                                  })
+                                );
+                                const daySpec = getShutdownSprintDay(
+                                  activeDeConceptGuide.dayNumber
+                                );
+                                const sql1Slot = daySpec.items.find(
+                                  (it) => it.slotType === 'sql-1'
+                                );
+                                const sql1Q = sql1Slot
+                                  ? ALL_QUESTIONS.find((q) => q.id === sql1Slot.questionId)
+                                  : null;
+                                if (sql1Q) {
+                                  setShutdownSprint((prev) =>
+                                    setShutdownSprintActiveDay(
+                                      prev,
+                                      activeDeConceptGuide.dayNumber
+                                    )
+                                  );
+                                  openQuestionInWorkspace(sql1Q, {
+                                    preserveBankScroll: true,
+                                    sourceTab: workspaceReturnTab,
+                                  });
+                                }
+                              }}
+                            />
+                          ) : (
+                          <>
                           {workspaceMode === 'solve' && (
                             <>
                               {activeQuestion.workspaceType === 'ide' && (
@@ -4971,8 +5219,10 @@ export default function App() {
                               </div>
                             </div>
                           )}
+                          </>
+                          )}
                           {/* Per-Question AI Mentor Quick Bar & Context-Aware Panel */}
-                          {isLockedSolve ? (
+                          {isLockedSolve || isConceptReaderActive ? (
                             questionMentorOpen && (
                               <div
                                 ref={questionMentorSectionRef}

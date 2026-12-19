@@ -721,6 +721,8 @@ export interface ShutdownSprintState {
   completedItemIds: string[];
   speakAloudByKey: Record<string, ShutdownSprintSpeakAloudCheck>;
   notesByDay: Record<number, string>;
+  conceptHighlightsByDay?: Record<number, string[]>;
+  conceptReadProgressByDay?: Record<number, number>;
   activityDates: Record<string, number>;
   streakDays: number;
   updatedAt: string;
