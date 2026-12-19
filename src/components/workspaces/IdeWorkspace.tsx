@@ -637,10 +637,8 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
     <div
       data-ide-theme={ideCharcoalMode ? 'charcoal' : 'palette'}
       style={ideCharcoalMode ? IDE_CHARCOAL_STYLE : undefined}
-      className={`h-full min-h-0 flex flex-col gap-2.5 pb-1 relative ${
-        ideCharcoalMode
-          ? 'rounded-2xl p-3 bg-[#141414] border border-[#2E2E2E]'
-          : ''
+      className={`h-full min-h-0 flex-1 flex flex-col gap-0 relative ${
+        ideCharcoalMode ? 'bg-[#141414]' : ''
       }`}
     >
       <CelebrationBurst
@@ -656,7 +654,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
         }`}
       >
         {!focusEditorMode && (
-          <div className="clay-card workspace-pane">
+          <div className="ide-flush-surface workspace-pane">
             <div className="px-4 py-3 border-b border-subtle space-y-2 shrink-0">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex flex-wrap items-center gap-1.5 text-muted tabular-nums">
@@ -1116,7 +1114,7 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
         )}
 
         {/* Right Pane: Dedicated Clean SQL/Python Code Editor */}
-        <div className="clay-card workspace-pane">
+        <div className="ide-flush-surface workspace-pane">
           {focusEditorMode && (
             <div className="px-4 py-2 border-b border-subtle bg-secondary/50 flex flex-wrap items-center justify-between gap-2 text-xs">
               <span className="font-semibold text-primary">
@@ -1450,8 +1448,13 @@ export const IdeWorkspace: React.FC<IdeWorkspaceProps> = ({
         </div>
       </div>
 
-      {/* Full-Width Bottom Split Bench: Collapsible Slim Dock + Scrollable Content */}
-      <div className={`clay-card shrink-0 overflow-hidden flex flex-col ${benchExpanded ? 'max-h-[235px]' : ''}`}>
+      {/* Full-Width Flush Docked Bottom Bench: Collapsible Slim Dock + Scrollable Content */}
+      <div
+        className={`ide-flush-surface shrink-0 overflow-hidden flex flex-col border-t ${
+          benchExpanded ? 'max-h-[250px]' : ''
+        }`}
+        style={{ borderColor: 'var(--border-hairline)' }}
+      >
         <div className={`px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0 ${benchExpanded ? 'border-b border-subtle' : ''}`}>
           <div className="flex flex-wrap items-center gap-1.5 text-xs font-bold">
             <button

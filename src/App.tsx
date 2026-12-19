@@ -2807,15 +2807,17 @@ export default function App() {
     );
   };
 
+  const isWorkspaceOpen = activeTab === 'workspace';
+  const isIdeSolveOpen =
+    isWorkspaceOpen &&
+    workspaceMode === 'solve' &&
+    activeQuestion.workspaceType === 'ide';
+
   return (
     <div
       className={`app-viewport text-primary transition-colors duration-200 ${
-        activeTab === 'workspace' &&
-        workspaceMode === 'solve' &&
-        activeQuestion.workspaceType === 'ide'
-          ? 'workspace-locked'
-          : ''
-      }`}
+        isWorkspaceOpen ? 'workspace-fullscreen' : ''
+      } ${isIdeSolveOpen ? 'workspace-locked' : ''}`}
     >
       <CanvasBackdropLayer
         backdrop={canvasBackdrop}
@@ -2833,10 +2835,14 @@ export default function App() {
         />
       )}
 
-      {/* Mobile Slide-Out Sidebar Drawer */}
+      {/* Slide-Out Sidebar Drawer (Mobile + Workspace Focus Mode Toggle) */}
       <AnimatePresence>
         {mobileSidebarOpen && (
-          <div className="fixed inset-0 z-50 min-[761px]:hidden flex">
+          <div
+            className={`fixed inset-0 z-50 flex ${
+              isWorkspaceOpen ? '' : 'min-[761px]:hidden'
+            }`}
+          >
             <motion.div
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
@@ -2872,40 +2878,31 @@ export default function App() {
 
       <div
         className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''} ${
-          activeTab === 'workspace' &&
-          workspaceMode === 'solve' &&
-          activeQuestion.workspaceType === 'ide'
-            ? 'workspace-locked'
-            : ''
-        }`}
+          isWorkspaceOpen ? 'workspace-fullscreen' : ''
+        } ${isIdeSolveOpen ? 'workspace-locked' : ''}`}
       >
-        {/* Desktop Persistent Collapsible Left Sidebar */}
-        <aside
-          className={`app-aside-desktop clay-sidebar flex flex-col ${
-            sidebarCollapsed ? 'p-2.5' : 'p-3.5'
-          }`}
-        >
-          {renderSidebarBody(sidebarCollapsed)}
-        </aside>
+        {/* Desktop Persistent Collapsible Left Sidebar (hidden during full-screen workspace) */}
+        {!isWorkspaceOpen && (
+          <aside
+            className={`app-aside-desktop clay-sidebar flex flex-col ${
+              sidebarCollapsed ? 'p-2.5' : 'p-3.5'
+            }`}
+          >
+            {renderSidebarBody(sidebarCollapsed)}
+          </aside>
+        )}
 
         {/* Right Main Column */}
         <div
           className={`app-main ${
-            activeTab === 'workspace' &&
-            workspaceMode === 'solve' &&
-            activeQuestion.workspaceType === 'ide'
-              ? 'workspace-locked'
-              : ''
-          }`}
+            isWorkspaceOpen ? 'workspace-fullscreen' : ''
+          } ${isIdeSolveOpen ? 'workspace-locked' : ''}`}
         >
-          {/* Top Header Bar: Left Route Title | Center Wide Search Pill (⌘K) | Right 3 Action Pills */}
+          {/* Global Top Header Bar (hidden during full-screen workspace) */}
+          {!isWorkspaceOpen && (
           <header
             className={`relative px-0.5 py-0.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-3 z-30 ${
-              activeTab === 'workspace' &&
-              workspaceMode === 'solve' &&
-              activeQuestion.workspaceType === 'ide'
-                ? 'shrink-0'
-                : ''
+              isIdeSolveOpen ? 'shrink-0' : ''
             }`}
           >
             <div className="flex items-center gap-2.5 min-w-0 shrink-0">
@@ -2918,7 +2915,7 @@ export default function App() {
                 <Menu className="w-4 h-4" />
               </button>
               <h1 className="font-display text-xl sm:text-[22px] font-extrabold text-primary tracking-tight truncate max-w-[280px] sm:max-w-[360px]">
-                {activeTab === 'workspace' ? activeQuestion.title : ROUTE_TITLES[activeTab]}
+                {ROUTE_TITLES[activeTab]}
               </h1>
             </div>
 
@@ -3328,14 +3325,15 @@ export default function App() {
               </div>
             </div>
           </header>
+          )}
 
           {/* Main Content Container */}
           <main
             className={`relative z-[1] flex-1 w-full ${
-              activeTab === 'workspace' &&
-              workspaceMode === 'solve' &&
-              activeQuestion.workspaceType === 'ide'
+              isIdeSolveOpen
                 ? 'min-h-0 flex flex-col overflow-y-auto lg:overflow-hidden pb-0'
+                : isWorkspaceOpen
+                ? 'pb-12'
                 : 'pb-24'
             }`}
           >
@@ -3347,9 +3345,7 @@ export default function App() {
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                 className={
-                  activeTab === 'workspace' &&
-                  workspaceMode === 'solve' &&
-                  activeQuestion.workspaceType === 'ide'
+                  isIdeSolveOpen
                     ? 'flex-1 min-h-0 flex flex-col'
                     : undefined
                 }
@@ -3957,266 +3953,314 @@ export default function App() {
                       <div
                         className={
                           isLockedSolve
-                            ? 'flex flex-col flex-1 min-h-0 gap-2.5 lg:overflow-hidden'
-                            : 'space-y-4'
+                            ? 'flex flex-col flex-1 min-h-0 h-full gap-0 lg:overflow-hidden'
+                            : 'flex flex-col min-h-[100dvh] gap-0'
                         }
                       >
-                        {/* Single Compact Action Toolbar */}
-                        <div className="clay-card px-3 py-1.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 shrink-0">
-                          <div className="flex flex-wrap items-center gap-2 min-w-0">
-                            {activeQuestContext && (
+                        {/* Single Compact Edge-to-Edge 2-Row Focus Header */}
+                        <div
+                          className="shrink-0 w-full border-b relative z-30"
+                          style={{
+                            backgroundColor: 'var(--bg-surface)',
+                            borderColor: 'var(--border-hairline)',
+                          }}
+                        >
+                          {/* Row 1: Drawer Toggle · Back · Mode Switcher | Timed Mock · AI Mentor · Status · Bookmark · Prev/Next */}
+                          <div
+                            className="px-3 py-1.5 flex flex-wrap lg:flex-nowrap items-center justify-between gap-2 border-b"
+                            style={{ borderColor: 'var(--border-hairline)' }}
+                          >
+                            <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                               <button
                                 type="button"
-                                onClick={() => navigateTab('quests')}
-                                className="clay-pill px-2.5 py-1 text-[11px] font-semibold text-primary flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                                onClick={() => setMobileSidebarOpen(true)}
+                                title="Open navigation drawer"
+                                aria-label="Open navigation drawer"
+                                className="clay-pill p-1.5 text-primary hover:text-accent shrink-0 cursor-pointer"
                               >
-                                <ArrowLeft className="w-3 h-3 text-accent" />
-                                <span>Quest</span>
+                                <Menu className="w-3.5 h-3.5" />
                               </button>
-                            )}
 
-                            <button
-                              type="button"
-                              onClick={handleReturnFromWorkspace}
-                              title={backLabel}
-                              className="clay-pill px-2.5 py-1 text-[11px] font-semibold text-primary flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer max-w-[140px]"
-                            >
-                              <ArrowLeft className="w-3 h-3 text-accent shrink-0" />
-                              <span className="truncate">{compactBackLabel}</span>
-                            </button>
+                              {activeQuestContext && (
+                                <button
+                                  type="button"
+                                  onClick={() => navigateTab('quests')}
+                                  className="clay-pill px-2.5 py-1 text-[11px] font-semibold text-primary flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                                >
+                                  <ArrowLeft className="w-3 h-3 text-accent" />
+                                  <span>Quest</span>
+                                </button>
+                              )}
 
-                            <div
-                              role="tablist"
-                              aria-label="Opened Question Mode Switcher"
-                              className="flex items-center gap-1 text-xs font-bold"
-                            >
-                              {switcherItems.map((item) => {
-                                const active = workspaceMode === item.id;
+                              <button
+                                type="button"
+                                onClick={handleReturnFromWorkspace}
+                                title={backLabel}
+                                className="clay-pill px-2.5 py-1 text-[11px] font-semibold text-primary flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer max-w-[160px]"
+                              >
+                                <ArrowLeft className="w-3 h-3 text-accent shrink-0" />
+                                <span className="truncate">{compactBackLabel}</span>
+                              </button>
+
+                              <div
+                                role="tablist"
+                                aria-label="Opened Question Mode Switcher"
+                                className="flex items-center gap-1 text-xs font-bold ml-1"
+                              >
+                                {switcherItems.map((item) => {
+                                  const active = workspaceMode === item.id;
+                                  return (
+                                    <button
+                                      key={item.id}
+                                      type="button"
+                                      role="tab"
+                                      aria-selected={active}
+                                      onClick={() => handleSwitchMode(item.id)}
+                                      className={`px-3 py-1 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
+                                        active
+                                          ? 'clay-btn-coral font-bold'
+                                          : 'clay-pill hover:text-primary'
+                                      }`}
+                                    >
+                                      {item.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                              {!isMockLocked && (
+                                <button
+                                  type="button"
+                                  onClick={startFortyFiveMinMock}
+                                  title="Start a locked 45-minute 2-question timed mock (1 SQL + 1 Python/Modeling)"
+                                  className="clay-btn-teal px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
+                                >
+                                  <Timer className="w-3.5 h-3.5" />
+                                  <span>45-Min Timed Mock</span>
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setQuestionMentorOpen((v) => !v);
+                                  if (!questionMentorOpen) {
+                                    window.setTimeout(() => {
+                                      questionMentorSectionRef.current?.scrollIntoView({
+                                        behavior: 'smooth',
+                                        block: 'nearest',
+                                      });
+                                    }, 80);
+                                  }
+                                }}
+                                className={`px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+                                  questionMentorOpen
+                                    ? 'clay-btn-teal'
+                                    : 'clay-pill text-primary hover:text-accent'
+                                }`}
+                              >
+                                <Bot className="w-3.5 h-3.5" />
+                                <span>AI Mentor</span>
+                              </button>
+
+                              <select
+                                aria-label="Question Progress Status"
+                                value={resolvedStatus}
+                                onChange={(e) =>
+                                  setProgress((prev) =>
+                                    setQuestionStatus(
+                                      prev,
+                                      activeQuestion.id,
+                                      e.target.value as QuestionStatus,
+                                      { title: activeQuestion.title, trackId: activeQuestion.trackId }
+                                    )
+                                  )
+                                }
+                                className="clay-pill px-2.5 py-1 text-[11px] font-bold text-primary focus:outline-none cursor-pointer"
+                              >
+                                {QUESTION_STATUS_OPTIONS.map((st) => (
+                                  <option key={st} value={st}>
+                                    {st}
+                                  </option>
+                                ))}
+                              </select>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setProgress((prev) =>
+                                    toggleKnowledgeBookmark(prev, {
+                                      id: `bm-${activeQuestion.id}`,
+                                      itemType: 'question',
+                                      refId: activeQuestion.id,
+                                      title: activeQuestion.title,
+                                      technology: activeQuestion.trackId.toUpperCase(),
+                                      company: activeQuestion.company || 'Core DE',
+                                      summary: `${activeQuestion.concept} · ${activeQuestion.difficulty}`,
+                                      createdAt: new Date().toISOString(),
+                                    })
+                                  )
+                                }
+                                aria-pressed={isBookmarked}
+                                title={isBookmarked ? 'Bookmarked' : 'Bookmark question'}
+                                className={`clay-pill px-2.5 py-1 text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                                  isBookmarked ? 'text-amber-700 dark:text-amber-400 border-amber-500/50' : ''
+                                }`}
+                              >
+                                <Bookmark
+                                  className={`w-3 h-3 ${isBookmarked ? 'fill-current' : ''}`}
+                                />
+                                <span className="hidden sm:inline">
+                                  {isBookmarked ? 'Saved' : 'Bookmark'}
+                                </span>
+                              </button>
+
+                              <div className="flex items-center gap-1 text-[11px]">
+                                <button
+                                  type="button"
+                                  disabled={isMockLocked || activeIndex <= 0}
+                                  onClick={() => goNeighborQuestion(-1)}
+                                  aria-label="Previous question"
+                                  className="clay-pill p-1.5 font-semibold disabled:opacity-40 cursor-pointer"
+                                >
+                                  <ChevronLeft className="w-3.5 h-3.5" />
+                                </button>
+                                <span className="font-mono font-bold text-muted tabular-nums whitespace-nowrap px-1">
+                                  {activeIndex + 1}/{trackQuestions.length}
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={isMockLocked || activeIndex >= trackQuestions.length - 1}
+                                  onClick={() => goNeighborQuestion(1)}
+                                  aria-label="Next question"
+                                  className="clay-pill p-1.5 font-semibold disabled:opacity-40 cursor-pointer"
+                                >
+                                  <ChevronRight className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Row 2: Day XX Loop 8-Stage Stepper + Next in Loop Action + Speak-Aloud Timer */}
+                          <div className="px-3 py-1.5 flex items-center justify-between gap-2.5 flex-nowrap relative z-20">
+                            <div className="flex items-center gap-1.5 flex-nowrap min-w-0 flex-1 overflow-x-auto whitespace-nowrap">
+                              <span
+                                className="text-[11px] font-extrabold whitespace-nowrap shrink-0 mr-0.5"
+                                style={{ color: 'var(--accent-ink)' }}
+                                title={`Day ${String(activeChainDayNumber).padStart(2, '0')}: ${activeChainDay.conceptTitle}`}
+                              >
+                                Day {String(activeChainDayNumber).padStart(2, '0')} Loop:
+                              </span>
+                              {SHUTDOWN_SPRINT_CHAIN_STAGES.map((stage, sIdx) => {
+                                const stageItems = activeChainDay.items.filter((it) =>
+                                  stage.slotTypes.includes(it.slotType)
+                                );
+                                const isCurrent = stage.id === activeChainStageId;
+                                const isStageDone =
+                                  stageItems.length > 0 &&
+                                  stageItems.every(
+                                    (it) =>
+                                      sprintCompletedSet.has(it.id) ||
+                                      solvedSet.has(it.questionId)
+                                  );
+                                const targetItem =
+                                  stageItems.find(
+                                    (it) =>
+                                      !sprintCompletedSet.has(it.id) &&
+                                      !solvedSet.has(it.questionId)
+                                  ) || stageItems[0];
+                                const targetQuestion = targetItem
+                                  ? ALL_QUESTIONS.find((q) => q.id === targetItem.questionId)
+                                  : null;
+
                                 return (
-                                  <button
-                                    key={item.id}
-                                    type="button"
-                                    role="tab"
-                                    aria-selected={active}
-                                    onClick={() => handleSwitchMode(item.id)}
-                                    className={`px-3 py-1 transition-all whitespace-nowrap shrink-0 cursor-pointer ${
-                                      active
-                                        ? 'clay-btn-coral font-bold'
-                                        : 'clay-pill hover:text-primary'
-                                    }`}
-                                  >
-                                    {item.label}
-                                  </button>
+                                  <React.Fragment key={`sprint-chain-stage-${stage.id}`}>
+                                    {sIdx > 0 && (
+                                      <span
+                                        className="text-muted text-[11px] font-bold shrink-0 select-none"
+                                        aria-hidden="true"
+                                      >
+                                        →
+                                      </span>
+                                    )}
+                                    <button
+                                      type="button"
+                                      disabled={isMockLocked || !targetQuestion}
+                                      onClick={() => {
+                                        if (!targetQuestion) return;
+                                        setShutdownSprint((prev) =>
+                                          setShutdownSprintActiveDay(prev, activeChainDayNumber)
+                                        );
+                                        openQuestionInWorkspace(targetQuestion, {
+                                          preserveBankScroll: true,
+                                          sourceTab: workspaceReturnTab,
+                                        });
+                                      }}
+                                      title={
+                                        targetQuestion
+                                          ? `${stage.label} (Day ${String(activeChainDayNumber).padStart(2, '0')}): ${targetQuestion.title}`
+                                          : stage.label
+                                      }
+                                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
+                                        isCurrent ? 'btn-submit-primary' : 'clay-pill text-primary'
+                                      }`}
+                                    >
+                                      <span>{stage.label}</span>
+                                      {isStageDone && (
+                                        <CheckCircle2
+                                          className={`w-3 h-3 shrink-0 ${
+                                            isCurrent
+                                              ? 'opacity-90'
+                                              : 'text-emerald-600 dark:text-emerald-400'
+                                          }`}
+                                        />
+                                      )}
+                                    </button>
+                                  </React.Fragment>
                                 );
                               })}
                             </div>
-                          </div>
 
-                          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                            {!isMockLocked && (
-                              <button
-                                type="button"
-                                onClick={startFortyFiveMinMock}
-                                title="Start a locked 45-minute 2-question timed mock (1 SQL + 1 Python/Modeling)"
-                                className="clay-btn-teal px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer"
-                              >
-                                <Timer className="w-3.5 h-3.5" />
-                                <span>45-Min Timed Mock</span>
-                              </button>
-                            )}
-
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setQuestionMentorOpen((v) => !v);
-                                if (!questionMentorOpen) {
-                                  window.setTimeout(() => {
-                                    questionMentorSectionRef.current?.scrollIntoView({
-                                      behavior: 'smooth',
-                                      block: 'nearest',
+                            <div className="flex items-center gap-2 shrink-0">
+                              {nextLoopTarget && !isMockLocked && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setShutdownSprint((prev) =>
+                                      setShutdownSprintActiveDay(prev, nextLoopTarget.dayNumber)
+                                    );
+                                    openQuestionInWorkspace(nextLoopTarget.question, {
+                                      preserveBankScroll: true,
+                                      sourceTab: workspaceReturnTab,
                                     });
-                                  }, 80);
-                                }
-                              }}
-                              className={`px-2.5 py-1 text-[11px] font-bold inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
-                                questionMentorOpen
-                                  ? 'clay-btn-teal'
-                                  : 'clay-pill text-primary hover:text-accent'
-                              }`}
-                            >
-                              <Bot className="w-3.5 h-3.5" />
-                              <span>Ask AI Mentor</span>
-                            </button>
+                                  }}
+                                  title={`Next in Day ${String(nextLoopTarget.dayNumber).padStart(2, '0')} Loop: ${nextLoopTarget.title}`}
+                                  className="px-2.5 py-1 rounded-full text-[11px] font-extrabold border inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer transition-opacity hover:opacity-85"
+                                  style={{
+                                    backgroundColor: 'var(--accent-soft-bg)',
+                                    borderColor: 'var(--accent-soft-border)',
+                                    color: 'var(--accent-ink)',
+                                  }}
+                                >
+                                  <span>Next: {nextLoopTarget.label} →</span>
+                                </button>
+                              )}
 
-                            <select
-                              aria-label="Question Progress Status"
-                              value={resolvedStatus}
-                              onChange={(e) =>
-                                setProgress((prev) =>
-                                  setQuestionStatus(
-                                    prev,
-                                    activeQuestion.id,
-                                    e.target.value as QuestionStatus,
-                                    { title: activeQuestion.title, trackId: activeQuestion.trackId }
+                              <SpeakAloudMiniChecklist
+                                compactCollapsible
+                                questionId={activeQuestion.id}
+                                checkState={shutdownSprint.speakAloudByKey[activeQuestion.id]}
+                                matchedSprintItem={matchedSprintItemForActiveDay}
+                                onToggleCheck={(field) =>
+                                  setShutdownSprint((prev) =>
+                                    toggleShutdownSprintSpeakAloud(prev, activeQuestion.id, field)
                                   )
-                                )
-                              }
-                              className="clay-pill px-2.5 py-1 text-[11px] font-bold text-primary focus:outline-none cursor-pointer"
-                            >
-                              {QUESTION_STATUS_OPTIONS.map((st) => (
-                                <option key={st} value={st}>
-                                  {st}
-                                </option>
-                              ))}
-                            </select>
-
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setProgress((prev) =>
-                                  toggleKnowledgeBookmark(prev, {
-                                    id: `bm-${activeQuestion.id}`,
-                                    itemType: 'question',
-                                    refId: activeQuestion.id,
-                                    title: activeQuestion.title,
-                                    technology: activeQuestion.trackId.toUpperCase(),
-                                    company: activeQuestion.company || 'Core DE',
-                                    summary: `${activeQuestion.concept} · ${activeQuestion.difficulty}`,
-                                    createdAt: new Date().toISOString(),
-                                  })
-                                )
-                              }
-                              aria-pressed={isBookmarked}
-                              title={isBookmarked ? 'Bookmarked' : 'Bookmark question'}
-                              className={`clay-pill px-2.5 py-1 text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
-                                isBookmarked ? 'text-amber-700 dark:text-amber-400 border-amber-500/50' : ''
-                              }`}
-                            >
-                              <Bookmark
-                                className={`w-3 h-3 ${isBookmarked ? 'fill-current' : ''}`}
+                                }
                               />
-                              <span className="hidden sm:inline">
-                                {isBookmarked ? 'Saved' : 'Bookmark'}
-                              </span>
-                            </button>
-
-                            <div className="flex items-center gap-1 text-[11px]">
-                              <button
-                                type="button"
-                                disabled={isMockLocked || activeIndex <= 0}
-                                onClick={() => goNeighborQuestion(-1)}
-                                aria-label="Previous question"
-                                className="clay-pill p-1.5 font-semibold disabled:opacity-40 cursor-pointer"
-                              >
-                                <ChevronLeft className="w-3.5 h-3.5" />
-                              </button>
-                              <span className="font-mono font-bold text-muted tabular-nums whitespace-nowrap px-1">
-                                {activeIndex + 1}/{trackQuestions.length}
-                              </span>
-                              <button
-                                type="button"
-                                disabled={isMockLocked || activeIndex >= trackQuestions.length - 1}
-                                onClick={() => goNeighborQuestion(1)}
-                                aria-label="Next question"
-                                className="clay-pill p-1.5 font-semibold disabled:opacity-40 cursor-pointer"
-                              >
-                                <ChevronRight className="w-3.5 h-3.5" />
-                              </button>
                             </div>
                           </div>
-                        </div>
-
-                        {/* Merged Single Slim Sub-Header Bar: 8-Stage Connected Chain + Collapsible 3-Minute Speak-Aloud */}
-                        <div className="clay-card px-3.5 py-2 flex items-center justify-between gap-3 flex-nowrap shrink-0 relative z-20">
-                          <div className="flex items-center gap-1.5 flex-nowrap min-w-0 flex-1 overflow-x-auto whitespace-nowrap">
-                            <span
-                              className="text-[11px] font-extrabold whitespace-nowrap shrink-0 mr-0.5"
-                              style={{ color: 'var(--accent-ink)' }}
-                              title={`Day ${String(activeChainDayNumber).padStart(2, '0')}: ${activeChainDay.conceptTitle}`}
-                            >
-                              Day {String(activeChainDayNumber).padStart(2, '0')} Loop:
-                            </span>
-                            {SHUTDOWN_SPRINT_CHAIN_STAGES.map((stage, sIdx) => {
-                              const stageItems = activeChainDay.items.filter((it) =>
-                                stage.slotTypes.includes(it.slotType)
-                              );
-                              const isCurrent = stage.id === activeChainStageId;
-                              const isStageDone =
-                                stageItems.length > 0 &&
-                                stageItems.every(
-                                  (it) =>
-                                    sprintCompletedSet.has(it.id) ||
-                                    solvedSet.has(it.questionId)
-                                );
-                              const targetItem =
-                                stageItems.find(
-                                  (it) =>
-                                    !sprintCompletedSet.has(it.id) &&
-                                    !solvedSet.has(it.questionId)
-                                ) || stageItems[0];
-                              const targetQuestion = targetItem
-                                ? ALL_QUESTIONS.find((q) => q.id === targetItem.questionId)
-                                : null;
-
-                              return (
-                                <React.Fragment key={`sprint-chain-stage-${stage.id}`}>
-                                  {sIdx > 0 && (
-                                    <span
-                                      className="text-muted text-[11px] font-bold shrink-0 select-none"
-                                      aria-hidden="true"
-                                    >
-                                      →
-                                    </span>
-                                  )}
-                                  <button
-                                    type="button"
-                                    disabled={isMockLocked || !targetQuestion}
-                                    onClick={() => {
-                                      if (!targetQuestion) return;
-                                      setShutdownSprint((prev) =>
-                                        setShutdownSprintActiveDay(prev, activeChainDayNumber)
-                                      );
-                                      openQuestionInWorkspace(targetQuestion, {
-                                        preserveBankScroll: true,
-                                        sourceTab: workspaceReturnTab,
-                                      });
-                                    }}
-                                    title={
-                                      targetQuestion
-                                        ? `${stage.label} (Day ${String(activeChainDayNumber).padStart(2, '0')}): ${targetQuestion.title}`
-                                        : stage.label
-                                    }
-                                    className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 transition-all whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50 ${
-                                      isCurrent ? 'btn-submit-primary' : 'clay-pill text-primary'
-                                    }`}
-                                  >
-                                    <span>{stage.label}</span>
-                                    {isStageDone && (
-                                      <CheckCircle2
-                                        className={`w-3 h-3 shrink-0 ${
-                                          isCurrent
-                                            ? 'opacity-90'
-                                            : 'text-emerald-600 dark:text-emerald-400'
-                                        }`}
-                                      />
-                                    )}
-                                  </button>
-                                </React.Fragment>
-                              );
-                            })}
-                          </div>
-
-                          <SpeakAloudMiniChecklist
-                            compactCollapsible
-                            questionId={activeQuestion.id}
-                            checkState={shutdownSprint.speakAloudByKey[activeQuestion.id]}
-                            matchedSprintItem={matchedSprintItemForActiveDay}
-                            onToggleCheck={(field) =>
-                              setShutdownSprint((prev) =>
-                                toggleShutdownSprintSpeakAloud(prev, activeQuestion.id, field)
-                              )
-                            }
-                          />
                         </div>
 
                         {/* 45-Min Timed Mock Live Control Bar / Post-Mock Scorecard */}
@@ -4453,7 +4497,7 @@ export default function App() {
                             </section>
                           )}
 
-                        <div className={isLockedSolve ? 'flex-1 min-h-0 flex flex-col' : 'space-y-4'}>
+                        <div className={isLockedSolve ? 'flex-1 min-h-0 flex flex-col' : 'p-4 sm:p-5 space-y-4'}>
                           {workspaceMode === 'solve' && (
                             <>
                               {activeQuestion.workspaceType === 'ide' && (
@@ -4534,56 +4578,6 @@ export default function App() {
                                   }
                                   isSolved={solvedSet.has(activeQuestion.id)}
                                 />
-                              )}
-
-                              {nextLoopTarget && !isMockLocked ? (
-                                <div
-                                  className={
-                                    isLockedSolve
-                                      ? 'shrink-0 pt-1.5 pb-[72px] lg:pb-1 lg:max-w-[calc(100%-460px)] flex items-center'
-                                      : 'w-full max-w-[960px] mx-auto pt-1 flex items-center'
-                                  }
-                                >
-                                  <div
-                                    className={`clay-card w-full flex items-center justify-between gap-3 ${
-                                      isLockedSolve
-                                        ? 'px-3.5 py-2 flex-nowrap'
-                                        : 'px-4 py-2.5 flex-wrap'
-                                    }`}
-                                    style={{ borderColor: 'var(--border-hairline)' }}
-                                  >
-                                    <div className="min-w-0 flex-1">
-                                      <div className="text-[10.5px] font-bold uppercase tracking-wider text-muted leading-tight">
-                                        Day {String(nextLoopTarget.dayNumber).padStart(2, '0')} Loop
-                                      </div>
-                                      <div
-                                        className="text-xs font-semibold text-primary truncate leading-snug"
-                                        title={nextLoopTarget.title}
-                                      >
-                                        {nextLoopTarget.title}
-                                      </div>
-                                    </div>
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setShutdownSprint((prev) =>
-                                          setShutdownSprintActiveDay(prev, nextLoopTarget.dayNumber)
-                                        );
-                                        openQuestionInWorkspace(nextLoopTarget.question, {
-                                          preserveBankScroll: true,
-                                          sourceTab: workspaceReturnTab,
-                                        });
-                                      }}
-                                      className="btn-submit-primary px-3.5 py-1.5 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                                    >
-                                      <span>Next in Loop: {nextLoopTarget.label} →</span>
-                                    </button>
-                                  </div>
-                                </div>
-                              ) : (
-                                isLockedSolve && (
-                                  <div className="shrink-0 h-[72px] lg:h-[58px]" aria-hidden="true" />
-                                )
                               )}
                             </>
                           )}
@@ -4982,7 +4976,7 @@ export default function App() {
                             questionMentorOpen && (
                               <div
                                 ref={questionMentorSectionRef}
-                                className="fixed right-4 bottom-16 z-40 w-[440px] max-w-[calc(100vw-2rem)] max-h-[72vh] overflow-y-auto shadow-2xl rounded-2xl"
+                                className="fixed right-3 bottom-3 z-40 w-[440px] max-w-[calc(100vw-1.5rem)] max-h-[76vh] overflow-y-auto shadow-2xl rounded-2xl"
                               >
                                 <QuestionMentorPanel
                                   isOpen={questionMentorOpen}
@@ -5159,8 +5153,8 @@ export default function App() {
         onAskCopilot={(prompt) => triggerCopilotPrompt(prompt)}
       />
 
-      {/* Floating Bottom-Right Quick Dock & AI Copilot ⌘J Pill */}
-      {!globalAgentOpen && (
+      {/* Floating Bottom-Right Quick Dock & AI Copilot ⌘J Pill (hidden in full-screen workspace) */}
+      {!globalAgentOpen && !isWorkspaceOpen && (
         <div className="fixed bottom-4 right-4 z-40 flex items-center gap-2 max-w-[calc(100vw-24px)]">
           <div className="clay-card px-2 py-1.5 flex items-center gap-1 rounded-full">
             <button

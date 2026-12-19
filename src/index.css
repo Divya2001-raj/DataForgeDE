@@ -1739,38 +1739,65 @@
   gap: 16px;
 }
 
+/* True Full-Screen Workspace Focus Mode (100% x 100dvh edge-to-edge) */
+.app-viewport.workspace-fullscreen {
+  padding: 0;
+  min-height: 100vh;
+  min-height: 100dvh;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+.app-shell.workspace-fullscreen {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.app-main.workspace-fullscreen {
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  gap: 0;
+}
+
 /* Locked IDE Split-Pane Workspace (Desktop) */
 @media (min-width: 1024px) {
   .app-viewport.workspace-locked {
     height: 100vh;
     height: 100dvh;
+    width: 100vw;
     display: flex;
     flex-direction: column;
     overflow: hidden;
-    padding: 12px 16px;
-    gap: 10px;
+    padding: 0;
+    gap: 0;
   }
 
   .app-shell.workspace-locked {
     flex: 1;
     min-height: 0;
     height: 100%;
-    padding: 12px 16px;
-    gap: 14px;
-    align-items: stretch;
-  }
-
-  .app-shell.workspace-locked .app-aside-desktop {
-    position: relative;
-    top: 0;
-    height: 100%;
-    max-height: 100%;
+    padding: 0;
+    gap: 0;
+    display: flex;
+    flex-direction: column;
   }
 
   .app-main.workspace-locked {
+    flex: 1;
     min-height: 0;
     height: 100%;
-    gap: 10px;
+    gap: 0;
     overflow: hidden;
   }
 
@@ -1786,10 +1813,11 @@
 
   .workspace-split-grid.workspace-split-ide {
     padding-bottom: 0;
-    height: calc(100vh - 210px);
-    height: calc(100dvh - 210px);
+    gap: 0;
+    flex: 1;
+    height: 100%;
     max-height: 100%;
-    min-height: 300px;
+    min-height: 0;
   }
 
   .workspace-split-grid.workspace-split-single {
@@ -1804,11 +1832,26 @@
     overflow: hidden;
   }
 
+  .workspace-split-grid.workspace-split-ide .workspace-pane {
+    border-radius: 0;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .workspace-split-grid.workspace-split-ide .workspace-pane + .workspace-pane {
+    border-left: 1px solid var(--border-hairline);
+  }
+
   .workspace-pane-body {
     flex: 1;
     min-height: 0;
     overflow-y: auto;
   }
+}
+
+.ide-flush-surface {
+  background-color: var(--bg-surface);
+  color: var(--text-primary);
 }
 
 .btn-submit-primary {
@@ -1843,6 +1886,17 @@
 
   .workspace-split-grid.workspace-split-ide {
     padding-bottom: 0;
+    gap: 0;
+  }
+
+  .workspace-split-grid.workspace-split-ide .workspace-pane {
+    border-radius: 0;
+    border: 0;
+    box-shadow: none;
+  }
+
+  .workspace-split-grid.workspace-split-ide .workspace-pane + .workspace-pane {
+    border-top: 1px solid var(--border-hairline);
   }
 
   .workspace-pane {
