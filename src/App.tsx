@@ -34,6 +34,7 @@ import {
 import { DAILY_PLAN_DAYS, getDayPlan } from './data/dailyPlan';
 import {
   MockScoreRecord,
+  PlanContext,
   PracticeState,
   ProblemStatus,
   RouteId,
@@ -91,12 +92,97 @@ const NAV_ITEMS: { id: Exclude<RouteId, 'workspace'>; label: string; icon: React
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
+const PLAN_CONTEXT_STORAGE_KEY = 'practice_plan_context_v1';
+
+function readInitialWorkspaceFromUrlOrStorage(): {
+  problemId: string;
+  route: RouteId;
+  planContext: PlanContext | null;
+} {
+  if (typeof window === 'undefined') {
+    return { problemId: 'SQL-001', route: 'home', planContext: null };
+  }
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const urlProblem = params.get('problem');
+    const urlDay = params.get('planDay');
+    const urlQueue = params.get('planQueue');
+    if (urlDay && urlQueue) {
+      const dayNum = Number(urlDay);
+      const queue = urlQueue.split(',').filter((id) => Boolean(PROBLEMS_BY_ID[id]));
+      if (Number.isInteger(dayNum) && dayNum >= 1 && dayNum <= DAILY_PLAN_DAYS.length && queue.length > 0) {
+        const problemId = urlProblem && PROBLEMS_BY_ID[urlProblem] ? urlProblem : queue[0];
+        return {
+          problemId,
+          route: 'workspace',
+          planContext: { day: dayNum, queue },
+        };
+      }
+    }
+    if (urlProblem && PROBLEMS_BY_ID[urlProblem]) {
+      return { problemId: urlProblem, route: 'workspace', planContext: null };
+    }
+    const raw = window.localStorage.getItem(PLAN_CONTEXT_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as { problemId?: string; planContext?: PlanContext | null };
+      if (
+        parsed.planContext &&
+        Number.isInteger(parsed.planContext.day) &&
+        Array.isArray(parsed.planContext.queue) &&
+        parsed.planContext.queue.length > 0 &&
+        parsed.problemId &&
+        PROBLEMS_BY_ID[parsed.problemId]
+      ) {
+        return {
+          problemId: parsed.problemId,
+          route: 'workspace',
+          planContext: parsed.planContext,
+        };
+      }
+    }
+  } catch {
+    // Ignore URL/storage parsing errors
+  }
+  return { problemId: 'SQL-001', route: 'home', planContext: null };
+}
+
+function persistWorkspaceContext(problemId: string | null, planContext: PlanContext | null) {
+  if (typeof window === 'undefined') return;
+  try {
+    const url = new URL(window.location.href);
+    if (problemId) {
+      url.searchParams.set('problem', problemId);
+    } else {
+      url.searchParams.delete('problem');
+    }
+    if (problemId && planContext && planContext.queue.length > 0) {
+      url.searchParams.set('planDay', String(planContext.day));
+      url.searchParams.set('planQueue', planContext.queue.join(','));
+      window.localStorage.setItem(
+        PLAN_CONTEXT_STORAGE_KEY,
+        JSON.stringify({ problemId, planContext })
+      );
+    } else {
+      url.searchParams.delete('planDay');
+      url.searchParams.delete('planQueue');
+      window.localStorage.removeItem(PLAN_CONTEXT_STORAGE_KEY);
+    }
+    window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+  } catch {
+    // Ignore history/storage errors
+  }
+}
+
 export default function App() {
+  const initialWorkspace = useMemo(() => readInitialWorkspaceFromUrlOrStorage(), []);
   const [state, setState] = useState<PracticeState>(createDefaultState);
   const [hydrated, setHydrated] = useState(false);
-  const [route, setRoute] = useState<RouteId>('home');
-  const [prevRoute, setPrevRoute] = useState<Exclude<RouteId, 'workspace'>>('problems');
-  const [activeProblemId, setActiveProblemId] = useState<string>('SQL-001');
+  const [route, setRoute] = useState<RouteId>(initialWorkspace.route);
+  const [prevRoute, setPrevRoute] = useState<Exclude<RouteId, 'workspace'>>(
+    initialWorkspace.planContext ? 'today' : 'problems'
+  );
+  const [activeProblemId, setActiveProblemId] = useState<string>(initialWorkspace.problemId);
+  const [planContext, setPlanContext] = useState<PlanContext | null>(initialWorkspace.planContext);
   const [retryMode, setRetryMode] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedCompany, setSelectedCompany] = useState<string>('All');
@@ -125,15 +211,31 @@ export default function App() {
     setRetryMode(false);
     setRoute(target);
     setMobileMenuOpen(false);
+    if (target !== 'workspace') {
+      setPlanContext(null);
+      persistWorkspaceContext(null, null);
+    }
   }
 
-  function openProblem(problemId: string, asRetry = false) {
+  function openProblem(
+    problemId: string,
+    asRetry = false,
+    nextPlanContext?: PlanContext | null
+  ) {
     if (!PROBLEMS_BY_ID[problemId]) return;
     if (route !== 'workspace') setPrevRoute(route);
+    const resolvedPlanContext =
+      nextPlanContext !== undefined
+        ? nextPlanContext
+        : route === 'workspace'
+        ? planContext
+        : null;
+    setPlanContext(resolvedPlanContext);
     setActiveProblemId(problemId);
     setRetryMode(asRetry);
     setRoute('workspace');
     setMobileMenuOpen(false);
+    persistWorkspaceContext(problemId, resolvedPlanContext);
   }
 
   function updateState(updater: (prev: PracticeState) => PracticeState) {
@@ -340,6 +442,8 @@ export default function App() {
   const sidebarCollapsed = Boolean(state.sidebarCollapsed);
 
   const activeProblem = PROBLEMS_BY_ID[activeProblemId] ?? ALL_PROBLEMS[0];
+  const activePlanIndex = planContext ? planContext.queue.indexOf(activeProblem.id) : -1;
+  const isInActivePlan = Boolean(planContext && activePlanIndex >= 0);
   const siblingList = PROBLEMS_BY_TRACK[activeProblem.track];
   const siblingIdx = siblingList.findIndex((p) => p.id === activeProblem.id);
 
@@ -453,11 +557,43 @@ export default function App() {
           submissions={state.submissions.filter((s) => s.problemId === activeProblem.id)}
           comments={state.discussions[activeProblem.id] ?? []}
           settings={state.settings}
+          planContext={isInActivePlan ? planContext : null}
           onBack={() => navigate(prevRoute)}
-          onPrev={siblingIdx > 0 ? () => openProblem(siblingList[siblingIdx - 1].id) : undefined}
+          onPrev={
+            isInActivePlan && planContext
+              ? activePlanIndex > 0
+                ? () => openProblem(planContext.queue[activePlanIndex - 1], false, planContext)
+                : undefined
+              : siblingIdx > 0
+              ? () => openProblem(siblingList[siblingIdx - 1].id, false, null)
+              : undefined
+          }
           onNext={
-            siblingIdx >= 0 && siblingIdx < siblingList.length - 1
-              ? () => openProblem(siblingList[siblingIdx + 1].id)
+            isInActivePlan && planContext
+              ? activePlanIndex < planContext.queue.length - 1
+                ? () => openProblem(planContext.queue[activePlanIndex + 1], false, planContext)
+                : undefined
+              : siblingIdx >= 0 && siblingIdx < siblingList.length - 1
+              ? () => openProblem(siblingList[siblingIdx + 1].id, false, null)
+              : undefined
+          }
+          onNextDay={
+            isInActivePlan && planContext && planContext.day < DAILY_PLAN_DAYS.length
+              ? () => {
+                  const nextDayNum = planContext.day + 1;
+                  const nextPlan = getDayPlan(nextDayNum);
+                  const nextQueue = nextPlan.slots.map((s) => s.problemId);
+                  updateState((prev) => ({ ...prev, activeDay: nextDayNum }));
+                  openProblem(nextQueue[0], false, { day: nextDayNum, queue: nextQueue });
+                }
+              : undefined
+          }
+          onBackToToday={
+            isInActivePlan && planContext
+              ? () => {
+                  updateState((prev) => ({ ...prev, activeDay: planContext.day }));
+                  navigate('today');
+                }
               : undefined
           }
           onCodeChange={(val) => handleCodeChange(activeProblem.id, val)}
@@ -538,7 +674,13 @@ export default function App() {
             />
             <button
               type="button"
-              onClick={() => openProblem(activeDayPlan.slots.find((s) => state.statuses[s.problemId] !== 'solved')?.problemId ?? activeDayPlan.slots[0].problemId)}
+              onClick={() => {
+                const queue = activeDayPlan.slots.map((s) => s.problemId);
+                const nextId =
+                  activeDayPlan.slots.find((s) => state.statuses[s.problemId] !== 'solved')?.problemId ??
+                  queue[0];
+                openProblem(nextId, false, { day: activeDayPlan.day, queue });
+              }}
               className="rounded bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] whitespace-nowrap shrink-0 cursor-pointer"
             >
               Day {state.activeDay} · {activeDaySolved}/12
@@ -557,7 +699,7 @@ export default function App() {
                 submissions={state.submissions}
                 activityTimestamps={state.activityTimestamps}
                 onNavigate={navigate}
-                onOpenProblem={(id) => openProblem(id)}
+                onOpenProblem={(id, ctx) => openProblem(id, false, ctx ?? null)}
                 onSelectDay={(day) => updateState((prev) => ({ ...prev, activeDay: day }))}
               />
             )}
@@ -574,7 +716,7 @@ export default function App() {
                   problems={ALL_PROBLEMS}
                   statuses={state.statuses}
                   bookmarks={state.bookmarks}
-                  onOpenProblem={(id) => openProblem(id)}
+                  onOpenProblem={(id) => openProblem(id, false, null)}
                   onToggleBookmark={handleToggleBookmark}
                   showSourceTag
                 />
@@ -589,7 +731,7 @@ export default function App() {
                 updatedAt={state.updatedAt}
                 onSelectDay={(day) => updateState((prev) => ({ ...prev, activeDay: day }))}
                 onSetStatus={handleSetStatus}
-                onOpenProblem={(id) => openProblem(id)}
+                onOpenProblem={(id, ctx) => openProblem(id, false, ctx ?? null)}
                 onToggleBookmark={handleToggleBookmark}
               />
             )}
@@ -599,6 +741,7 @@ export default function App() {
                 statuses={state.statuses}
                 onSelectDay={(day) => updateState((prev) => ({ ...prev, activeDay: day }))}
                 onNavigate={navigate}
+                onOpenProblem={(id, ctx) => openProblem(id, false, ctx ?? null)}
               />
             )}
 

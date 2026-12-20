@@ -7,7 +7,7 @@ import {
   PROBLEMS_BY_TRACK,
 } from '../data/index';
 import { DAILY_PLAN_DAYS, DAILY_PLAN_INTEGRITY, getDayPlan } from '../data/dailyPlan';
-import { ProblemStatus, RouteId, SubmissionRecord, TrackId } from '../data/types';
+import { PlanContext, ProblemStatus, RouteId, SubmissionRecord, TrackId } from '../data/types';
 import { BookmarkButton, DifficultyText, StatusIcon } from './shared';
 
 export function HomeView({
@@ -28,7 +28,7 @@ export function HomeView({
   submissions: SubmissionRecord[];
   activityTimestamps: string[];
   onNavigate: (route: RouteId) => void;
-  onOpenProblem: (id: string) => void;
+  onOpenProblem: (id: string, planContext?: PlanContext | null) => void;
   onSelectDay: (day: number) => void;
 }) {
   const dayPlan = getDayPlan(activeDay);
@@ -148,7 +148,12 @@ export function HomeView({
           <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => onOpenProblem(nextSlot.problemId)}
+              onClick={() =>
+                onOpenProblem(nextSlot.problemId, {
+                  day: dayPlan.day,
+                  queue: dayPlan.slots.map((s) => s.problemId),
+                })
+              }
               className="inline-flex items-center gap-1.5 rounded bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] whitespace-nowrap cursor-pointer"
             >
               <Play className="h-3.5 w-3.5" />
@@ -482,10 +487,11 @@ export function TodayPracticeView({
   updatedAt: string;
   onSelectDay: (day: number) => void;
   onSetStatus: (id: string, status: ProblemStatus) => void;
-  onOpenProblem: (id: string) => void;
+  onOpenProblem: (id: string, planContext?: PlanContext | null) => void;
   onToggleBookmark: (id: string) => void;
 }) {
   const dayPlan = getDayPlan(activeDay);
+  const dayPlanQueue = useMemo(() => dayPlan.slots.map((s) => s.problemId), [dayPlan]);
   const doneCount = dayPlan.slots.filter((s) => statuses[s.problemId] === 'solved').length;
   const bookmarkSet = useMemo(() => new Set(bookmarks), [bookmarks]);
 
@@ -566,7 +572,12 @@ export function TodayPracticeView({
                     return (
                       <tr
                         key={slot.problemId}
-                        onClick={() => onOpenProblem(p.id)}
+                        onClick={() =>
+                          onOpenProblem(p.id, {
+                            day: dayPlan.day,
+                            queue: dayPlanQueue,
+                          })
+                        }
                         className="border-b border-[var(--border-subtle)]/70 last:border-b-0 hover:bg-[var(--bg-panel-hover)] cursor-pointer"
                       >
                         <td className="w-10 px-3 py-2.5">
@@ -625,10 +636,12 @@ export function StudyPlansView({
   statuses,
   onSelectDay,
   onNavigate,
+  onOpenProblem,
 }: {
   statuses: Record<string, ProblemStatus>;
   onSelectDay: (day: number) => void;
   onNavigate: (route: RouteId) => void;
+  onOpenProblem: (id: string, planContext?: PlanContext | null) => void;
 }) {
   const phases = useMemo(() => {
     const map = new Map<string, typeof DAILY_PLAN_DAYS>();
@@ -672,16 +685,35 @@ export function StudyPlansView({
                       <h3 className="mt-1.5 text-sm font-medium text-[var(--text-primary)]">{d.title}</h3>
                       <p className="mt-1 text-xs text-[var(--text-secondary)] leading-5">{d.focus}</p>
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onSelectDay(d.day);
-                        onNavigate('today');
-                      }}
-                      className="mt-3 inline-flex items-center justify-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)] cursor-pointer"
-                    >
-                      Open Day {d.day} <ArrowRight className="h-3.5 w-3.5" />
-                    </button>
+                    <div className="mt-3 flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const firstUnsolved =
+                            d.slots.find((s) => statuses[s.problemId] !== 'solved')?.problemId ??
+                            d.slots[0].problemId;
+                          onSelectDay(d.day);
+                          onOpenProblem(firstUnsolved, {
+                            day: d.day,
+                            queue: d.slots.map((s) => s.problemId),
+                          });
+                        }}
+                        className="flex-1 inline-flex items-center justify-center gap-1 rounded bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
+                      >
+                        <Play className="h-3 w-3" />
+                        Start Day {d.day}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectDay(d.day);
+                          onNavigate('today');
+                        }}
+                        className="inline-flex items-center justify-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)] cursor-pointer"
+                      >
+                        List <ArrowRight className="h-3 w-3" />
+                      </button>
+                    </div>
                   </div>
                 );
               })}

@@ -203,6 +203,11 @@ export interface DailyPlanDay {
   slots: DailySlot[];
 }
 
+export interface PlanContext {
+  day: number;
+  queue: string[];
+}
+
 export interface SubmissionRecord {
   id: string;
   problemId: string;

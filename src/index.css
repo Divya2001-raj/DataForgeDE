@@ -177,7 +177,27 @@
   pre,
   kbd,
   .font-mono {
-    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-ligatures: none;
+    font-feature-settings: "liga" 0, "calt" 0;
+  }
+
+  .practice-code-metrics {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: var(--practice-editor-font-size, 13px);
+    line-height: var(--practice-editor-line-height, 20px);
+    font-variant-ligatures: none;
+    font-feature-settings: "liga" 0, "calt" 0;
+    letter-spacing: 0px;
+  }
+
+  .practice-editor-frame .monaco-editor,
+  .practice-editor-frame .monaco-editor .view-lines,
+  .practice-editor-frame .monaco-editor textarea.inputarea {
+    font-family: 'JetBrains Mono', monospace;
+    font-variant-ligatures: none;
+    font-feature-settings: "liga" 0, "calt" 0;
+    letter-spacing: 0px;
   }
 
   .tabular-nums {

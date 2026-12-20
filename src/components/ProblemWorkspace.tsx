@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import {
   DiscussionComment,
+  PlanContext,
   Problem,
   ProblemStatus,
   PySparkEvalResult,
@@ -69,6 +70,9 @@ export function ProblemWorkspace({
   onBack,
   onPrev,
   onNext,
+  planContext,
+  onNextDay,
+  onBackToToday,
   onCodeChange,
   onSaveDraft,
   onResetDraft,
@@ -91,6 +95,9 @@ export function ProblemWorkspace({
   onBack: () => void;
   onPrev?: () => void;
   onNext?: () => void;
+  planContext?: PlanContext | null;
+  onNextDay?: () => void;
+  onBackToToday?: () => void;
   onCodeChange: (newCode: string) => void;
   onSaveDraft: (newCode: string) => void;
   onResetDraft: () => void;
@@ -102,6 +109,12 @@ export function ProblemWorkspace({
 }) {
   const effectiveTrack = getEffectiveTrack(problem);
   const isCodeEngineTrack = isCodeExecutionTrack(effectiveTrack);
+  const editorFontSize = settings.fontSize || 13;
+  const editorLineHeight = Math.round(editorFontSize * 1.55);
+  const EDITOR_FONT_FAMILY = "'JetBrains Mono', monospace";
+  const planIndex = planContext ? planContext.queue.indexOf(problem.id) : -1;
+  const isInPlan = Boolean(planContext && planIndex >= 0);
+  const isLastInPlan = Boolean(planContext && planIndex === planContext.queue.length - 1);
   const firstSqlSetup = problem.testCases?.[0]?.sqlSetup ?? '';
   const isStandaloneSqlTable =
     effectiveTrack === 'SQL' &&
@@ -127,6 +140,9 @@ export function ProblemWorkspace({
   const [bottomHeightPct, setBottomHeightPct] = useState(38);
   const containerRef = useRef<HTMLDivElement>(null);
   const rightColRef = useRef<HTMLDivElement>(null);
+  const editorContainerRef = useRef<HTMLDivElement>(null);
+  const monacoEditorRef = useRef<{ layout: () => void } | null>(null);
+  const monacoApiRef = useRef<{ editor: { remeasureFonts: () => void } } | null>(null);
 
   // Engine outputs (multi-case + custom input)
   const [activeCaseIdx, setActiveCaseIdx] = useState(0); // 0, 1, 2 for Case 1..3; 3 for Custom Input
@@ -397,6 +413,47 @@ export function ProblemWorkspace({
     handleSave();
   };
 
+  // Re-measure fonts once webfont loads and keep Monaco layout synced to container resizes
+  useEffect(() => {
+    let cancelled = false;
+    let rafId: number | null = null;
+
+    const scheduleLayout = () => {
+      if (cancelled) return;
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(() => {
+        rafId = null;
+        if (!cancelled) monacoEditorRef.current?.layout();
+      });
+    };
+
+    const remeasureAndLayout = () => {
+      if (cancelled) return;
+      monacoApiRef.current?.editor.remeasureFonts();
+      scheduleLayout();
+    };
+
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      void document.fonts.ready.then(remeasureAndLayout);
+    }
+
+    const observer =
+      typeof ResizeObserver !== 'undefined' && editorContainerRef.current
+        ? new ResizeObserver(() => scheduleLayout())
+        : null;
+    if (observer && editorContainerRef.current) {
+      observer.observe(editorContainerRef.current);
+    }
+
+    window.addEventListener('resize', scheduleLayout);
+    return () => {
+      cancelled = true;
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+      observer?.disconnect();
+      window.removeEventListener('resize', scheduleLayout);
+    };
+  }, [problem.id, editorFontSize, editorLineHeight]);
+
   // Global capture-phase fallback shortcuts (Ctrl/Cmd+Enter, Ctrl/Cmd+Shift+Enter, Ctrl/Cmd+S)
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -459,7 +516,15 @@ export function ProblemWorkspace({
   }
 
   return (
-    <div className="flex h-full flex-col bg-[var(--bg-canvas)]">
+    <div
+      className="flex h-full flex-col bg-[var(--bg-canvas)]"
+      style={
+        {
+          '--practice-editor-font-size': `${editorFontSize}px`,
+          '--practice-editor-line-height': `${editorLineHeight}px`,
+        } as React.CSSProperties
+      }
+    >
       {/* Slim Workspace Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-3 py-2">
         <div className="flex items-center gap-2 min-w-0">
@@ -473,6 +538,14 @@ export function ProblemWorkspace({
           <span className="text-[var(--border-strong)]">|</span>
           <StatusIcon status={status} />
           <span className="font-mono text-xs text-[var(--text-secondary)] whitespace-nowrap">{problem.id}</span>
+          {isInPlan && planContext && (
+            <span
+              className="rounded border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-1.5 py-0.5 font-mono text-[11px] font-medium text-[var(--accent)] whitespace-nowrap tabular-nums"
+              title={`Daily Plan Queue — Day ${planContext.day}, item ${planIndex + 1} of ${planContext.queue.length}`}
+            >
+              Day {planContext.day} · {planIndex + 1}/{planContext.queue.length}
+            </span>
+          )}
           <h1 className="truncate text-sm font-semibold text-[var(--text-primary)]">{problem.title}</h1>
           <DifficultyText difficulty={problem.difficulty} />
         </div>
@@ -530,12 +603,13 @@ export function ProblemWorkspace({
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
           <BookmarkButton active={bookmarked} onToggle={() => onToggleBookmark()} />
-          <div className="hidden sm:flex items-center gap-0.5 pl-1 border-l border-[var(--border-subtle)]">
+          <div className="flex items-center gap-0.5 pl-1 border-l border-[var(--border-subtle)]">
             <button
               type="button"
               disabled={!onPrev}
               onClick={onPrev}
-              aria-label="Previous problem"
+              title={isInPlan && planContext ? `Previous in Day ${planContext.day}` : 'Previous problem'}
+              aria-label={isInPlan && planContext ? `Previous in Day ${planContext.day}` : 'Previous problem'}
               className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] disabled:opacity-30 cursor-pointer"
             >
               <ChevronLeft className="h-4 w-4" />
@@ -544,7 +618,14 @@ export function ProblemWorkspace({
               type="button"
               disabled={!onNext}
               onClick={onNext}
-              aria-label="Next problem"
+              title={
+                isInPlan && planContext
+                  ? isLastInPlan
+                    ? `Completed Day ${planContext.day} sequence`
+                    : `Next in Day ${planContext.day}`
+                  : 'Next problem'
+              }
+              aria-label={isInPlan && planContext ? `Next in Day ${planContext.day}` : 'Next problem'}
               className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] disabled:opacity-30 cursor-pointer"
             >
               <ChevronRight className="h-4 w-4" />
@@ -552,6 +633,35 @@ export function ProblemWorkspace({
           </div>
         </div>
       </div>
+
+      {/* End-of-day action bar on index 11 (12/12) instead of wrapping into unrelated catalog */}
+      {isLastInPlan && planContext && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-panel)] px-3 py-1.5 text-xs">
+          <span className="font-medium text-[var(--text-primary)] tabular-nums">
+            Day {planContext.day} · {planContext.queue.length}/{planContext.queue.length} — Final problem in today&apos;s sequence.
+          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            {onBackToToday && (
+              <button
+                type="button"
+                onClick={onBackToToday}
+                className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)] whitespace-nowrap cursor-pointer"
+              >
+                Back to Today&apos;s Practice
+              </button>
+            )}
+            {onNextDay && (
+              <button
+                type="button"
+                onClick={onNextDay}
+                className="rounded bg-[var(--accent)] px-2.5 py-1 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] whitespace-nowrap cursor-pointer"
+              >
+                Next Day (Day {planContext.day + 1})
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Explicit PySpark Simulator banner when on PySpark */}
       {effectiveTrack === 'PySpark' && (
@@ -919,7 +1029,7 @@ export function ProblemWorkspace({
                 Ctrl/Cmd+Enter Run · Ctrl/Cmd+Shift+Enter Submit · Ctrl/Cmd+S Save
               </span>
             </div>
-            <div className="flex-1 min-h-0">
+            <div ref={editorContainerRef} className="flex-1 min-h-0">
               <Editor
                 height="100%"
                 language={
@@ -937,6 +1047,8 @@ export function ProblemWorkspace({
                 value={code}
                 onChange={(val) => onCodeChange(val ?? '')}
                 onMount={(editor, monaco) => {
+                  monacoEditorRef.current = editor;
+                  monacoApiRef.current = monaco;
                   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
                     runRef.current();
                   });
@@ -949,10 +1061,22 @@ export function ProblemWorkspace({
                   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
                     saveRef.current();
                   });
+                  if (typeof document !== 'undefined' && document.fonts?.ready) {
+                    void document.fonts.ready.then(() => {
+                      monaco.editor.remeasureFonts();
+                      editor.layout();
+                    });
+                  } else {
+                    monaco.editor.remeasureFonts();
+                    editor.layout();
+                  }
                 }}
                 options={{
-                  fontSize: settings.fontSize,
-                  fontFamily: 'JetBrains Mono, monospace',
+                  fontSize: editorFontSize,
+                  lineHeight: editorLineHeight,
+                  fontFamily: EDITOR_FONT_FAMILY,
+                  fontLigatures: false,
+                  letterSpacing: 0,
                   tabSize: settings.tabSize,
                   wordWrap: settings.wordWrap ? 'on' : 'off',
                   minimap: { enabled: false },
