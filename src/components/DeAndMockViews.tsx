@@ -11,8 +11,8 @@ import {
 import {
   DE_KNOWLEDGE_CATEGORIES,
   DE_KNOWLEDGE_ITEMS,
-  DE_SCENARIOS,
   PROBLEMS_BY_ID,
+  PROBLEMS_BY_TRACK,
 } from '../data/index';
 import { MOCK_DEFINITIONS } from '../data/mocks';
 import { DeKnowledgeItem, MockDefinition, MockScoreRecord, ProblemStatus } from '../data/types';
@@ -38,6 +38,7 @@ export function DataEngineeringView({
   const [catFilter, setCatFilter] = useState<'All' | DeKnowledgeItem['category']>('All');
   const [search, setSearch] = useState('');
   const [openId, setOpenId] = useState<string | null>(DE_KNOWLEDGE_ITEMS[0]?.id ?? null);
+  const deProblems = PROBLEMS_BY_TRACK['Data Engineering'];
 
   const reviewedSet = useMemo(() => new Set(knowledgeReviewed), [knowledgeReviewed]);
 
@@ -58,7 +59,7 @@ export function DataEngineeringView({
         <div>
           <h1 className="text-lg font-semibold text-[var(--text-primary)]">Data Engineering Hub</h1>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            30 mixed production scenarios plus 100 interview cards across Snowflake, dbt, Airflow, Databricks, AWS, Azure, GCP, Kafka, and CDC.
+            {deProblems.length} production, Snowflake, Git, and DevOps scenarios plus {DE_KNOWLEDGE_ITEMS.length} interview cards across Snowflake, dbt, Airflow, Databricks, AWS, Azure, GCP, Kafka, and CDC.
           </p>
         </div>
         <div className="flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1 shrink-0">
@@ -82,17 +83,18 @@ export function DataEngineeringView({
                 : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
             }`}
           >
-            30 Mixed Scenarios
+            {deProblems.length} Scenarios &amp; Labs
           </button>
         </div>
       </div>
 
       {tab === 'scenarios' ? (
         <ProblemTable
-          problems={DE_SCENARIOS}
+          problems={deProblems}
           statuses={statuses}
           bookmarks={bookmarks}
           fixedTrack="Data Engineering"
+          showSourceTag
           onOpenProblem={onOpenProblem}
           onToggleBookmark={onToggleBookmark}
         />

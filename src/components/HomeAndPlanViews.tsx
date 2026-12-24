@@ -736,7 +736,12 @@ export function DsaRoadmapView({
   const dsaList = PROBLEMS_BY_TRACK.DSA;
 
   const topicStats = useMemo(() => {
-    return NEETCODE_12_TOPICS.map((topic) => {
+    const known = new Set<string>(NEETCODE_12_TOPICS);
+    const extras = Array.from(
+      new Set(dsaList.map((p) => p.topic).filter((t) => !known.has(t)))
+    );
+    const allTopics = [...NEETCODE_12_TOPICS, ...extras];
+    return allTopics.map((topic) => {
       const items = dsaList.filter((p) => p.topic === topic);
       const solved = items.filter((p) => statuses[p.id] === 'solved').length;
       return { topic, total: items.length, solved, items };
@@ -750,7 +755,7 @@ export function DsaRoadmapView({
       <div>
         <h1 className="text-lg font-semibold text-[var(--text-primary)]">DSA · NeetCode 12-Topic Roadmap</h1>
         <p className="mt-1 text-xs text-[var(--text-secondary)]">
-          100 Python 3 problems organized across the 12 core algorithmic patterns evaluated in DE coding screens.
+          {dsaList.length} Python 3 problems organized across the core algorithmic patterns evaluated in DE coding screens.
         </p>
       </div>
 

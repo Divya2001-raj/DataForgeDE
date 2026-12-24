@@ -762,7 +762,7 @@ export default function App() {
                 <div>
                   <h1 className="text-lg font-semibold text-[var(--text-primary)]">SQL</h1>
                   <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                    50 executable problems verified against preloaded DuckDB-WASM / sql.js tables with strict row/column/float diffing.
+                    {PROBLEMS_BY_TRACK.SQL.length} executable problems verified against preloaded DuckDB-WASM / sql.js tables with strict row/column/float diffing.
                   </p>
                 </div>
                 <ProblemTable
@@ -781,7 +781,7 @@ export default function App() {
                 <div>
                   <h1 className="text-lg font-semibold text-[var(--text-primary)]">Python</h1>
                   <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                    75 Data Engineering Python challenges run locally via on-demand Pyodide.
+                    {PROBLEMS_BY_TRACK.Python.length} Data Engineering Python challenges run locally via on-demand Pyodide.
                   </p>
                 </div>
                 <ProblemTable
@@ -807,7 +807,7 @@ export default function App() {
                 <div>
                   <h1 className="text-lg font-semibold text-[var(--text-primary)]">PySpark</h1>
                   <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                    40 PySpark transformation problems validated with the local PySpark Logical Simulator.
+                    {PROBLEMS_BY_TRACK.PySpark.length} PySpark transformation problems validated with the local PySpark Logical Simulator.
                   </p>
                 </div>
                 <ProblemTable
