@@ -1,5 +1,6 @@
-import initSqlJs, { Database as SqlJsDatabase } from 'sql.js';
+import initSqlJs, { Database as SqlJsDatabase, SqlJsStatic } from 'sql.js';
 import { SqlDiffCell, SqlEvalResult, SqlExecutionResult } from '../data/types';
+import { recordFailedUrl } from '../utils/offlineDiagnostics';
 import { SQL_BOOTSTRAP_SCRIPT } from './sqlDatasets';
 
 type EngineKind = 'DuckDB-WASM' | 'sql.js';
@@ -10,7 +11,33 @@ interface ActiveSqlBackend {
 }
 
 let backendPromise: Promise<ActiveSqlBackend> | null = null;
+let sqlJsModulePromise: Promise<SqlJsStatic> | null = null;
 let currentEngineName: EngineKind | null = null;
+
+function resolveSqlWasmUrl(): string {
+  if (typeof document !== 'undefined' && document.baseURI) {
+    try {
+      return new URL('sql-wasm.wasm', document.baseURI).toString();
+    } catch {
+      // fall through
+    }
+  }
+  return './sql-wasm.wasm';
+}
+
+async function getSqlJsModule(): Promise<SqlJsStatic> {
+  if (!sqlJsModulePromise) {
+    const wasmUrl = resolveSqlWasmUrl();
+    sqlJsModulePromise = initSqlJs({
+      locateFile: () => wasmUrl,
+    }).catch((err) => {
+      recordFailedUrl(wasmUrl);
+      sqlJsModulePromise = null;
+      throw err;
+    });
+  }
+  return sqlJsModulePromise;
+}
 
 function normalizeCellValue(val: unknown): string | number | boolean | null {
   if (val === null || val === undefined) return null;
@@ -26,6 +53,9 @@ async function tryInitDuckDb(): Promise<ActiveSqlBackend> {
   // Attempt initialization with a tight 5s timeout, otherwise fall back cleanly to sql.js.
   if (typeof window === 'undefined' || !window.crossOriginIsolated) {
     throw new Error('Cross-origin isolation (COOP/COEP) absent; using sql.js fallback.');
+  }
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    throw new Error('Offline mode active; using local precached sql.js WASM.');
   }
 
   const duckdb = await import('@duckdb/duckdb-wasm');
@@ -70,9 +100,7 @@ async function tryInitDuckDb(): Promise<ActiveSqlBackend> {
 }
 
 async function initSqlJsBackend(): Promise<ActiveSqlBackend> {
-  const SQL = await initSqlJs({
-    locateFile: () => '/sql-wasm.wasm',
-  });
+  const SQL = await getSqlJsModule();
   const db: SqlJsDatabase = new SQL.Database();
   db.run(SQL_BOOTSTRAP_SCRIPT);
 
@@ -312,7 +340,7 @@ export async function runSqlWithSetup(
         error: 'SQL query is empty.',
       };
     }
-    const SQL = await initSqlJs({ locateFile: () => '/sql-wasm.wasm' });
+    const SQL = await getSqlJsModule();
     const isolatedDb: SqlJsDatabase = new SQL.Database();
     isolatedDb.run(SQL_BOOTSTRAP_SCRIPT);
     isolatedDb.run(sqlSetup);

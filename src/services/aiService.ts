@@ -26,6 +26,9 @@ export interface AiReply {
 }
 
 export async function checkGeminiHealth(): Promise<AiHealthResponse> {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return { ok: false, configured: false, model: 'offline' };
+  }
   try {
     const res = await fetch('/api/gemini/health');
     if (!res.ok) {
@@ -94,6 +97,9 @@ function buildOfflineFallback(payload: AiRequestPayload, reason: string): AiRepl
 
 export async function askGeminiTutor(payload: AiRequestPayload): Promise<AiReply> {
   const solutionGated = payload.action === 'Hint 1' || payload.action === 'Hint 2';
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return buildOfflineFallback(payload, 'offline mode');
+  }
   try {
     const res = await fetch('/api/gemini', {
       method: 'POST',

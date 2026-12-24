@@ -1,4 +1,5 @@
 import { PythonEvalResult, PythonTestCase, PythonTestResult } from '../data/types';
+import { recordFailedUrl } from '../utils/offlineDiagnostics';
 
 interface PyodideInstance {
   runPythonAsync: (code: string) => Promise<unknown>;
@@ -30,15 +31,36 @@ function loadScript(src: string): Promise<void> {
     script.src = src;
     script.async = true;
     script.onload = () => resolve();
-    script.onerror = () => reject(new Error('Failed to load Pyodide from CDN.'));
+    script.onerror = () => {
+      recordFailedUrl(src);
+      reject(new Error('Failed to load Pyodide from CDN.'));
+    };
     document.head.appendChild(script);
   });
+}
+
+async function isPyodideCached(): Promise<boolean> {
+  if (typeof caches === 'undefined') return false;
+  try {
+    const match = await caches.match(`${PYODIDE_CDN_BASE}pyodide.js`);
+    return Boolean(match);
+  } catch {
+    return false;
+  }
 }
 
 export async function ensurePyodideLoaded(): Promise<PyodideInstance> {
   if (!pyodidePromise) {
     pyodideStatus = 'loading';
     pyodidePromise = (async () => {
+      const online = typeof navigator === 'undefined' ? true : navigator.onLine;
+      if (!online && !(await isPyodideCached())) {
+        const scriptUrl = `${PYODIDE_CDN_BASE}pyodide.js`;
+        recordFailedUrl(scriptUrl);
+        throw new Error(
+          'Offline mode: Python runtime (Pyodide) is not cached yet. Connect once to cache it, or use SQL, PySpark Simulator, Git/DevOps, and Data Modelling offline.'
+        );
+      }
       await loadScript(`${PYODIDE_CDN_BASE}pyodide.js`);
       if (!window.loadPyodide) {
         throw new Error('Pyodide loader did not register window.loadPyodide.');

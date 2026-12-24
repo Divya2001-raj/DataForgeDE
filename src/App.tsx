@@ -70,6 +70,7 @@ import {
   SettingsView,
 } from './components/ProgressAndSettingsViews';
 import { SeniorDeView } from './components/SeniorDeView';
+import { OfflineErrorBoundary, OfflineIndicator } from './components/OfflineErrorBoundary';
 
 const NAV_ITEMS: { id: Exclude<RouteId, 'workspace'>; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'home', label: 'Home', icon: Home },
@@ -545,7 +546,12 @@ export default function App() {
   if (route === 'workspace') {
     return (
       <div className="h-dvh w-full overflow-hidden bg-[var(--bg-canvas)] text-[var(--text-primary)]">
-        <ProblemWorkspace
+        <OfflineErrorBoundary
+          scope={`workspace:${activeProblem.id}`}
+          resetKey={activeProblem.id}
+          onGoHome={() => navigate('home')}
+        >
+          <ProblemWorkspace
           key={activeProblem.id}
           problem={activeProblem}
           code={state.drafts[activeProblem.id] ?? activeProblem.starterCode}
@@ -617,7 +623,9 @@ export default function App() {
           onToggleRubricCheck={(itemId) => handleToggleRubricCheck(activeProblem.id, itemId)}
           onRecordSubmission={handleRecordSubmission}
           onAddComment={(text) => handleAddComment(activeProblem.id, text)}
-        />
+          />
+        </OfflineErrorBoundary>
+        <OfflineIndicator />
       </div>
     );
   }
@@ -690,6 +698,11 @@ export default function App() {
 
         <main className="flex-1 overflow-y-auto p-4 sm:p-6">
           <div className="mx-auto max-w-[1280px]">
+            <OfflineErrorBoundary
+              scope={`route:${route}`}
+              resetKey={route}
+              onGoHome={() => navigate('home')}
+            >
             {route === 'home' && (
               <HomeView
                 activeDay={state.activeDay}
@@ -971,9 +984,11 @@ export default function App() {
                 onResetAll={() => void handleResetAll()}
               />
             )}
+            </OfflineErrorBoundary>
           </div>
         </main>
       </div>
+      <OfflineIndicator />
     </div>
   );
 }

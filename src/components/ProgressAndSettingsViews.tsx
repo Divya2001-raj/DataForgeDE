@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BarChart,
   Bar,
@@ -9,6 +9,7 @@ import {
 } from 'recharts';
 import {
   Check,
+  Copy,
   Download,
   RefreshCw,
   RotateCcw,
@@ -16,6 +17,8 @@ import {
   Upload,
   CheckCircle2,
   AlertCircle,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
 import { ALL_PROBLEMS, PROBLEMS_BY_ID, PROBLEMS_BY_TRACK } from '../data/index';
 import { THEME_PRESETS, getThemePreset } from '../data/themes';
@@ -27,6 +30,12 @@ import {
   UserSettings,
 } from '../data/types';
 import { AiHealthResponse, checkGeminiHealth } from '../services/aiService';
+import {
+  OfflineDiagnostics,
+  collectOfflineDiagnostics,
+  refreshOfflineServiceWorker,
+} from '../utils/offlineDiagnostics';
+import { PWAInstallButton } from './OfflineErrorBoundary';
 import { DifficultyText } from './shared';
 
 export function RevisionView({
@@ -318,12 +327,66 @@ export function SettingsView({
   const [checkingHealth, setCheckingHealth] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [diagnostics, setDiagnostics] = useState<OfflineDiagnostics | null>(null);
+  const [refreshingDiag, setRefreshingDiag] = useState(false);
+  const [copiedDiag, setCopiedDiag] = useState(false);
+  const [diagTextPreview, setDiagTextPreview] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    void collectOfflineDiagnostics().then((d) => {
+      if (active) setDiagnostics(d);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   async function runHealthCheck() {
     setCheckingHealth(true);
     const res = await checkGeminiHealth();
     setHealth(res);
     setCheckingHealth(false);
+  }
+
+  async function handleRefreshOffline() {
+    setRefreshingDiag(true);
+    const d = await refreshOfflineServiceWorker();
+    setDiagnostics(d);
+    setRefreshingDiag(false);
+  }
+
+  async function handleCopyOfflineDiagnostics() {
+    const d = await collectOfflineDiagnostics();
+    setDiagnostics(d);
+    const payload = JSON.stringify(
+      {
+        swState: d.swState,
+        controllerScriptURL: d.controllerScriptURL,
+        cacheKeys: d.cacheKeys,
+        lastFailedUrl: d.lastFailedUrl,
+        online: d.online,
+        registrationScope: d.registrationScope,
+        cachedAssetCount: d.cachedAssetCount,
+        timestamp: d.timestamp,
+      },
+      null,
+      2
+    );
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(payload);
+        setCopiedDiag(true);
+        setDiagTextPreview(null);
+        setMessage('Offline diagnostics copied to clipboard.');
+        window.setTimeout(() => setCopiedDiag(false), 1800);
+        return;
+      }
+    } catch {
+      // Fallback preview when iframe blocks clipboard API
+    }
+    setDiagTextPreview(payload);
+    setMessage('Diagnostics ready below (select and copy).');
   }
 
   return (
@@ -494,6 +557,89 @@ export function SettingsView({
               {health.configured ? 'Configured' : 'Not set (offline fallback active)'} · Model: {health.model}
             </span>
           </div>
+        )}
+      </div>
+
+      {/* Offline Mode & Diagnostics */}
+      <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">Offline Mode &amp; Diagnostics</h2>
+            <p className="text-xs text-[var(--text-secondary)]">
+              Service worker precaches the app shell, local Monaco editor, and sql-wasm.wasm for offline practice.
+            </p>
+          </div>
+          <PWAInstallButton />
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 text-xs font-mono">
+          <div className="flex items-center gap-1.5">
+            {diagnostics?.online !== false ? (
+              <Wifi className="h-3.5 w-3.5 text-[var(--status-pass)] shrink-0" />
+            ) : (
+              <WifiOff className="h-3.5 w-3.5 text-[var(--diff-medium)] shrink-0" />
+            )}
+            <span className="text-[var(--text-secondary)]">network:</span>
+            <span className="text-[var(--text-primary)]">{diagnostics?.online === false ? 'offline' : 'online'}</span>
+          </div>
+          <div className="truncate">
+            <span className="text-[var(--text-secondary)]">swState: </span>
+            <span className="text-[var(--text-primary)]">{diagnostics?.swState ?? 'checking...'}</span>
+          </div>
+          <div className="sm:col-span-2 truncate">
+            <span className="text-[var(--text-secondary)]">controllerScriptURL: </span>
+            <span className="text-[var(--text-primary)]">{diagnostics?.controllerScriptURL ?? 'checking...'}</span>
+          </div>
+          <div className="sm:col-span-2 truncate">
+            <span className="text-[var(--text-secondary)]">cacheKeys: </span>
+            <span className="text-[var(--text-primary)]">
+              {diagnostics?.cacheKeys?.length
+                ? `${diagnostics.cacheKeys.join(', ')} (${diagnostics.cachedAssetCount} entries)`
+                : 'none'}
+            </span>
+          </div>
+          <div className="sm:col-span-2 truncate">
+            <span className="text-[var(--text-secondary)]">lastFailedUrl: </span>
+            <span
+              className={
+                diagnostics?.lastFailedUrl && diagnostics.lastFailedUrl !== 'none'
+                  ? 'text-[var(--diff-medium)]'
+                  : 'text-[var(--text-primary)]'
+              }
+            >
+              {diagnostics?.lastFailedUrl ?? 'none'}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => void handleCopyOfflineDiagnostics()}
+            className="inline-flex items-center gap-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)] cursor-pointer"
+          >
+            {copiedDiag ? <Check className="h-3.5 w-3.5 text-[var(--status-pass)]" /> : <Copy className="h-3.5 w-3.5" />}
+            {copiedDiag ? 'Copied Diagnostics' : 'Copy Offline Diagnostics'}
+          </button>
+          <button
+            type="button"
+            disabled={refreshingDiag}
+            onClick={() => void handleRefreshOffline()}
+            className="inline-flex items-center gap-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)] cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshingDiag ? 'animate-spin' : ''}`} />
+            Refresh SW Status
+          </button>
+        </div>
+
+        {diagTextPreview && (
+          <textarea
+            readOnly
+            rows={8}
+            value={diagTextPreview}
+            onFocus={(e) => e.currentTarget.select()}
+            className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-2.5 font-mono text-[11px] text-[var(--text-primary)]"
+          />
         )}
       </div>
 
