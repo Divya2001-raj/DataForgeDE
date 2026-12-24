@@ -22,6 +22,17 @@ import { SQL_SEED_TABLE_ROWS, SQL_TEST_CASE_SNAPSHOTS } from './sqlFixtureSnapsh
 import { PY_DSA_FIXTURE_SNAPSHOTS } from './pyDsaFixtureSnapshots';
 import { getPySparkFixtures } from './pysparkFixtures';
 import { validateCodingFixtures } from './fixtureValidator';
+import {
+  PREPARE_SH_DEVOPS_PROBLEMS,
+  PREPARE_SH_DSA_PROBLEMS,
+  PREPARE_SH_GIT_PROBLEMS,
+  PREPARE_SH_PROBLEMS,
+  PREPARE_SH_PYSPARK_PROBLEMS,
+  PREPARE_SH_PYTHON_PROBLEMS,
+  PREPARE_SH_SECTIONS,
+  PREPARE_SH_SNOWFLAKE_PROBLEMS,
+  PREPARE_SH_SQL_PROBLEMS,
+} from './prepareSh';
 
 const SDE_SQL_DEF_MAP = Object.fromEntries(SDE_SQL_DEFS.map((d) => [d.id, d]));
 const SDE_PY_DEF_MAP = Object.fromEntries(SDE_PY_DEFS.map((d) => [d.id, d]));
@@ -235,10 +246,28 @@ function hydratePySparkProblem(p: Problem): Problem {
   };
 }
 
-export const SQL_PROBLEMS: Problem[] = RAW_SQL_PROBLEMS.map(hydrateSqlProblem);
-export const PYTHON_PROBLEMS: Problem[] = RAW_PYTHON_PROBLEMS.map(hydratePyDsaProblem);
-export const DSA_PROBLEMS: Problem[] = RAW_DSA_PROBLEMS.map(hydratePyDsaProblem);
-export const PYSPARK_PROBLEMS: Problem[] = RAW_PYSPARK_PROBLEMS.map(hydratePySparkProblem);
+export const SQL_PROBLEMS: Problem[] = [
+  ...RAW_SQL_PROBLEMS.map(hydrateSqlProblem),
+  ...PREPARE_SH_SQL_PROBLEMS,
+];
+export const PYTHON_PROBLEMS: Problem[] = [
+  ...RAW_PYTHON_PROBLEMS.map(hydratePyDsaProblem),
+  ...PREPARE_SH_PYTHON_PROBLEMS,
+];
+export const DSA_PROBLEMS: Problem[] = [
+  ...RAW_DSA_PROBLEMS.map(hydratePyDsaProblem),
+  ...PREPARE_SH_DSA_PROBLEMS,
+];
+export const PYSPARK_PROBLEMS: Problem[] = [
+  ...RAW_PYSPARK_PROBLEMS.map(hydratePySparkProblem),
+  ...PREPARE_SH_PYSPARK_PROBLEMS,
+];
+export const ALL_DE_SCENARIOS: Problem[] = [
+  ...DE_SCENARIOS,
+  ...PREPARE_SH_SNOWFLAKE_PROBLEMS,
+  ...PREPARE_SH_GIT_PROBLEMS,
+  ...PREPARE_SH_DEVOPS_PROBLEMS,
+];
 export const SENIOR_DE_PROBLEMS: Problem[] = RAW_SENIOR_DE_PROBLEMS.map(hydrateSeniorDeProblem);
 
 export {
@@ -252,18 +281,31 @@ export {
   SENIOR_DE_ROUNDS,
   getDailySeniorDeProblem,
   getLocalDateKey,
+  PREPARE_SH_PROBLEMS,
+  PREPARE_SH_SECTIONS,
 };
 
-export const ALL_PROBLEMS: Problem[] = [
+function dedupeProblemsById(list: Problem[]): Problem[] {
+  const seen = new Set<string>();
+  const result: Problem[] = [];
+  for (const item of list) {
+    if (seen.has(item.id)) continue;
+    seen.add(item.id);
+    result.push(item);
+  }
+  return result;
+}
+
+export const ALL_PROBLEMS: Problem[] = dedupeProblemsById([
   ...SQL_PROBLEMS,
   ...PYTHON_PROBLEMS,
   ...DSA_PROBLEMS,
   ...PYSPARK_PROBLEMS,
   ...MODELING_PROBLEMS,
   ...SYSTEM_DESIGN_PROBLEMS,
-  ...DE_SCENARIOS,
+  ...ALL_DE_SCENARIOS,
   ...SENIOR_DE_PROBLEMS,
-];
+]);
 
 export const FIXTURE_INTEGRITY_REPORT = validateCodingFixtures(ALL_PROBLEMS);
 if (!FIXTURE_INTEGRITY_REPORT.valid) {
@@ -281,7 +323,7 @@ export const PROBLEMS_BY_TRACK: Record<TrackId, Problem[]> = {
   PySpark: PYSPARK_PROBLEMS,
   'Data Modelling': MODELING_PROBLEMS,
   'System Design': SYSTEM_DESIGN_PROBLEMS,
-  'Data Engineering': DE_SCENARIOS,
+  'Data Engineering': ALL_DE_SCENARIOS,
   'Senior DE': SENIOR_DE_PROBLEMS,
 };
 

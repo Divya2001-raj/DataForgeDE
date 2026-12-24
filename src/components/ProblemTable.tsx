@@ -7,7 +7,7 @@ import {
   SourceTag,
   TrackId,
 } from '../data/types';
-import { TARGET_COMPANIES } from '../data/index';
+import { TARGET_COMPANIES, PREPARE_SH_SECTIONS } from '../data/index';
 import { BookmarkButton, DifficultyText, StatusIcon } from './shared';
 
 const TRACK_OPTIONS: ('All' | TrackId)[] = [
@@ -32,8 +32,12 @@ function computeAcceptancePct(p: Problem): number {
   return Math.round((base + variance) * 10) / 10;
 }
 
-const SOURCE_OPTIONS: ('All' | SourceTag)[] = [
+type SourceFilterValue = 'All' | SourceTag | 'prepare.sh';
+type SectionFilterValue = (typeof PREPARE_SH_SECTIONS)[number];
+
+const SOURCE_OPTIONS: SourceFilterValue[] = [
   'All',
+  'prepare.sh',
   'Candidate-Reported',
   'Common Pattern',
   'AI-Generated Practice',
@@ -65,10 +69,21 @@ export function ProblemTable({
   const [diffFilter, setDiffFilter] = useState<'All' | Difficulty>('All');
   const [statusFilter, setStatusFilter] = useState<'All' | ProblemStatus>('All');
   const [companyFilter, setCompanyFilter] = useState<string>(fixedCompany ?? 'All');
-  const [sourceFilter, setSourceFilter] = useState<'All' | SourceTag>('All');
+  const [sourceFilter, setSourceFilter] = useState<SourceFilterValue>('All');
+  const [sectionFilter, setSectionFilter] = useState<SectionFilterValue>('All');
   const [sortBy, setSortBy] = useState<'id' | 'title' | 'difficulty' | 'acceptance'>('id');
   const [sortAsc, setSortAsc] = useState(true);
   const [page, setPage] = useState(1);
+
+  const companyOptions = useMemo(() => {
+    const set = new Set<string>(TARGET_COMPANIES);
+    for (const p of problems) {
+      for (const c of p.companies) {
+        if (c) set.add(c);
+      }
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [problems]);
 
   const bookmarkSet = useMemo(() => new Set(bookmarks), [bookmarks]);
   const diffRank: Record<Difficulty, number> = { Easy: 1, Medium: 2, Hard: 3 };
@@ -83,10 +98,15 @@ export function ProblemTable({
       if (statusFilter !== 'All' && st !== statusFilter) return false;
       const effectiveCompany = fixedCompany ?? companyFilter;
       if (effectiveCompany !== 'All' && !p.companies.includes(effectiveCompany)) return false;
-      if (sourceFilter !== 'All' && p.sourceTag !== sourceFilter) return false;
+      if (sourceFilter === 'prepare.sh') {
+        if (p.origin !== 'prepare.sh') return false;
+      } else if (sourceFilter !== 'All' && p.sourceTag !== sourceFilter) {
+        return false;
+      }
+      if (sectionFilter !== 'All' && p.prepareSection !== sectionFilter) return false;
       if (
         q &&
-        !`${p.id} ${p.title} ${p.topic} ${p.track} ${p.companies.join(' ')}`
+        !`${p.id} ${p.title} ${p.topic} ${p.track} ${p.prepareSection ?? ''} ${p.origin ?? ''} ${(p.tags ?? []).join(' ')} ${p.companies.join(' ')}`
           .toLowerCase()
           .includes(q)
       ) {
@@ -113,6 +133,7 @@ export function ProblemTable({
     companyFilter,
     fixedCompany,
     sourceFilter,
+    sectionFilter,
     sortBy,
     sortAsc,
     statuses,
@@ -200,10 +221,10 @@ export function ProblemTable({
               setCompanyFilter(e.target.value);
               setPage(1);
             }}
-            className="rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+            className="rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 py-1.5 text-xs text-[var(--text-primary)] max-w-[180px]"
           >
             <option value="All">Company: All</option>
-            {TARGET_COMPANIES.map((c) => (
+            {companyOptions.map((c) => (
               <option key={c} value={c}>
                 {c}
               </option>
@@ -215,7 +236,7 @@ export function ProblemTable({
           <select
             value={sourceFilter}
             onChange={(e) => {
-              setSourceFilter(e.target.value as 'All' | SourceTag);
+              setSourceFilter(e.target.value as SourceFilterValue);
               setPage(1);
             }}
             className="rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
@@ -228,6 +249,32 @@ export function ProblemTable({
           </select>
         )}
       </div>
+
+      {showSourceTag && (
+        <div className="flex flex-wrap items-center gap-1.5 px-0.5">
+          <span className="text-[11px] font-medium text-[var(--text-muted)] mr-1">Section:</span>
+          {PREPARE_SH_SECTIONS.map((sec) => {
+            const active = sectionFilter === sec;
+            return (
+              <button
+                key={sec}
+                type="button"
+                onClick={() => {
+                  setSectionFilter(sec);
+                  setPage(1);
+                }}
+                className={`rounded border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                  active
+                    ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]'
+                    : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                }`}
+              >
+                {sec}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Dense Grid Table */}
       <div className="overflow-x-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
@@ -299,8 +346,20 @@ export function ProblemTable({
                   <td className="px-3 py-2.5 font-mono text-[var(--text-secondary)] whitespace-nowrap tabular-nums">
                     {p.id}
                   </td>
-                  <td className="px-3 py-2.5 font-medium text-[var(--text-primary)] max-w-[340px] truncate">
-                    {p.title}
+                  <td className="px-3 py-2.5 font-medium text-[var(--text-primary)] max-w-[360px]">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      <span className="truncate">{p.title}</span>
+                      {p.tags?.includes('de-design') && (
+                        <span className="shrink-0 rounded border border-[var(--diff-easy)]/40 bg-[var(--diff-easy)]/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--diff-easy)]">
+                          de-design
+                        </span>
+                      )}
+                      {p.executionFlag && (
+                        <span className="shrink-0 rounded border border-[var(--diff-medium)]/40 bg-[var(--diff-medium)]/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--diff-medium)]">
+                          {p.executionFlag}
+                        </span>
+                      )}
+                    </div>
                   </td>
                   {!fixedTrack && (
                     <td className="px-3 py-2.5 text-[var(--text-secondary)] whitespace-nowrap">
@@ -312,7 +371,14 @@ export function ProblemTable({
                   </td>
                   {showSourceTag && (
                     <td className="px-3 py-2.5 text-[var(--text-secondary)] whitespace-nowrap">
-                      {p.sourceTag}
+                      <div className="inline-flex items-center gap-1.5">
+                        <span>{p.sourceTag}</span>
+                        {p.origin === 'prepare.sh' && (
+                          <span className="rounded border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--accent)]">
+                            prepare.sh
+                          </span>
+                        )}
+                      </div>
                     </td>
                   )}
                   <td className="px-3 py-2.5 whitespace-nowrap">

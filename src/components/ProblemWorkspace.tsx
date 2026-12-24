@@ -713,6 +713,29 @@ export function ProblemWorkspace({
                   <span>{problem.topic}</span>
                   <span>·</span>
                   <span>{problem.sourceTag}</span>
+                  {problem.origin === 'prepare.sh' && (
+                    <span className="rounded border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--accent)]">
+                      prepare.sh
+                    </span>
+                  )}
+                  {problem.prepareSection && (
+                    <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-primary)]">
+                      {problem.prepareSection}
+                    </span>
+                  )}
+                  {problem.executionFlag && (
+                    <span className="rounded border border-[var(--diff-medium)]/40 bg-[var(--diff-medium)]/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--diff-medium)]">
+                      {problem.executionFlag}
+                    </span>
+                  )}
+                  {problem.tags?.map((tag) => (
+                    <span
+                      key={tag}
+                      className="rounded border border-[var(--diff-easy)]/40 bg-[var(--diff-easy)]/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--diff-easy)]"
+                    >
+                      {tag}
+                    </span>
+                  ))}
                   {problem.companies.length > 0 && (
                     <>
                       <span>·</span>
@@ -721,7 +744,39 @@ export function ProblemWorkspace({
                   )}
                 </div>
 
+                {problem.displayNote && (
+                  <div className="rounded border border-[var(--accent)]/35 bg-[var(--accent)]/5 px-3 py-2 text-xs text-[var(--text-secondary)] leading-5">
+                    <span className="font-semibold text-[var(--accent)] mr-1.5">Note:</span>
+                    <span className="font-mono text-[11px] text-[var(--text-primary)]">{problem.displayNote}</span>
+                  </div>
+                )}
+
                 <p className="text-[14px] text-[var(--text-primary)] leading-6">{problem.prompt}</p>
+
+                {(problem.gitBefore || problem.gitAfter) && (
+                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-2.5">
+                    {problem.gitBefore && (
+                      <div className="space-y-1">
+                        <div className="font-mono text-[11px] font-semibold text-[var(--text-secondary)]">
+                          # Before
+                        </div>
+                        <pre className="overflow-x-auto rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-2.5 font-mono text-[11px] leading-5 text-[var(--text-primary)] whitespace-pre-wrap">
+                          {problem.gitBefore}
+                        </pre>
+                      </div>
+                    )}
+                    {problem.gitAfter && (
+                      <div className="space-y-1">
+                        <div className="font-mono text-[11px] font-semibold text-[var(--status-pass)]">
+                          # After
+                        </div>
+                        <pre className="overflow-x-auto rounded border border-[var(--status-pass)]/30 bg-[var(--bg-editor)] p-2.5 font-mono text-[11px] leading-5 text-[var(--text-primary)] whitespace-pre-wrap">
+                          {problem.gitAfter}
+                        </pre>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {isCodeEngineTrack ? (
                   <LeftFixtureSection
@@ -800,8 +855,10 @@ export function ProblemWorkspace({
                     {Array.from(
                       new Set([
                         problem.track,
+                        problem.prepareSection,
                         problem.seniorDeRound,
                         problem.topic,
+                        ...(problem.tags ?? []),
                         ...problem.companies.slice(0, 3),
                       ].filter(Boolean) as string[])
                     ).map((tag) => (

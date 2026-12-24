@@ -8,7 +8,15 @@ export type EffectiveTrack = Exclude<TrackId, 'Senior DE'>;
  * SQL (DuckDB-WASM/sql.js), PySpark Logical Simulator, Python/DSA (Pyodide),
  * or Rubric/Architecture workspace.
  */
-export function getEffectiveTrack(problem: Pick<Problem, 'track' | 'seniorDeRound' | 'topic'>): EffectiveTrack {
+export function getEffectiveTrack(
+  problem: Pick<Problem, 'track' | 'seniorDeRound' | 'topic' | 'prepareSection' | 'executionFlag'>
+): EffectiveTrack {
+  if (problem.prepareSection === 'Snowflake') {
+    return 'SQL';
+  }
+  if (problem.prepareSection === 'Git' || problem.prepareSection === 'DevOps') {
+    return 'Data Engineering';
+  }
   if (problem.track !== 'Senior DE') {
     return problem.track;
   }
@@ -33,6 +41,8 @@ export function isCodeExecutionTrack(track: EffectiveTrack): boolean {
   return track === 'SQL' || track === 'Python' || track === 'DSA' || track === 'PySpark';
 }
 
-export function isProblemCodeRound(problem: Pick<Problem, 'track' | 'seniorDeRound' | 'topic'>): boolean {
+export function isProblemCodeRound(
+  problem: Pick<Problem, 'track' | 'seniorDeRound' | 'topic' | 'prepareSection' | 'executionFlag'>
+): boolean {
   return isCodeExecutionTrack(getEffectiveTrack(problem));
 }

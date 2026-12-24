@@ -167,6 +167,14 @@ export interface Problem {
   scenarioPoints?: string[];
   // Senior DE (3+ YOE) Round metadata
   seniorDeRound?: SeniorDeRound;
+  // prepare.sh import metadata
+  origin?: 'prepare.sh';
+  prepareSection?: 'SQL' | 'Snowflake' | 'PySpark' | 'Python' | 'Git' | 'DevOps' | 'DSA' | 'More';
+  executionFlag?: 'Local / Hybrid' | 'Local / Scenario Verification';
+  tags?: string[];
+  displayNote?: string;
+  gitBefore?: string;
+  gitAfter?: string;
 }
 
 export interface DeKnowledgeItem {
