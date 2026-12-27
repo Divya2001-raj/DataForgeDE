@@ -52,6 +52,7 @@ import {
   SchemaAndInputSpecsPanel,
 } from './FixtureViews';
 import { getEffectiveTrack, isCodeExecutionTrack } from '../data/executionTrack';
+import { applyPracticeLanguageConfigs } from '../lib/monacoOffline';
 
 type LeftTab = 'description' | 'editorial' | 'submissions' | 'solutions' | 'discussion';
 type BottomTab = 'results' | 'schema' | 'rubric' | 'ai';
@@ -109,6 +110,16 @@ export function ProblemWorkspace({
 }) {
   const effectiveTrack = getEffectiveTrack(problem);
   const isCodeEngineTrack = isCodeExecutionTrack(effectiveTrack);
+  const editorLanguage =
+    effectiveTrack === 'SQL' ||
+    effectiveTrack === 'Data Modelling' ||
+    problem.prepareSection === 'Snowflake'
+      ? 'sql'
+      : effectiveTrack === 'Python' ||
+        effectiveTrack === 'DSA' ||
+        effectiveTrack === 'PySpark'
+      ? 'python'
+      : 'markdown';
   const editorFontSize = settings.fontSize || 13;
   const editorLineHeight = Math.round(editorFontSize * 1.55);
   const EDITOR_FONT_FAMILY = "'JetBrains Mono', monospace";
@@ -141,8 +152,19 @@ export function ProblemWorkspace({
   const containerRef = useRef<HTMLDivElement>(null);
   const rightColRef = useRef<HTMLDivElement>(null);
   const editorContainerRef = useRef<HTMLDivElement>(null);
-  const monacoEditorRef = useRef<{ layout: () => void } | null>(null);
-  const monacoApiRef = useRef<{ editor: { remeasureFonts: () => void } } | null>(null);
+  const monacoEditorRef = useRef<{
+    layout: () => void;
+    getModel?: () => unknown;
+    getAction?: (id: string) => unknown;
+    trigger?: (source: string | null | undefined, handlerId: string, payload: unknown) => void;
+  } | null>(null);
+  const monacoApiRef = useRef<{
+    editor: {
+      remeasureFonts: () => void;
+      setModelLanguage: (model: unknown, languageId: string) => void;
+    };
+    languages: Parameters<typeof applyPracticeLanguageConfigs>[0]['languages'];
+  } | null>(null);
 
   // Engine outputs (multi-case + custom input)
   const [activeCaseIdx, setActiveCaseIdx] = useState(0); // 0, 1, 2 for Case 1..3; 3 for Custom Input
@@ -457,6 +479,12 @@ export function ProblemWorkspace({
   // Global capture-phase fallback shortcuts (Ctrl/Cmd+Enter, Ctrl/Cmd+Shift+Enter, Ctrl/Cmd+S)
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const inMonaco = Boolean(target?.closest?.('.monaco-editor'));
+      // Never intercept Ctrl+/ (Cmd+/) inside Monaco so line commenting works cleanly
+      if (inMonaco && (e.code === 'Slash' || e.key === '/')) {
+        return;
+      }
       const mod = e.metaKey || e.ctrlKey;
       if (!mod) return;
       if (e.key.toLowerCase() === 's') {
@@ -465,7 +493,6 @@ export function ProblemWorkspace({
         return;
       }
       if (e.key === 'Enter') {
-        const target = e.target as HTMLElement | null;
         const tag = target?.tagName?.toLowerCase();
         const isRegularInput = tag === 'input' || tag === 'select';
         if (isRegularInput) return;
@@ -480,6 +507,18 @@ export function ProblemWorkspace({
     window.addEventListener('keydown', onKeyDown, { capture: true });
     return () => window.removeEventListener('keydown', onKeyDown, { capture: true });
   }, []);
+
+  // Keep active Monaco model language ID and comment rules synced when switching problems/tracks
+  useEffect(() => {
+    const monacoApi = monacoApiRef.current;
+    const editorInst = monacoEditorRef.current;
+    if (!monacoApi || !editorInst) return;
+    applyPracticeLanguageConfigs(monacoApi);
+    const model = editorInst.getModel?.();
+    if (model) {
+      monacoApi.editor.setModelLanguage(model, editorLanguage);
+    }
+  }, [problem.id, editorLanguage]);
 
   function startHorizontalResize(e: React.MouseEvent) {
     e.preventDefault();
@@ -1089,13 +1128,8 @@ export function ProblemWorkspace({
             <div ref={editorContainerRef} className="flex-1 min-h-0">
               <Editor
                 height="100%"
-                language={
-                  effectiveTrack === 'SQL' || effectiveTrack === 'Data Modelling'
-                    ? 'sql'
-                    : effectiveTrack === 'System Design' || effectiveTrack === 'Data Engineering'
-                    ? 'markdown'
-                    : 'python'
-                }
+                path={`${problem.id}.${editorLanguage === 'sql' ? 'sql' : editorLanguage === 'python' ? 'py' : 'md'}`}
+                language={editorLanguage}
                 theme={
                   settings.editorTheme === 'vs-dark' || settings.theme === 'dark'
                     ? 'vs-dark'
@@ -1105,7 +1139,12 @@ export function ProblemWorkspace({
                 onChange={(val) => onCodeChange(val ?? '')}
                 onMount={(editor, monaco) => {
                   monacoEditorRef.current = editor;
-                  monacoApiRef.current = monaco;
+                  monacoApiRef.current = monaco as unknown as typeof monacoApiRef.current;
+                  applyPracticeLanguageConfigs(monaco);
+                  const model = editor.getModel();
+                  if (model) {
+                    monaco.editor.setModelLanguage(model, editorLanguage);
+                  }
                   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
                     runRef.current();
                   });
@@ -1117,6 +1156,14 @@ export function ProblemWorkspace({
                   );
                   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
                     saveRef.current();
+                  });
+                  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Slash, () => {
+                    const lineCommentAction = editor.getAction('editor.action.commentLine');
+                    if (lineCommentAction) {
+                      editor.trigger('practice-shortcut', 'editor.action.commentLine', null);
+                    } else {
+                      editor.trigger('practice-shortcut', 'editor.action.blockComment', null);
+                    }
                   });
                   if (typeof document !== 'undefined' && document.fonts?.ready) {
                     void document.fonts.ready.then(() => {
