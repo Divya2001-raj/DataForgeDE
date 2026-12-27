@@ -8,6 +8,7 @@ import {
   Database,
   Loader2,
   Lock,
+  MessageSquareText,
   Play,
   RotateCcw,
   Save,
@@ -154,8 +155,31 @@ export function ProblemWorkspace({
   const editorContainerRef = useRef<HTMLDivElement>(null);
   const monacoEditorRef = useRef<{
     layout: () => void;
-    getModel?: () => unknown;
+    focus?: () => void;
+    getModel?: () => {
+      getLanguageId: () => string;
+      getLineContent: (lineNumber: number) => string;
+    } | null;
+    getSelections?: () => Array<{
+      startLineNumber: number;
+      endLineNumber: number;
+      endColumn: number;
+    }> | null;
     getAction?: (id: string) => unknown;
+    getOption?: (id: number) => unknown;
+    pushUndoStop?: () => void;
+    executeEdits?: (
+      source: string | null | undefined,
+      edits: Array<{
+        range: {
+          startLineNumber: number;
+          startColumn: number;
+          endLineNumber: number;
+          endColumn: number;
+        };
+        text: string;
+      }>
+    ) => boolean;
     trigger?: (source: string | null | undefined, handlerId: string, payload: unknown) => void;
   } | null>(null);
   const monacoApiRef = useRef<{
@@ -165,6 +189,9 @@ export function ProblemWorkspace({
     };
     languages: Parameters<typeof applyPracticeLanguageConfigs>[0]['languages'];
   } | null>(null);
+  const editorDisposablesRef = useRef<Array<{ dispose: () => void }>>([]);
+  const toggleCommentRef = useRef<() => void>(() => {});
+  const [editorDiag, setEditorDiag] = useState<{ languageId: string; readOnly: boolean } | null>(null);
 
   // Engine outputs (multi-case + custom input)
   const [activeCaseIdx, setActiveCaseIdx] = useState(0); // 0, 1, 2 for Case 1..3; 3 for Custom Input
@@ -424,6 +451,92 @@ export function ProblemWorkspace({
     onResetDraft();
   }
 
+  function handleToggleComment() {
+    const editorInst = monacoEditorRef.current;
+    if (!editorInst) return;
+    editorInst.focus?.();
+    const model = editorInst.getModel?.();
+    if (!model) return;
+    const token = editorLanguage === 'sql' ? '--' : editorLanguage === 'python' ? '#' : null;
+
+    // Prefer native Monaco comment action when registered and model language is sql/python
+    const nativeAction = editorInst.getAction?.('editor.action.commentLine');
+    if (nativeAction && editorInst.trigger) {
+      try {
+        editorInst.trigger('practice-comment', 'editor.action.commentLine', null);
+        return;
+      } catch {
+        // Fall through to manual line-comment toggle
+      }
+    }
+
+    // Fallback: toggle "-- " (SQL/Snowflake) or "# " (Python/DSA/PySpark) directly on selected/current lines
+    if (!token || !editorInst.executeEdits) return;
+    const selections = editorInst.getSelections?.() ?? [];
+    if (selections.length === 0) return;
+
+    const lineNumbers = new Set<number>();
+    for (const sel of selections) {
+      const endLine =
+        sel.endLineNumber > sel.startLineNumber && sel.endColumn === 1
+          ? sel.endLineNumber - 1
+          : sel.endLineNumber;
+      for (let ln = sel.startLineNumber; ln <= endLine; ln++) {
+        lineNumbers.add(ln);
+      }
+    }
+    const sortedLines = Array.from(lineNumbers).sort((a, b) => a - b);
+    if (sortedLines.length === 0) return;
+
+    const nonEmpty = sortedLines.filter((ln) => model.getLineContent(ln).trim().length > 0);
+    const targetLines = nonEmpty.length > 0 ? nonEmpty : sortedLines;
+    const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const commentRe = new RegExp(`^(\\s*)${escaped}( ?)`);
+    const shouldUncomment = targetLines.every((ln) => commentRe.test(model.getLineContent(ln)));
+
+    const edits: Array<{
+      range: { startLineNumber: number; startColumn: number; endLineNumber: number; endColumn: number };
+      text: string;
+    }> = [];
+
+    if (shouldUncomment) {
+      for (const ln of targetLines) {
+        const text = model.getLineContent(ln);
+        const match = commentRe.exec(text);
+        if (match) {
+          const startCol = match[1].length + 1;
+          const endCol = startCol + token.length + (match[2] ? 1 : 0);
+          edits.push({
+            range: { startLineNumber: ln, startColumn: startCol, endLineNumber: ln, endColumn: endCol },
+            text: '',
+          });
+        }
+      }
+    } else {
+      let minIndent = Infinity;
+      for (const ln of targetLines) {
+        const text = model.getLineContent(ln);
+        if (text.trim().length > 0) {
+          const indent = text.match(/^\s*/)?.[0].length ?? 0;
+          minIndent = Math.min(minIndent, indent);
+        }
+      }
+      const insertCol = Number.isFinite(minIndent) ? minIndent + 1 : 1;
+      for (const ln of targetLines) {
+        edits.push({
+          range: { startLineNumber: ln, startColumn: insertCol, endLineNumber: ln, endColumn: insertCol },
+          text: `${token} `,
+        });
+      }
+    }
+
+    if (edits.length > 0) {
+      editorInst.pushUndoStop?.();
+      editorInst.executeEdits('practice-comment-fallback', edits);
+      editorInst.pushUndoStop?.();
+    }
+  }
+
   // Keep latest handlers in refs so Monaco onMount commands never hold stale closures
   runRef.current = () => {
     void handleRun(false);
@@ -433,6 +546,9 @@ export function ProblemWorkspace({
   };
   saveRef.current = () => {
     handleSave();
+  };
+  toggleCommentRef.current = () => {
+    handleToggleComment();
   };
 
   // Re-measure fonts once webfont loads and keep Monaco layout synced to container resizes
@@ -481,8 +597,11 @@ export function ProblemWorkspace({
     function onKeyDown(e: KeyboardEvent) {
       const target = e.target as HTMLElement | null;
       const inMonaco = Boolean(target?.closest?.('.monaco-editor'));
-      // Never intercept Ctrl+/ (Cmd+/) inside Monaco so line commenting works cleanly
-      if (inMonaco && (e.code === 'Slash' || e.key === '/')) {
+      // Never intercept Ctrl+/ (Cmd+/) or IntlRo/NumpadDivide inside Monaco so line commenting works cleanly
+      if (
+        inMonaco &&
+        (e.code === 'Slash' || e.code === 'IntlRo' || e.code === 'NumpadDivide' || e.key === '/')
+      ) {
         return;
       }
       const mod = e.metaKey || e.ctrlKey;
@@ -508,6 +627,16 @@ export function ProblemWorkspace({
     return () => window.removeEventListener('keydown', onKeyDown, { capture: true });
   }, []);
 
+  // Dispose Monaco action registrations on unmount
+  useEffect(() => {
+    return () => {
+      for (const d of editorDisposablesRef.current) {
+        d.dispose();
+      }
+      editorDisposablesRef.current = [];
+    };
+  }, []);
+
   // Keep active Monaco model language ID and comment rules synced when switching problems/tracks
   useEffect(() => {
     const monacoApi = monacoApiRef.current;
@@ -517,6 +646,12 @@ export function ProblemWorkspace({
     const model = editorInst.getModel?.();
     if (model) {
       monacoApi.editor.setModelLanguage(model, editorLanguage);
+      if (import.meta.env.DEV) {
+        setEditorDiag({
+          languageId: model.getLanguageId(),
+          readOnly: false,
+        });
+      }
     }
   }, [problem.id, editorLanguage]);
 
@@ -1110,20 +1245,41 @@ export function ProblemWorkspace({
         <div ref={rightColRef} className="flex flex-1 flex-col min-w-0 min-h-[520px] lg:min-h-0 overflow-hidden">
           {/* Top Right: Monaco Editor */}
           <div className="practice-editor-frame flex-1 flex flex-col min-h-[260px] overflow-hidden bg-[var(--bg-editor)]">
-            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-3 py-1 text-xs text-[var(--text-secondary)]">
-              <span className="font-mono">
-                {effectiveTrack === 'SQL'
-                  ? `SQL · ${activeSqlEngine}`
-                  : effectiveTrack === 'PySpark'
-                  ? 'PySpark (Python 3)'
-                  : effectiveTrack === 'Python' || effectiveTrack === 'DSA'
-                  ? 'Python 3 · Pyodide'
-                  : `${problem.track} Editor`}
-                {problem.seniorDeRound && isCodeEngineTrack ? ` · ${problem.seniorDeRound}` : ''}
-              </span>
-              <span className="hidden sm:inline text-[11px] text-[var(--text-muted)]">
-                Ctrl/Cmd+Enter Run · Ctrl/Cmd+Shift+Enter Submit · Ctrl/Cmd+S Save
-              </span>
+            <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-3 py-1 text-xs text-[var(--text-secondary)]">
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="font-mono truncate">
+                  {effectiveTrack === 'SQL'
+                    ? `SQL · ${activeSqlEngine}`
+                    : effectiveTrack === 'PySpark'
+                    ? 'PySpark (Python 3)'
+                    : effectiveTrack === 'Python' || effectiveTrack === 'DSA'
+                    ? 'Python 3 · Pyodide'
+                    : `${problem.track} Editor`}
+                  {problem.seniorDeRound && isCodeEngineTrack ? ` · ${problem.seniorDeRound}` : ''}
+                </span>
+                {import.meta.env.DEV && editorDiag && (
+                  <span
+                    className="hidden md:inline rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0 font-mono text-[10px] text-[var(--text-muted)]"
+                    title="Dev diagnostic: Monaco model language ID and writability"
+                  >
+                    {editorDiag.languageId} · {editorDiag.readOnly ? 'ro' : 'rw'}
+                  </span>
+                )}
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleToggleComment}
+                  title="Toggle Comment (Ctrl/Cmd+/)"
+                  className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-0.5 text-[11px] font-medium text-[var(--text-secondary)] hover:border-[var(--accent)] hover:text-[var(--text-primary)] whitespace-nowrap cursor-pointer"
+                >
+                  <MessageSquareText className="h-3 w-3" />
+                  <span>Toggle Comment</span>
+                </button>
+                <span className="hidden xl:inline text-[11px] text-[var(--text-muted)]">
+                  Ctrl/Cmd+/ Comment · Ctrl/Cmd+Enter Run · Ctrl/Cmd+S Save
+                </span>
+              </div>
             </div>
             <div ref={editorContainerRef} className="flex-1 min-h-0">
               <Editor
@@ -1138,6 +1294,12 @@ export function ProblemWorkspace({
                 value={code}
                 onChange={(val) => onCodeChange(val ?? '')}
                 onMount={(editor, monaco) => {
+                  // Dispose any previous action registrations before rebinding
+                  for (const d of editorDisposablesRef.current) {
+                    d.dispose();
+                  }
+                  editorDisposablesRef.current = [];
+
                   monacoEditorRef.current = editor;
                   monacoApiRef.current = monaco as unknown as typeof monacoApiRef.current;
                   applyPracticeLanguageConfigs(monaco);
@@ -1145,6 +1307,17 @@ export function ProblemWorkspace({
                   if (model) {
                     monaco.editor.setModelLanguage(model, editorLanguage);
                   }
+
+                  const commentActionDisposable = editor.addAction({
+                    id: 'practice.toggleLineComment',
+                    label: 'Toggle Line Comment',
+                    keybindings: [monaco.KeyMod.CtrlCmd | monaco.KeyCode.Slash],
+                    run: () => {
+                      toggleCommentRef.current();
+                    },
+                  });
+                  editorDisposablesRef.current.push(commentActionDisposable);
+
                   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
                     runRef.current();
                   });
@@ -1157,14 +1330,19 @@ export function ProblemWorkspace({
                   editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
                     saveRef.current();
                   });
-                  editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Slash, () => {
-                    const lineCommentAction = editor.getAction('editor.action.commentLine');
-                    if (lineCommentAction) {
-                      editor.trigger('practice-shortcut', 'editor.action.commentLine', null);
-                    } else {
-                      editor.trigger('practice-shortcut', 'editor.action.blockComment', null);
-                    }
-                  });
+
+                  if (import.meta.env.DEV) {
+                    const langId = model?.getLanguageId() ?? 'none';
+                    const isReadOnly = Boolean(editor.getOption(monaco.editor.EditorOption.readOnly));
+                    setEditorDiag({ languageId: langId, readOnly: isReadOnly });
+                    (window as unknown as Record<string, unknown>).__practiceEditorCheck = () => ({
+                      languageId: editor.getModel()?.getLanguageId() ?? 'none',
+                      readOnly: Boolean(editor.getOption(monaco.editor.EditorOption.readOnly)),
+                      hasCommentAction: Boolean(editor.getAction('editor.action.commentLine')),
+                      expectedLineComment: editorLanguage === 'sql' ? '--' : editorLanguage === 'python' ? '#' : null,
+                    });
+                  }
+
                   if (typeof document !== 'undefined' && document.fonts?.ready) {
                     void document.fonts.ready.then(() => {
                       monaco.editor.remeasureFonts();
@@ -1176,6 +1354,11 @@ export function ProblemWorkspace({
                   }
                 }}
                 options={{
+                  readOnly: false,
+                  comments: {
+                    insertSpace: true,
+                    ignoreEmptyLines: true,
+                  },
                   fontSize: editorFontSize,
                   lineHeight: editorLineHeight,
                   fontFamily: EDITOR_FONT_FAMILY,
