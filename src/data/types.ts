@@ -6,7 +6,8 @@ export type TrackId =
   | 'Data Modelling'
   | 'System Design'
   | 'Data Engineering'
-  | 'Senior DE';
+  | 'Senior DE'
+  | 'AI / GenAI';
 
 export type SeniorDeRound =
   | 'SQL'
@@ -60,6 +61,7 @@ export type RouteId =
   | 'modeling'
   | 'system-design'
   | 'projects'
+  | 'ai-genai'
   | 'data-engineering'
   | 'company-questions'
   | 'mock-interviews'
@@ -71,7 +73,7 @@ export type RouteId =
 
 export type ProblemStatus = 'unattempted' | 'attempted' | 'solved';
 
-export type AiMode = 'SQL' | 'Python' | 'DSA' | 'PySpark' | 'System Design' | 'Data Modelling' | 'Data Engineering';
+export type AiMode = 'SQL' | 'Python' | 'DSA' | 'PySpark' | 'System Design' | 'Data Modelling' | 'Data Engineering' | 'AI / GenAI';
 
 export type AiAction =
   | 'Explain'
@@ -246,6 +248,7 @@ export interface Sprint30Day {
   designId: string;
   otherTopicId: string;
   seniorDeProblemId: string;
+  aiId: string;
   projectMilestone?: { projectId: string; taskIndex: number };
 }
 
@@ -258,6 +261,7 @@ export const SPRINT_SLOT_LABELS = [
   { key: 'designId', track: 'System Design', label: 'System Design' },
   { key: 'otherTopicId', track: 'Data Engineering', label: 'Other DE Topic' },
   { key: 'seniorDeProblemId', track: 'Senior DE', label: 'Senior DE (3+ YOE)' },
+  { key: 'aiId', track: 'AI / GenAI', label: 'AI / GenAI' },
 ] as const;
 
 export interface PlanContext {

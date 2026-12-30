@@ -216,6 +216,7 @@ export function ProgressView({
       'System Design',
       'Data Engineering',
       'Senior DE',
+      'AI / GenAI',
     ];
     return tracks.map((track) => {
       const total = PROBLEMS_BY_TRACK[track].length;
@@ -230,6 +231,8 @@ export function ProgressView({
             ? 'Design'
             : track === 'Senior DE'
             ? 'SDE'
+            : track === 'AI / GenAI'
+            ? 'AI'
             : track,
         solved,
         remaining: total - solved,

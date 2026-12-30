@@ -22,6 +22,7 @@ const TRACK_OPTIONS: ('All' | TrackId)[] = [
   'System Design',
   'Data Engineering',
   'Senior DE',
+  'AI / GenAI',
 ];
 
 function computeAcceptancePct(p: Problem): number {

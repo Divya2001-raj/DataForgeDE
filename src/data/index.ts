@@ -6,6 +6,7 @@ import { PYSPARK_PROBLEMS as RAW_PYSPARK_PROBLEMS } from './pysparkProblems';
 import { MODELING_PROBLEMS } from './modelingProblems';
 import { SYSTEM_DESIGN_PROBLEMS, SYSTEM_DESIGN_CHECKLIST_13 } from './systemDesignProblems';
 import { DE_SCENARIOS } from './deScenarios';
+import { AI_PROBLEMS, AI_PROBLEM_ITEMS } from './aiProblems';
 import { DE_KNOWLEDGE_CATEGORIES, DE_KNOWLEDGE_ITEMS } from './deKnowledge';
 import {
   SENIOR_DE_PROBLEMS as RAW_SENIOR_DE_PROBLEMS,
@@ -315,6 +316,8 @@ export {
   SYSTEM_DESIGN_PROBLEMS,
   SYSTEM_DESIGN_CHECKLIST_13,
   DE_SCENARIOS,
+  AI_PROBLEMS,
+  AI_PROBLEM_ITEMS,
   DE_KNOWLEDGE_ITEMS,
   DE_KNOWLEDGE_CATEGORIES,
   SENIOR_DE_ROUNDS,
@@ -344,6 +347,7 @@ export const ALL_PROBLEMS: Problem[] = dedupeProblemsById([
   ...SYSTEM_DESIGN_PROBLEMS,
   ...ALL_DE_SCENARIOS,
   ...SENIOR_DE_PROBLEMS,
+  ...AI_PROBLEMS,
 ]);
 
 export const FIXTURE_INTEGRITY_REPORT = validateCodingFixtures(ALL_PROBLEMS);
@@ -364,6 +368,7 @@ export const PROBLEMS_BY_TRACK: Record<TrackId, Problem[]> = {
   'System Design': SYSTEM_DESIGN_PROBLEMS,
   'Data Engineering': ALL_DE_SCENARIOS,
   'Senior DE': SENIOR_DE_PROBLEMS,
+  'AI / GenAI': AI_PROBLEMS,
 };
 
 export const TARGET_COMPANIES = [

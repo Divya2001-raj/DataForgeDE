@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import initSqlJs from 'sql.js';
 import {
+  AI_PROBLEMS,
   ALL_PROBLEMS,
   ALL_DE_SCENARIOS,
   DSA_PROBLEMS,
@@ -123,8 +124,15 @@ async function main() {
     `Modeling=${MODELING_PROBLEMS.length}, SystemDesign=${SYSTEM_DESIGN_PROBLEMS.length}`
   );
 
+  const aiIds = new Set(AI_PROBLEMS.map((p) => p.id));
+  check(
+    aiIds.size === AI_PROBLEMS.length && AI_PROBLEMS.length === 30,
+    'AI / GenAI bank intact & unique (AI-001..AI-030)',
+    `${AI_PROBLEMS.length} items (${aiIds.size} unique)`
+  );
+
   console.log(
-    `INFO  Track counts — SQL:${SQL_PROBLEMS.length} Python:${PYTHON_PROBLEMS.length} DSA:${DSA_PROBLEMS.length} PySpark:${PYSPARK_PROBLEMS.length} Modeling:${MODELING_PROBLEMS.length} Design:${SYSTEM_DESIGN_PROBLEMS.length} DE:${ALL_DE_SCENARIOS.length} SeniorDE:${SENIOR_DE_PROBLEMS.length}`
+    `INFO  Track counts — SQL:${SQL_PROBLEMS.length} Python:${PYTHON_PROBLEMS.length} DSA:${DSA_PROBLEMS.length} PySpark:${PYSPARK_PROBLEMS.length} Modeling:${MODELING_PROBLEMS.length} Design:${SYSTEM_DESIGN_PROBLEMS.length} DE:${ALL_DE_SCENARIOS.length} SeniorDE:${SENIOR_DE_PROBLEMS.length} AI:${AI_PROBLEMS.length}`
   );
 
   // 3. 30-day sprint integrity
@@ -132,11 +140,11 @@ async function main() {
   check(
     sprintReport.valid &&
       sprintReport.dayCount === 30 &&
-      sprintReport.slotsPerDay === 8 &&
-      sprintReport.uniqueCoreCount === 210 &&
+      sprintReport.slotsPerDay === 9 &&
+      sprintReport.uniqueCoreCount === 240 &&
       sprintReport.uniqueSeniorDeCount === 30 &&
-      sprintReport.totalItems === 240,
-    '30-day sprint integrity (8 slots/day = 240 unique assignments)',
+      sprintReport.totalItems === 270,
+    '30-day sprint integrity (9 slots/day = 270 unique assignments)',
     `days=${sprintReport.dayCount} core=${sprintReport.uniqueCoreCount} senior=${sprintReport.uniqueSeniorDeCount} total=${sprintReport.totalItems} missing=${sprintReport.missingIds.length} dupes=${sprintReport.duplicateIds.length}`
   );
 
@@ -221,6 +229,14 @@ async function main() {
     designConstraintSet.size === SYSTEM_DESIGN_PROBLEMS.length,
     'System Design problems have distinct constraints',
     `${designConstraintSet.size}/${SYSTEM_DESIGN_PROBLEMS.length}`
+  );
+  const aiConstraintSet = new Set(
+    AI_PROBLEMS.map((p) => (p.constraints ?? []).join(' || '))
+  );
+  check(
+    aiConstraintSet.size === AI_PROBLEMS.length,
+    'AI / GenAI problems have distinct constraints',
+    `${aiConstraintSet.size}/${AI_PROBLEMS.length}`
   );
 
   // Check SQL dialect attachment

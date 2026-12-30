@@ -21,6 +21,7 @@ import {
   PanelLeftOpen,
   RotateCcw,
   Settings,
+  Sparkles,
   Timer,
   X,
 } from 'lucide-react';
@@ -111,6 +112,7 @@ const NAV_ITEMS: { id: Exclude<RouteId, 'workspace'>; label: string; icon: React
   { id: 'modeling', label: 'Data Modelling', icon: Layers },
   { id: 'system-design', label: 'Architecture Design', icon: Network },
   { id: 'projects', label: 'Projects', icon: FolderGit2 },
+  { id: 'ai-genai', label: 'AI / GenAI', icon: Sparkles },
   { id: 'data-engineering', label: 'Data Engineering', icon: BookOpen },
   { id: 'company-questions', label: 'Company Questions', icon: Building2 },
   { id: 'mock-interviews', label: 'Mock Interviews', icon: Timer },
@@ -667,7 +669,7 @@ export default function App() {
               </span>
               {!collapsed && item.id === 'today' && (
                 <span className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
-                  {activeDaySolved}/8
+                  {activeDaySolved}/9
                 </span>
               )}
               {!collapsed && item.id === 'senior-de' && (
@@ -877,7 +879,7 @@ export default function App() {
               }}
               className="rounded bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Day {state.activeDay} · {activeDaySolved}/8
+              Day {state.activeDay} · {activeDaySolved}/9
             </button>
           </div>
         </header>
@@ -1087,6 +1089,26 @@ export default function App() {
                   })
                 }
               />
+            )}
+
+            {route === 'ai-genai' && (
+              <div className="space-y-4">
+                <div>
+                  <h1 className="text-lg font-semibold text-[var(--text-primary)]">AI / GenAI</h1>
+                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                    {PROBLEMS_BY_TRACK['AI / GenAI'].length} progressive AI &amp; Agentic Engineering questions (AI-001 to AI-030) calibrated to Apple AiDP, Forward Deployed Engineer – AI, and Salesforce Agentforce roles.
+                  </p>
+                </div>
+                <ProblemTable
+                  problems={PROBLEMS_BY_TRACK['AI / GenAI']}
+                  statuses={state.statuses}
+                  bookmarks={state.bookmarks}
+                  revisionQueue={state.revisionQueue}
+                  fixedTrack="AI / GenAI"
+                  onOpenProblem={(id) => openProblem(id)}
+                  onToggleBookmark={handleToggleBookmark}
+                />
+              </div>
             )}
 
             {route === 'data-engineering' && (

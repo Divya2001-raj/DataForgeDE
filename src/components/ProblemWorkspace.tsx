@@ -304,8 +304,13 @@ export function ProblemWorkspace({
     if (problem.track === 'System Design' && problem.checklist13) {
       return problem.checklist13.map((text, idx) => ({ id: `sd-${idx}`, label: text, detail: '' }));
     }
-    if ((problem.track === 'Data Engineering' || problem.track === 'Senior DE') && problem.scenarioPoints) {
-      return problem.scenarioPoints.map((text, idx) => ({ id: `de-${idx}`, label: text, detail: '' }));
+    if (
+      (problem.track === 'Data Engineering' ||
+        problem.track === 'Senior DE' ||
+        problem.track === 'AI / GenAI') &&
+      problem.scenarioPoints
+    ) {
+      return problem.scenarioPoints.map((text, idx) => ({ id: `${problem.track === 'AI / GenAI' ? 'ai' : 'de'}-${idx}`, label: text, detail: '' }));
     }
     return [];
   }, [problem]);
@@ -1595,6 +1600,8 @@ export function ProblemWorkspace({
                         ? '13-Point System Design Checklist'
                         : problem.track === 'Data Modelling'
                         ? 'Data Modelling Self-Eval Rubric'
+                        : problem.track === 'AI / GenAI'
+                        ? 'AI & Agentic Evaluation Checklist'
                         : problem.track === 'Senior DE' && problem.seniorDeRound
                         ? `${problem.seniorDeRound} Interview Rubric / Checklist`
                         : 'Production Scenario Checkpoints'}

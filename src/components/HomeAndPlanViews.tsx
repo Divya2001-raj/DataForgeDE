@@ -70,6 +70,7 @@ export function HomeView({
     'System Design',
     'Data Engineering',
     'Senior DE',
+    'AI / GenAI',
   ];
 
   const trackRouteMap: Record<TrackId, RouteId> = {
@@ -81,6 +82,7 @@ export function HomeView({
     'System Design': 'system-design',
     'Data Engineering': 'data-engineering',
     'Senior DE': 'senior-de',
+    'AI / GenAI': 'ai-genai',
   };
 
   // Compact 84-day (12-week) GitHub-style heatmap
@@ -182,7 +184,7 @@ export function HomeView({
               onClick={() => onNavigate('today')}
               className="inline-flex items-center gap-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-panel-hover)] whitespace-nowrap cursor-pointer"
             >
-              Today&apos;s Practice ({daySolved} / 8)
+              Today&apos;s Practice ({daySolved} / 9)
             </button>
           </div>
         </div>
@@ -190,7 +192,7 @@ export function HomeView({
         <div className="mt-4 h-1.5 w-full overflow-hidden rounded bg-[var(--bg-canvas)]">
           <div
             className="h-full bg-[var(--accent)] transition-all"
-            style={{ width: `${Math.round((daySolved / 8) * 100)}%` }}
+            style={{ width: `${Math.round((daySolved / 9) * 100)}%` }}
           />
         </div>
       </div>
@@ -200,7 +202,7 @@ export function HomeView({
         <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
           <div className="text-xs text-[var(--text-secondary)]">Today&apos;s Progress</div>
           <div className="mt-1 text-2xl font-semibold text-[var(--text-primary)] tabular-nums">
-            {daySolved} / 8
+            {daySolved} / 9
           </div>
           <div className="mt-1 text-[11px] text-[var(--text-muted)]">Day {activeDay} of 30 active</div>
         </div>
@@ -487,10 +489,10 @@ export function HomeView({
                   <span className="text-[var(--text-primary)] tabular-nums">D{d.day}</span>
                   <span
                     className={`font-mono text-[10px] tabular-nums ${
-                      done === 8 ? 'text-[var(--status-pass)]' : 'text-[var(--text-secondary)]'
+                      done === 9 ? 'text-[var(--status-pass)]' : 'text-[var(--text-secondary)]'
                     }`}
                   >
-                    {done}/8
+                    {done}/9
                   </span>
                 </div>
               </button>
@@ -550,10 +552,10 @@ export function TodayPracticeView({
 
   const estMinutesForSlot = (idx: number, diff: 'Easy' | 'Medium' | 'Hard') => {
     if (pacingMode === 'quick') {
-      const quickBase = [10, 8, 8, 10, 8, 8, 6, 10];
+      const quickBase = [10, 8, 8, 10, 8, 8, 6, 10, 8];
       return quickBase[idx] ?? 8;
     }
-    const base = [18, 15, 18, 20, 20, 22, 15, 22];
+    const base = [18, 15, 18, 20, 20, 22, 15, 22, 20];
     const bump = diff === 'Hard' ? 6 : diff === 'Medium' ? 2 : 0;
     return (base[idx] ?? 18) + bump;
   };
@@ -568,10 +570,10 @@ export function TodayPracticeView({
     },
     {
       id: 'evening',
-      title: 'Evening Block — Design & Senior DE',
-      subtitle: 'Data Modelling, Architecture Design, DE Topic / Project & Senior DE (3+ YOE)',
+      title: 'Evening Block — Design, Senior DE & AI',
+      subtitle: 'Data Modelling, Architecture Design, DE Topic / Project, Senior DE (3+ YOE) & AI / GenAI',
       icon: Moon,
-      indices: [4, 5, 6, 7],
+      indices: [4, 5, 6, 7, 8],
     },
   ];
 
@@ -625,7 +627,7 @@ export function TodayPracticeView({
             Autosaved · {new Date(updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
           </span>
           <div className="text-sm font-semibold text-[var(--accent)] tabular-nums">
-            Today&apos;s Progress: {doneCount} / 8
+            Today&apos;s Progress: {doneCount} / 9
           </div>
         </div>
       </div>
@@ -646,7 +648,7 @@ export function TodayPracticeView({
                   : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
-              D{d.day} · {solved}/8
+              D{d.day} · {solved}/9
             </button>
           );
         })}
@@ -713,7 +715,7 @@ export function TodayPracticeView({
                   ~{blockMins}m
                 </span>
                 <span className="font-semibold text-[var(--text-primary)]">
-                  {blockDone} / 4
+                  {blockDone} / {block.indices.length}
                 </span>
               </div>
             </div>
@@ -883,7 +885,7 @@ export function StudyPlansView({
       <div>
         <h1 className="text-lg font-semibold text-[var(--text-primary)]">30-Day Sprint Plan</h1>
         <p className="mt-1 text-xs text-[var(--text-secondary)]">
-          240 total items across 30 unlocked days (8 items/day: SQL, Python, PySpark, DSA, Data Modelling, System Design, Other DE Topic, and paired Senior DE 3+ YOE). Zero duplicates across days.
+          270 total items across 30 unlocked days (9 items/day: SQL, Python, PySpark, DSA, Data Modelling, System Design, Other DE Topic, paired Senior DE 3+ YOE, and AI / GenAI). Zero duplicates across days.
         </p>
       </div>
 
@@ -895,7 +897,7 @@ export function StudyPlansView({
               {days.map((d) => {
                 const queue = getSprintDayQueue(d, seniorDeDaySwaps);
                 const done = queue.filter((id) => statuses[id] === 'solved').length;
-                const pct = Math.round((done / 8) * 100);
+                const pct = Math.round((done / 9) * 100);
                 return (
                   <div
                     key={d.day}
@@ -905,8 +907,8 @@ export function StudyPlansView({
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-mono font-semibold text-[var(--accent)]">Day {d.day}</span>
                         <span className="inline-flex items-center gap-1 text-[var(--text-secondary)] tabular-nums">
-                          {done === 8 && <CheckCircle2 className="h-3.5 w-3.5 text-[var(--status-pass)]" />}
-                          {done} / 8
+                          {done === 9 && <CheckCircle2 className="h-3.5 w-3.5 text-[var(--status-pass)]" />}
+                          {done} / 9
                         </span>
                       </div>
                       <h3 className="mt-1.5 text-sm font-medium text-[var(--text-primary)]">{d.title}</h3>
@@ -920,6 +922,8 @@ export function StudyPlansView({
                         <span>{d.pysparkId}</span>
                         <span>·</span>
                         <span>{getEffectiveSeniorDeIdForDay(d, seniorDeDaySwaps)}</span>
+                        <span>·</span>
+                        <span>{d.aiId}</span>
                       </div>
                     </div>
                     <div className="mt-3 flex items-center gap-2">

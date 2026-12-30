@@ -1,6 +1,7 @@
 import { Sprint30Day } from './types';
 import { PROJECTS } from './projects';
 import {
+  AI_PROBLEMS,
   ALL_DE_SCENARIOS,
   DSA_PROBLEMS,
   MODELING_PROBLEMS,
@@ -51,7 +52,7 @@ const DAY_TITLES: { title: string; focus: string }[] = [
   { title: 'High-Scale System Design Drill I', focus: '13-point checklist, capacity math, streaming vs batch lakehouse paths.' },
   { title: 'Migration, Git & DevOps Parity', focus: 'Zero-downtime warehouse cutovers, Git history recovery, and container parity.' },
   { title: 'FinOps, Observability & SLAs', focus: 'Warehouse cost cuts, tail-based tracing, and automated contract gates.' },
-  { title: 'Capstone Platform & Senior Loop', focus: 'End-to-end platform synthesis across all 8 tracks and final mock readiness.' },
+  { title: 'Capstone Platform & Senior Loop', focus: 'End-to-end platform synthesis across all 9 tracks and final mock readiness.' },
 ];
 
 function pickDistinct(pool: { id: string }[], count: number, label: string, used: Set<string>): string[] {
@@ -118,6 +119,7 @@ const dsaIds = pickDistinct(DSA_PROBLEMS, 30, 'DSA', usedCore);
 const modelingIds = pickDistinct(MODELING_PROBLEMS, 30, 'Data Modelling', usedCore);
 const designIds = pickDistinct(SYSTEM_DESIGN_PROBLEMS, 30, 'System Design', usedCore);
 const otherTopicIds = pickBalancedOtherDe(30, usedCore);
+const aiIds = pickDistinct(AI_PROBLEMS, 30, 'AI / GenAI', usedCore);
 
 export const SPRINT_30_DAYS: Sprint30Day[] = DAY_TITLES.map((meta, idx) => {
   const day = idx + 1;
@@ -136,6 +138,7 @@ export const SPRINT_30_DAYS: Sprint30Day[] = DAY_TITLES.map((meta, idx) => {
     designId: designIds[idx],
     otherTopicId: otherTopicIds[idx],
     seniorDeProblemId: SPRINT_30_SENIOR_DE_IDS[idx],
+    aiId: aiIds[idx],
     projectMilestone: { projectId: proj.id, taskIndex: taskIdx },
   };
 });
@@ -164,6 +167,7 @@ export function getSprintDayQueue(
     dayPlan.designId,
     dayPlan.otherTopicId,
     getEffectiveSeniorDeIdForDay(dayPlan, swaps),
+    dayPlan.aiId,
   ];
 }
 
@@ -193,6 +197,7 @@ export const ALL_SPRINT_CORE_IDS: Set<string> = new Set(
     d.modelingId,
     d.designId,
     d.otherTopicId,
+    d.aiId,
   ])
 );
 
@@ -236,6 +241,7 @@ export function assertSprint30Integrity(): Sprint30IntegrityReport {
       d.modelingId,
       d.designId,
       d.otherTopicId,
+      d.aiId,
     ];
     for (const id of core) {
       if (!id || !PROBLEMS_BY_ID[id]) missingIds.push(id || `<empty-day-${d.day}>`);
@@ -254,12 +260,12 @@ export function assertSprint30Integrity(): Sprint30IntegrityReport {
   const report: Sprint30IntegrityReport = {
     valid:
       SPRINT_30_DAYS.length === 30 &&
-      seenCore.size === 210 &&
+      seenCore.size === 240 &&
       seenSenior.size === 30 &&
       missingIds.length === 0 &&
       duplicateIds.length === 0,
     dayCount: SPRINT_30_DAYS.length,
-    slotsPerDay: 8,
+    slotsPerDay: 9,
     uniqueCoreCount: seenCore.size,
     uniqueSeniorDeCount: seenSenior.size,
     totalItems: seenCore.size + seenSenior.size,
