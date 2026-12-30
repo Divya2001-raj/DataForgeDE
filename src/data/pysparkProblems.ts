@@ -22,8 +22,9 @@ const SPARK_SEEDS: SparkSeed[] = [
     starter: 'from pyspark.sql import functions as F\n\ndef transform(orders_df):\n    return orders_df\n',
     solution: 'from pyspark.sql import functions as F\n\ndef transform(orders_df):\n    return orders_df.filter((F.col("status") == "completed") & (F.col("amount") > 0)).select("order_id", "customer_id", "amount")\n',
     rules: [
-      { id: 'r1', label: 'Filters status completed', pattern: 'status.*completed', required: true, hint: 'Filter F.col("status") == "completed".' },
-      { id: 'r2', label: 'Selects required columns', pattern: '\\.select\\s*\\(', required: true, hint: 'Project order_id, customer_id, amount using .select().' },
+      { id: 'r1', label: 'Filters status == "completed"', pattern: '(?:col\\s*\\(\\s*["\']status["\']\\s*\\)\\s*==\\s*["\']completed["\']|status\\s*=\\s*["\']completed["\'])', required: true, hint: 'Include F.col("status") == "completed" inside .filter().' },
+      { id: 'r2', label: 'Filters amount > 0', pattern: '(?:col\\s*\\(\\s*["\']amount["\']\\s*\\)\\s*>\\s*0|amount\\s*>\\s*0)', required: true, hint: 'Include F.col("amount") > 0 combined with & inside .filter().' },
+      { id: 'r3', label: 'Selects order_id, customer_id, amount', pattern: '\\.select\\s*\\(', required: true, hint: 'Project all 3 columns: .select("order_id", "customer_id", "amount").' },
     ],
     hints: ['Chain .filter() and .select().', 'Wrap compound boolean predicates in parentheses.', 'Use F.col() for column references.'],
     editorial: 'Predicate pushdown and column pruning cut Parquet bytes scanned at the source reader level.',

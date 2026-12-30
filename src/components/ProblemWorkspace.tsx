@@ -501,7 +501,7 @@ export function ProblemWorkspace({
                   (typeof tc.expectedRowsOrValue === 'string' ? tc.expectedRowsOrValue : '[]'),
               }))
             : problem.pythonTests ?? [];
-        const res = await runPythonWithTests(code, testsToRun);
+        const res = await runPythonWithTests(code, testsToRun, 8000, problem.targetTimeComplexity);
         setPyEvalResult(res);
         setPyCustomResult(null);
         if (isSubmit) {
@@ -526,11 +526,21 @@ export function ProblemWorkspace({
           );
         }
       } else if (effectiveTrack === 'PySpark') {
-        const res = validatePySparkCode(code, problem.pysparkRules, problem.pysparkAntiPatterns);
+        const res = validatePySparkCode(
+          code,
+          problem.pysparkRules,
+          problem.pysparkAntiPatterns,
+          {
+            expectedColumns: problem.testCases?.[0]?.expectedColumns,
+            solutionCode: problem.solutionCode,
+            prompt: problem.prompt,
+          }
+        );
         setSparkEvalResult(res);
         if (isSubmit) {
           const durationSec = Math.max(1, Math.round((Date.now() - openedAtRef.current) / 1000));
           const complexityAttempt = buildAndPersistComplexity();
+          const failedRules = res.ruleResults.filter((r) => r.required && !r.passed).length;
           onRecordSubmission(
             {
               problemId: problem.id,
@@ -540,7 +550,7 @@ export function ProblemWorkspace({
               code,
               summary: res.passed
                 ? `Logical checks passed (${res.ruleResults.filter((r) => r.passed).length}/${res.ruleResults.length}) across ${(problem.testCases ?? []).length} fixture cases`
-                : `${res.syntaxErrors.length} syntax error(s), ${res.ruleResults.filter((r) => r.required && !r.passed).length} required rule(s) missing`,
+                : `FAIL — ${res.syntaxErrors.length} syntax/import/operator error(s), ${failedRules} required rule(s) failed`,
               runtimeMs: res.runtimeMs,
               durationSec,
               mistakeTags: selectedMistakeTags.length > 0 ? selectedMistakeTags : undefined,
@@ -2036,7 +2046,9 @@ export function ProblemWorkspace({
                                   ) : (
                                     <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-2">
                                       <span className="text-[var(--text-secondary)]">Actual Output: </span>
-                                      <span className="text-[var(--status-pass)]">{pyCustomResult.actual}</span>
+                                      <span className="text-[var(--status-pass)] break-all">
+                                        {pyCustomResult.actual !== '' ? pyCustomResult.actual : 'None'}
+                                      </span>
                                     </div>
                                   )}
                                   {pyCustomResult.stdout && (
@@ -2201,26 +2213,72 @@ export function ProblemWorkspace({
                         (() => {
                           const r = pyEvalResult.results[activeCaseIdx] ?? pyEvalResult.results[0];
                           const tc = problem.testCases?.[activeCaseIdx];
+                          const formatSerialized = (val: unknown, fallback: string): string => {
+                            if (typeof val === 'string' && val.length > 0) return val;
+                            if (val === null || val === undefined || val === '') return fallback;
+                            try {
+                              return JSON.stringify(val);
+                            } catch {
+                              return String(val);
+                            }
+                          };
+                          const expectedFallback = formatSerialized(
+                            tc?.expectedJson ??
+                              (typeof tc?.expectedRowsOrValue === 'string' ? tc.expectedRowsOrValue : undefined) ??
+                              problem.pythonTests?.[activeCaseIdx]?.expectedJson,
+                            'null'
+                          );
+                          const displayExpected = r ? formatSerialized(r.expected, expectedFallback) : expectedFallback;
+                          const displayActual = r
+                            ? r.error
+                              ? r.actual
+                                ? `${r.actual}\n${r.error}`
+                                : r.error
+                              : formatSerialized(r.actual, 'None')
+                            : 'None';
+                          const hasConstraintWarnings =
+                            Boolean(pyEvalResult.constraintWarnings && pyEvalResult.constraintWarnings.length > 0);
                           return (
                             <div className="space-y-2.5">
                               <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span
-                                  className={`font-semibold ${
-                                    pyEvalResult.passed ? 'text-[var(--status-pass)]' : 'text-[var(--status-fail)]'
-                                  }`}
-                                >
-                                  {pyEvalResult.passed
-                                    ? `Accepted — ${pyEvalResult.results.length}/${pyEvalResult.results.length} cases passed`
-                                    : pyEvalResult.timedOut
-                                    ? 'Time Limit Exceeded'
-                                    : pyEvalResult.error
-                                    ? 'Runtime / Syntax Error'
-                                    : `${pyEvalResult.results.filter((x) => x.passed).length}/${pyEvalResult.results.length} cases passed`}
-                                </span>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span
+                                    className={`font-semibold ${
+                                      pyEvalResult.passed ? 'text-[var(--status-pass)]' : 'text-[var(--status-fail)]'
+                                    }`}
+                                  >
+                                    {pyEvalResult.passed
+                                      ? `Accepted — ${pyEvalResult.results.length}/${pyEvalResult.results.length} cases passed`
+                                      : pyEvalResult.timedOut
+                                      ? 'Time Limit Exceeded'
+                                      : pyEvalResult.error
+                                      ? 'Runtime / Syntax Error'
+                                      : `${pyEvalResult.results.filter((x) => x.passed).length}/${pyEvalResult.results.length} cases passed`}
+                                  </span>
+                                  {hasConstraintWarnings && (
+                                    <span
+                                      className="inline-flex items-center gap-1 rounded border border-[var(--diff-medium)]/40 bg-[var(--diff-medium)]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--diff-medium)]"
+                                      title="Non-blocking time complexity check"
+                                    >
+                                      <AlertTriangle className="h-3 w-3 shrink-0" />
+                                      Constraint Warning
+                                    </span>
+                                  )}
+                                </div>
                                 <span className="font-mono text-[var(--text-muted)] tabular-nums">
                                   Pyodide · {pyEvalResult.runtimeMs} ms
                                 </span>
                               </div>
+                              {hasConstraintWarnings && pyEvalResult.constraintWarnings && (
+                                <div className="rounded border border-[var(--diff-medium)]/40 bg-[var(--diff-medium)]/10 p-2.5 text-[11px] text-[var(--diff-medium)] space-y-1">
+                                  <div className="font-semibold">Constraint Warning (non-blocking)</div>
+                                  {pyEvalResult.constraintWarnings.map((w, idx) => (
+                                    <div key={idx} className="leading-snug text-[var(--text-primary)]">
+                                      {w}
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
                               {pyEvalResult.error && (
                                 <pre className="rounded border border-[var(--status-fail)]/40 bg-[var(--bg-editor)] p-2.5 font-mono text-[11px] text-[var(--status-fail)] whitespace-pre-wrap">
                                   {pyEvalResult.error}
@@ -2237,18 +2295,27 @@ export function ProblemWorkspace({
                                     </span>
                                   </div>
                                   <div className="text-[var(--text-secondary)]">
-                                    Input: <span className="text-[var(--text-primary)]">{tc?.pythonExpression ?? ''}</span>
+                                    Input:{' '}
+                                    <span className="text-[var(--text-primary)] break-all">
+                                      {tc?.pythonExpression ?? problem.pythonTests?.[activeCaseIdx]?.expression ?? ''}
+                                    </span>
                                   </div>
                                   <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
                                     <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-2">
                                       <div className="mb-1 text-[10px] text-[var(--text-muted)]">Expected Value</div>
-                                      <div className="text-[var(--status-pass)] break-all">{r.expected}</div>
+                                      <pre className="text-[var(--status-pass)] whitespace-pre-wrap break-all font-mono text-[11px]">
+                                        {displayExpected}
+                                      </pre>
                                     </div>
                                     <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-2">
                                       <div className="mb-1 text-[10px] text-[var(--text-muted)]">Actual Value</div>
-                                      <div className={r.passed ? 'text-[var(--status-pass)] break-all' : 'text-[var(--status-fail)] break-all'}>
-                                        {r.error ? r.error : r.actual}
-                                      </div>
+                                      <pre
+                                        className={`whitespace-pre-wrap break-all font-mono text-[11px] ${
+                                          r.passed ? 'text-[var(--status-pass)]' : 'text-[var(--status-fail)]'
+                                        }`}
+                                      >
+                                        {displayActual}
+                                      </pre>
                                     </div>
                                   </div>
                                 </div>
@@ -2280,17 +2347,18 @@ export function ProblemWorkspace({
                                   }`}
                                 >
                                   {sparkEvalResult.passed
-                                    ? `Logical Validation Passed (${sparkEvalResult.ruleResults.filter((r) => r.passed).length}/${sparkEvalResult.ruleResults.length} rules)`
-                                    : 'Validation Issues Found'}
+                                    ? `PASS — Logical Validation Passed (${sparkEvalResult.ruleResults.filter((r) => r.passed).length}/${sparkEvalResult.ruleResults.length} rules)`
+                                    : `FAIL — ${sparkEvalResult.syntaxErrors.length} syntax/import error(s), ${sparkEvalResult.ruleResults.filter((r) => r.required && !r.passed).length} rule failure(s)`}
                                 </span>
                                 <span className="font-mono text-[var(--text-muted)] tabular-nums">
                                   {sparkEvalResult.runtimeMs} ms
                                 </span>
                               </div>
                               {sparkEvalResult.syntaxErrors.length > 0 && (
-                                <div className="rounded border border-[var(--status-fail)]/40 bg-[var(--bg-editor)] p-2.5 text-[var(--status-fail)] space-y-1">
+                                <div className="rounded border border-[var(--status-fail)]/40 bg-[var(--bg-editor)] p-2.5 font-mono text-[11px] text-[var(--status-fail)] space-y-1">
+                                  <div className="font-semibold">Syntax / Import / Expression Errors:</div>
                                   {sparkEvalResult.syntaxErrors.map((e, i) => (
-                                    <div key={i}>{e}</div>
+                                    <div key={i}>• {e}</div>
                                   ))}
                                 </div>
                               )}
@@ -2311,7 +2379,7 @@ export function ProblemWorkspace({
                                         rule.passed ? 'text-[var(--status-pass)]' : 'text-[var(--status-fail)]'
                                       }`}
                                     >
-                                      {rule.passed ? 'PASS' : 'MISSING'}
+                                      {rule.passed ? 'PASS' : 'FAIL'}
                                     </span>
                                   </div>
                                 ))}

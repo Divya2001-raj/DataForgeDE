@@ -531,6 +531,7 @@ export interface PythonEvalResult {
   stderr: string;
   runtimeMs: number;
   results: PythonTestResult[];
+  constraintWarnings?: string[];
   error?: string;
   timedOut?: boolean;
 }
