@@ -19,7 +19,12 @@ import {
   clearAuthSession,
   decodeGoogleJwtPayload,
   getInitials,
+  isValidGoogleClientId,
+  loadGoogleIdentityScript,
+  loadStoredGoogleClientId,
+  resolveGoogleClientId,
   saveAuthSession,
+  saveStoredGoogleClientId,
 } from '../lib/authSession';
 import {
   GitHubCommitMode,
@@ -39,6 +44,15 @@ declare global {
             callback: (resp: { credential?: string }) => void;
           }) => void;
           prompt: () => void;
+          renderButton?: (
+            parent: HTMLElement,
+            options: {
+              theme?: 'outline' | 'filled_blue' | 'filled_black';
+              size?: 'large' | 'medium' | 'small';
+              width?: number;
+              text?: 'signin_with' | 'signup_with' | 'continue_with' | 'signin';
+            }
+          ) => void;
         };
       };
     };
@@ -164,42 +178,96 @@ export function GoogleSignInDialog({
   const [email, setEmail] = useState(session.email || '');
   const [avatarUrl, setAvatarUrl] = useState(session.avatarUrl || '');
   const [note, setNote] = useState<string | null>(null);
+  const [gisReady, setGisReady] = useState(false);
+  const [gisLoading, setGisLoading] = useState(false);
+  const gisBtnRef = useRef<HTMLDivElement | null>(null);
 
-  const clientId = (import.meta as unknown as { env?: Record<string, string | undefined> }).env
-    ?.VITE_GOOGLE_CLIENT_ID;
+  const resolved = resolveGoogleClientId();
+  const hasValidClientId = Boolean(resolved.clientId);
 
-  function triggerGoogleOAuth() {
-    if (clientId && window.google?.accounts?.id) {
-      try {
-        window.google.accounts.id.initialize({
-          client_id: clientId,
-          callback: (resp) => {
-            if (!resp.credential) {
-              setNote('No Google credential returned. You can continue as Guest.');
-              return;
-            }
-            const payload = decodeGoogleJwtPayload(resp.credential);
-            const saved = saveAuthSession({
-              displayName: payload?.name || payload?.email?.split('@')[0] || 'Google User',
-              email: payload?.email || '',
-              avatarUrl: payload?.picture || '',
-              provider: 'google',
-              updatedAt: new Date().toISOString(),
-            });
-            onSaveSession(saved);
-            onClose();
-          },
-        });
-        window.google.accounts.id.prompt();
-        return;
-      } catch (err) {
-        setNote(err instanceof Error ? err.message : 'Google Sign-In prompt unavailable offline.');
-        return;
-      }
+  function handleCredential(resp: { credential?: string }) {
+    if (!resp.credential) {
+      setNote('No Google credential returned. You can continue as Guest.');
+      return;
     }
-    setNote(
-      'Google OAuth Client ID (VITE_GOOGLE_CLIENT_ID) is not configured in this preview. Enter your display name and email below to save a local profile, or Continue as Guest / Offline.'
-    );
+    const payload = decodeGoogleJwtPayload(resp.credential);
+    if (!payload) {
+      setNote('Unable to decode Google JWT credential.');
+      return;
+    }
+    const saved = saveAuthSession({
+      displayName: payload.name || payload.email?.split('@')[0] || 'Google User',
+      email: payload.email || '',
+      avatarUrl: payload.picture || '',
+      provider: 'google',
+      updatedAt: new Date().toISOString(),
+    });
+    onSaveSession(saved);
+    onClose();
+  }
+
+  useEffect(() => {
+    let active = true;
+    if (!hasValidClientId) return;
+    setGisLoading(true);
+    void loadGoogleIdentityScript().then((loaded) => {
+      if (!active) return;
+      setGisLoading(false);
+      setGisReady(loaded);
+      if (loaded && window.google?.accounts?.id) {
+        try {
+          window.google.accounts.id.initialize({
+            client_id: resolved.clientId,
+            callback: handleCredential,
+          });
+          if (gisBtnRef.current && window.google.accounts.id.renderButton) {
+            gisBtnRef.current.innerHTML = '';
+            window.google.accounts.id.renderButton(gisBtnRef.current, {
+              theme: 'outline',
+              size: 'large',
+              text: 'signin_with',
+              width: 360,
+            });
+          }
+          setNote(null);
+        } catch (err) {
+          setNote(err instanceof Error ? err.message : 'Unable to initialize Google Sign-In.');
+        }
+      } else if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        setNote('Offline — Google Sign-In script cannot load right now. Use the local profile or Continue as Guest.');
+      }
+    });
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resolved.clientId, hasValidClientId]);
+
+  async function triggerGoogleOAuth() {
+    if (!hasValidClientId) {
+      setNote(
+        'No Google Client ID configured yet. Paste your Client ID in Settings → Account (saved under dataforge_google_client_id_v1) or set VITE_GOOGLE_CLIENT_ID in .env.local.'
+      );
+      return;
+    }
+    setGisLoading(true);
+    const loaded = await loadGoogleIdentityScript();
+    setGisLoading(false);
+    setGisReady(loaded);
+    if (!loaded || !window.google?.accounts?.id) {
+      setNote('Google Identity Services could not load (check internet connection or ad-blocker).');
+      return;
+    }
+    try {
+      window.google.accounts.id.initialize({
+        client_id: resolved.clientId,
+        callback: handleCredential,
+      });
+      window.google.accounts.id.prompt();
+      setNote(null);
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : 'Google Sign-In prompt unavailable.');
+    }
   }
 
   function handleSaveLocalProfile(e: React.FormEvent) {
@@ -239,14 +307,21 @@ export function GoogleSignInDialog({
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={triggerGoogleOAuth}
-          className="flex w-full items-center justify-center gap-2 rounded border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)] cursor-pointer"
-        >
-          <GoogleGlyph size={15} />
-          Sign in with Google
-        </button>
+        {hasValidClientId && (
+          <div ref={gisBtnRef} className="flex justify-center min-h-[40px]" />
+        )}
+
+        {(!hasValidClientId || !gisReady) && (
+          <button
+            type="button"
+            disabled={gisLoading}
+            onClick={() => void triggerGoogleOAuth()}
+            className="flex w-full items-center justify-center gap-2 rounded border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3 py-2 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)] disabled:opacity-60 cursor-pointer"
+          >
+            <GoogleGlyph size={15} />
+            {gisLoading ? 'Loading Google Sign-In...' : 'Sign in with Google'}
+          </button>
+        )}
 
         {note && (
           <div className="rounded border border-[var(--diff-medium)]/40 bg-[var(--diff-medium)]/10 px-3 py-2 text-[11px] text-[var(--diff-medium)]">
@@ -411,6 +486,21 @@ export function AccountSettingsCard({
   onSaveSession: (next: AuthSession) => void;
 }) {
   const [showDialog, setShowDialog] = useState(false);
+  const [clientIdInput, setClientIdInput] = useState(loadStoredGoogleClientId);
+  const [clientIdStatus, setClientIdStatus] = useState<string | null>(null);
+  const resolved = resolveGoogleClientId();
+
+  function handleSaveClientId() {
+    const saved = saveStoredGoogleClientId(clientIdInput);
+    setClientIdInput(saved);
+    if (!saved) {
+      setClientIdStatus('Cleared local Google Client ID override.');
+    } else if (!isValidGoogleClientId(saved)) {
+      setClientIdStatus('That looks like a placeholder. Paste your real OAuth Web Client ID.');
+    } else {
+      setClientIdStatus('Saved Google Client ID to dataforge_google_client_id_v1.');
+    }
+  }
 
   return (
     <div id="settings-account" className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 space-y-3">
@@ -465,6 +555,60 @@ export function AccountSettingsCard({
             {session.email || 'Guest / Offline mode — all local features unlocked'}
           </div>
         </div>
+      </div>
+
+      {/* Google OAuth Client ID Config */}
+      <div className="space-y-2 border-t border-[var(--border-subtle)] pt-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="font-medium text-[var(--text-secondary)]">
+            Google Client ID override (<span className="font-mono">dataforge_google_client_id_v1</span>)
+          </span>
+          <span
+            className={`rounded border px-1.5 py-0.5 font-mono text-[10px] ${
+              resolved.source !== 'none'
+                ? 'border-[var(--status-pass)]/40 bg-[var(--status-pass)]/10 text-[var(--status-pass)]'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-muted)]'
+            }`}
+          >
+            {resolved.source === 'env'
+              ? 'Active: VITE_GOOGLE_CLIENT_ID'
+              : resolved.source === 'localStorage'
+              ? 'Active: Local Override'
+              : 'Not configured'}
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <input
+            type="text"
+            value={clientIdInput}
+            onChange={(e) => setClientIdInput(e.target.value)}
+            placeholder="1234567890-xxxx.apps.googleusercontent.com"
+            className="min-w-[220px] flex-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] px-3 py-1.5 font-mono text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={handleSaveClientId}
+            className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)] cursor-pointer"
+          >
+            Save Client ID
+          </button>
+          {clientIdInput && (
+            <button
+              type="button"
+              onClick={() => {
+                saveStoredGoogleClientId('');
+                setClientIdInput('');
+                setClientIdStatus('Cleared local Google Client ID override.');
+              }}
+              className="rounded border border-[var(--border-subtle)] px-2.5 py-1.5 text-xs text-[var(--text-secondary)] hover:text-[var(--status-fail)] cursor-pointer"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+        {clientIdStatus && (
+          <div className="text-[11px] text-[var(--text-secondary)]">{clientIdStatus}</div>
+        )}
       </div>
 
       {showDialog && (

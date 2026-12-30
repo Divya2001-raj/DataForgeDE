@@ -98,9 +98,109 @@ export function decodeGoogleJwtPayload(
   }
 }
 
+export const GOOGLE_CLIENT_ID_STORAGE_KEY = 'dataforge_google_client_id_v1';
+const GIS_SCRIPT_SRC = 'https://accounts.google.com/gsi/client';
+
+export function isValidGoogleClientId(raw?: string | null): boolean {
+  const val = (raw ?? '').trim();
+  if (!val) return false;
+  if (val === 'YOUR_CLIENT_ID_HERE' || /^YOUR_.*_HERE$/i.test(val)) return false;
+  return val.length >= 10;
+}
+
+export function loadStoredGoogleClientId(): string {
+  if (typeof window === 'undefined') return '';
+  try {
+    return (window.localStorage.getItem(GOOGLE_CLIENT_ID_STORAGE_KEY) ?? '').trim();
+  } catch {
+    return '';
+  }
+}
+
+export function saveStoredGoogleClientId(clientId: string): string {
+  const clean = clientId.trim();
+  if (typeof window !== 'undefined') {
+    try {
+      if (clean) {
+        window.localStorage.setItem(GOOGLE_CLIENT_ID_STORAGE_KEY, clean);
+      } else {
+        window.localStorage.removeItem(GOOGLE_CLIENT_ID_STORAGE_KEY);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  return clean;
+}
+
+export function resolveGoogleClientId(): {
+  clientId: string;
+  source: 'env' | 'localStorage' | 'none';
+} {
+  const envId = (
+    (import.meta as unknown as { env?: Record<string, string | undefined> }).env
+      ?.VITE_GOOGLE_CLIENT_ID ?? ''
+  ).trim();
+  if (isValidGoogleClientId(envId)) {
+    return { clientId: envId, source: 'env' };
+  }
+  const storedId = loadStoredGoogleClientId();
+  if (isValidGoogleClientId(storedId)) {
+    return { clientId: storedId, source: 'localStorage' };
+  }
+  return { clientId: '', source: 'none' };
+}
+
+let gisLoadPromise: Promise<boolean> | null = null;
+
+export function loadGoogleIdentityScript(): Promise<boolean> {
+  if (typeof window === 'undefined' || typeof document === 'undefined') {
+    return Promise.resolve(false);
+  }
+  if (window.google?.accounts?.id) {
+    return Promise.resolve(true);
+  }
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    return Promise.resolve(false);
+  }
+  if (!gisLoadPromise) {
+    gisLoadPromise = new Promise<boolean>((resolve) => {
+      const existing = document.querySelector<HTMLScriptElement>(
+        `script[src="${GIS_SCRIPT_SRC}"]`
+      );
+      if (existing) {
+        if (window.google?.accounts?.id) {
+          resolve(true);
+          return;
+        }
+        existing.addEventListener('load', () => resolve(Boolean(window.google?.accounts?.id)), {
+          once: true,
+        });
+        existing.addEventListener('error', () => {
+          gisLoadPromise = null;
+          resolve(false);
+        }, { once: true });
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = GIS_SCRIPT_SRC;
+      script.async = true;
+      script.defer = true;
+      script.onload = () => resolve(Boolean(window.google?.accounts?.id));
+      script.onerror = () => {
+        gisLoadPromise = null;
+        resolve(false);
+      };
+      document.head.appendChild(script);
+    });
+  }
+  return gisLoadPromise;
+}
+
 export function getInitials(name: string): string {
   const parts = (name || 'G').trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return 'G';
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
+
