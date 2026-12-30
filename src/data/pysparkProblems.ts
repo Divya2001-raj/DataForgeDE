@@ -333,10 +333,7 @@ export const PYSPARK_PROBLEMS: Problem[] = [...SPARK_SEEDS, ...SPARK_EXTRA].map(
   companies: s.companies,
   sourceTag: s.sourceTag,
   prompt: s.prompt,
-  constraints: [
-    'Validated locally via PySpark Logical Simulator (local validation) — no remote Spark cluster connected.',
-    'Checks Python syntax, required DataFrame transformation rules, and distributed anti-patterns.',
-  ],
+  constraints: [],
   examples: [
     {
       input: 'Spark DataFrame input(s)',

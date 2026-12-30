@@ -23,6 +23,9 @@ export function createDefaultState(): PracticeState {
     statuses: {},
     drafts: {},
     rubricChecks: {},
+    schemaCanvases: {},
+    diagramCanvases: {},
+    projectTaskChecks: {},
     bookmarks: [],
     knowledgeReviewed: [],
     revisionQueue: [],
@@ -32,6 +35,7 @@ export function createDefaultState(): PracticeState {
     mockScores: [],
     activityTimestamps: [],
     seniorDeSwapOffset: 0,
+    seniorDeDaySwaps: {},
     seniorDeCompletedDates: [],
     sidebarCollapsed: false,
     settings: {
@@ -52,13 +56,21 @@ function sanitizeState(raw: unknown): PracticeState {
   const obj = raw as Partial<PracticeState>;
   return {
     activeDay:
-      typeof obj.activeDay === 'number' && obj.activeDay >= 1 && obj.activeDay <= 12
+      typeof obj.activeDay === 'number' && obj.activeDay >= 1 && obj.activeDay <= 30
         ? Math.floor(obj.activeDay)
         : 1,
     statuses: obj.statuses && typeof obj.statuses === 'object' ? { ...obj.statuses } : {},
     drafts: obj.drafts && typeof obj.drafts === 'object' ? { ...obj.drafts } : {},
     rubricChecks:
       obj.rubricChecks && typeof obj.rubricChecks === 'object' ? { ...obj.rubricChecks } : {},
+    schemaCanvases:
+      obj.schemaCanvases && typeof obj.schemaCanvases === 'object' ? { ...obj.schemaCanvases } : {},
+    diagramCanvases:
+      obj.diagramCanvases && typeof obj.diagramCanvases === 'object' ? { ...obj.diagramCanvases } : {},
+    projectTaskChecks:
+      obj.projectTaskChecks && typeof obj.projectTaskChecks === 'object'
+        ? { ...obj.projectTaskChecks }
+        : {},
     bookmarks: Array.isArray(obj.bookmarks)
       ? Array.from(new Set(obj.bookmarks.filter((x): x is string => typeof x === 'string')))
       : [],
@@ -82,6 +94,10 @@ function sanitizeState(raw: unknown): PracticeState {
       typeof obj.seniorDeSwapOffset === 'number' && Number.isFinite(obj.seniorDeSwapOffset)
         ? Math.max(0, Math.floor(obj.seniorDeSwapOffset))
         : 0,
+    seniorDeDaySwaps:
+      obj.seniorDeDaySwaps && typeof obj.seniorDeDaySwaps === 'object'
+        ? { ...obj.seniorDeDaySwaps }
+        : {},
     seniorDeCompletedDates: Array.isArray(obj.seniorDeCompletedDates)
       ? Array.from(
           new Set(obj.seniorDeCompletedDates.filter((x): x is string => typeof x === 'string'))

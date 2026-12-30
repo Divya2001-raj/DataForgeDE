@@ -20,6 +20,33 @@ export type Difficulty = 'Easy' | 'Medium' | 'Hard';
 
 export type SourceTag = 'Candidate-Reported' | 'Common Pattern' | 'AI-Generated Practice';
 
+export type SqlDialect = 'mysql' | 'postgresql' | 'snowflake';
+
+export type MistakeTag =
+  | 'window-frame'
+  | 'null-handling'
+  | 'skew-join'
+  | 'grain-fanout'
+  | 'dialect-syntax'
+  | 'edge-case';
+
+export const MISTAKE_TAG_OPTIONS: { id: MistakeTag; label: string }[] = [
+  { id: 'window-frame', label: 'window-frame' },
+  { id: 'null-handling', label: 'null-handling' },
+  { id: 'skew-join', label: 'skew-join' },
+  { id: 'grain-fanout', label: 'grain-fanout' },
+  { id: 'dialect-syntax', label: 'dialect-syntax' },
+  { id: 'edge-case', label: 'edge-case' },
+];
+
+export interface SqlDialectConfig {
+  starterCode: string;
+  solution?: string;
+  syntaxNotes?: string[];
+  extraConstraints?: string[];
+  executionMode?: 'executed' | 'shim-adapted' | 'syntax-checked';
+}
+
 export type RouteId =
   | 'home'
   | 'problems'
@@ -32,6 +59,7 @@ export type RouteId =
   | 'pyspark'
   | 'modeling'
   | 'system-design'
+  | 'projects'
   | 'data-engineering'
   | 'company-questions'
   | 'mock-interviews'
@@ -149,24 +177,33 @@ export interface Problem {
   // Shared non-placeholder fixture contract (required for SQL, Python, DSA, PySpark)
   datasets?: ProblemDataset[];
   testCases?: ProblemTestCase[];
-  // SQL-specific
+  // SQL-specific & multi-dialect
   sqlTables?: string[];
   sqlOrderMatters?: boolean;
   sqlExpectedQuery?: string;
+  defaultDialect?: SqlDialect;
+  dialects?: Partial<Record<SqlDialect, SqlDialectConfig>>;
   // Python / DSA-specific
   pythonTests?: PythonTestCase[];
   // PySpark-specific
   pysparkRules?: PySparkRule[];
   pysparkAntiPatterns?: { pattern: string; warning: string }[];
   // Data Modelling & System Design
+  modelingCategory?: 'Data Model' | 'Dim Model';
+  businessContext?: { summary: string; questions: string[] };
+  requirements?: string[];
+  approachSteps?: string[];
   rubric?: RubricItem[];
   checklist13?: string[];
   diagramNodes?: DiagramNode[];
   diagramEdges?: DiagramEdge[];
+  starterSchema?: SchemaCanvasState;
+  starterCanvas?: DiagramCanvasState;
   // DE Mixed Scenario
   scenarioPoints?: string[];
   // Senior DE (3+ YOE) Round metadata
   seniorDeRound?: SeniorDeRound;
+  sprintDay?: number;
   // prepare.sh import metadata
   origin?: 'prepare.sh';
   prepareSection?: 'SQL' | 'Snowflake' | 'PySpark' | 'Python' | 'Git' | 'DevOps' | 'DSA' | 'More';
@@ -196,20 +233,32 @@ export interface DeKnowledgeItem {
   snippet?: string;
 }
 
-export interface DailySlot {
-  slotIndex: number;
-  problemId: string;
-  track: TrackId;
-  difficulty: Difficulty;
-}
-
-export interface DailyPlanDay {
+export interface Sprint30Day {
   day: number;
   phase: string;
   title: string;
   focus: string;
-  slots: DailySlot[];
+  sqlId: string;
+  pythonId: string;
+  pysparkId: string;
+  dsaId: string;
+  modelingId: string;
+  designId: string;
+  otherTopicId: string;
+  seniorDeProblemId: string;
+  projectMilestone?: { projectId: string; taskIndex: number };
 }
+
+export const SPRINT_SLOT_LABELS = [
+  { key: 'sqlId', track: 'SQL', label: 'SQL' },
+  { key: 'pythonId', track: 'Python', label: 'Python' },
+  { key: 'pysparkId', track: 'PySpark', label: 'PySpark' },
+  { key: 'dsaId', track: 'DSA', label: 'DSA' },
+  { key: 'modelingId', track: 'Data Modelling', label: 'Data Modelling' },
+  { key: 'designId', track: 'System Design', label: 'System Design' },
+  { key: 'otherTopicId', track: 'Data Engineering', label: 'Other DE Topic' },
+  { key: 'seniorDeProblemId', track: 'Senior DE', label: 'Senior DE (3+ YOE)' },
+] as const;
 
 export interface PlanContext {
   day: number;
@@ -225,6 +274,9 @@ export interface SubmissionRecord {
   code: string;
   summary: string;
   runtimeMs: number;
+  durationSec?: number;
+  dialect?: SqlDialect;
+  mistakeTags?: MistakeTag[];
   createdAt: string;
 }
 
@@ -262,11 +314,141 @@ export interface UserSettings {
   wordWrap: boolean;
 }
 
+export interface SchemaColumnDef {
+  id: string;
+  name: string;
+  type: string;
+  isPk?: boolean;
+  isFk?: boolean;
+  nullable?: boolean;
+}
+
+export interface SchemaTableDef {
+  id: string;
+  name: string;
+  kind?: 'fact' | 'dim' | 'bridge' | 'oltp' | 'junction';
+  x: number;
+  y: number;
+  columns: SchemaColumnDef[];
+}
+
+export interface SchemaRelationDef {
+  id: string;
+  fromTableId: string;
+  fromColumn?: string;
+  toTableId: string;
+  toColumn?: string;
+  cardinality: '1:1' | '1:N' | 'M:N';
+  label?: string;
+}
+
+export interface SchemaCanvasState {
+  tables: SchemaTableDef[];
+  relations: SchemaRelationDef[];
+  zoom?: number;
+}
+
+export type CanvasShapeKind =
+  | 'rect'
+  | 'rounded'
+  | 'cylinder'
+  | 'queue'
+  | 'diamond'
+  | 'container'
+  | 'cloud'
+  | 'actor';
+
+export interface CanvasShape {
+  id: string;
+  kind: CanvasShapeKind;
+  label: string;
+  sublabel?: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  fill?: string;
+  stroke?: string;
+  page?: number;
+}
+
+export interface CanvasEdge {
+  id: string;
+  fromId: string;
+  toId: string;
+  label?: string;
+  dashed?: boolean;
+  arrow?: boolean;
+  page?: number;
+}
+
+export interface DiagramCanvasState {
+  shapes: CanvasShape[];
+  edges: CanvasEdge[];
+  activePage?: number;
+  pages?: string[];
+  showGrid?: boolean;
+  gridSize?: number;
+  showPageView?: boolean;
+  background?: string;
+  showArrows?: boolean;
+  showConnectionPoints?: boolean;
+  showGuides?: boolean;
+  paperSize?: 'Letter' | 'A4' | 'Tabloid' | 'Infinite';
+  zoom?: number;
+}
+
+export interface ProjectFlowNode {
+  id: string;
+  label: string;
+  sublabel?: string;
+  layer: 'source' | 'bronze' | 'silver' | 'gold' | 'serve' | 'orchestrate';
+}
+
+export interface ProjectFlowEdge {
+  from: string;
+  to: string;
+  label?: string;
+}
+
+export interface ProjectTask {
+  index: number;
+  title: string;
+  summary: string;
+  durationMin: number;
+  steps: string[];
+}
+
+export interface ProjectLearnItem {
+  num: string;
+  title: string;
+  description: string;
+}
+
+export interface ProjectDefinition {
+  id: string;
+  title: string;
+  summary: string;
+  difficulty: Difficulty;
+  estimatedHours: string;
+  techStack: string[];
+  companies: string[];
+  category: string;
+  endToEnd: boolean;
+  flowNodes: ProjectFlowNode[];
+  flowEdges: ProjectFlowEdge[];
+  tasks: ProjectTask[];
+  learnItems: ProjectLearnItem[];
+}
+
 export interface PracticeState {
   activeDay: number;
   statuses: Record<string, ProblemStatus>;
   drafts: Record<string, string>;
   rubricChecks: Record<string, Record<string, boolean>>;
+  schemaCanvases?: Record<string, SchemaCanvasState>;
+  diagramCanvases?: Record<string, DiagramCanvasState>;
+  projectTaskChecks?: Record<string, Record<number, boolean>>;
   bookmarks: string[];
   knowledgeReviewed: string[];
   revisionQueue: string[];
@@ -276,6 +458,7 @@ export interface PracticeState {
   mockScores: MockScoreRecord[];
   activityTimestamps: string[];
   seniorDeSwapOffset?: number;
+  seniorDeDaySwaps?: Record<number, string>;
   seniorDeCompletedDates?: string[];
   sidebarCollapsed?: boolean;
   settings: UserSettings;
@@ -301,6 +484,9 @@ export interface SqlDiffCell {
 export interface SqlEvalResult {
   passed: boolean;
   engine: 'DuckDB-WASM' | 'sql.js';
+  executionMode?: 'executed' | 'shim-adapted' | 'syntax-checked';
+  appliedTransforms?: string[];
+  diagnosticHints?: string[];
   runtimeMs: number;
   message: string;
   expectedColumns: string[];

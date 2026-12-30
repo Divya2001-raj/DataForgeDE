@@ -109,10 +109,9 @@ export const PREPARE_SH_DSA_PROBLEMS: Problem[] = DSA_SPECS.map((d) => ({
   prepareSection: d.section,
   tags: d.tags,
   prompt: d.prompt,
-  constraints: [
-    'Runs locally in Python 3 (Pyodide) with JSON assertion verification.',
-    ...(d.tags?.includes('de-design') ? ['Tagged de-design: Data Engineering streaming/join class design.'] : []),
-  ],
+  constraints: d.tags?.includes('de-design')
+    ? [`Target Time: ${d.timeComplexity}`, `Target Space: ${d.spaceComplexity}`, 'Streaming/join class design (de-design).']
+    : [`Target Time: ${d.timeComplexity}`, `Target Space: ${d.spaceComplexity}`],
   examples: d.cases.slice(0, 2).map((c) => ({ input: c.expr, output: c.exp })),
   hints: [
     `Target complexity: Time ${d.timeComplexity}, Space ${d.spaceComplexity}.`,

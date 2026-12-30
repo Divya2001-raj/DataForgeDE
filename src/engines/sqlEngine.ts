@@ -1,7 +1,11 @@
 import initSqlJs, { Database as SqlJsDatabase, SqlJsStatic } from 'sql.js';
-import { SqlDiffCell, SqlEvalResult, SqlExecutionResult } from '../data/types';
+import { SqlDialect, SqlDiffCell, SqlEvalResult, SqlExecutionResult } from '../data/types';
 import { recordFailedUrl } from '../utils/offlineDiagnostics';
 import { SQL_BOOTSTRAP_SCRIPT } from './sqlDatasets';
+import {
+  analyzeSqlFailureDiagnostics,
+  transpileSqlForLocalEngine,
+} from './sqlDialectTranspiler';
 
 type EngineKind = 'DuckDB-WASM' | 'sql.js';
 
@@ -17,12 +21,12 @@ let currentEngineName: EngineKind | null = null;
 function resolveSqlWasmUrl(): string {
   if (typeof document !== 'undefined' && document.baseURI) {
     try {
-      return new URL('sql-wasm.wasm', document.baseURI).toString();
+      return new URL('wasm/sql-wasm.wasm', document.baseURI).toString();
     } catch {
       // fall through
     }
   }
-  return './sql-wasm.wasm';
+  return './wasm/sql-wasm.wasm';
 }
 
 async function getSqlJsModule(): Promise<SqlJsStatic> {
@@ -221,14 +225,19 @@ function canonicalRowKey(row: (string | number | boolean | null)[]): string {
 export async function evaluateSqlSubmission(
   userSql: string,
   expectedQuery: string,
-  orderMatters = false
+  orderMatters = false,
+  dialect: SqlDialect = 'postgresql'
 ): Promise<SqlEvalResult> {
   const started = performance.now();
-  const actual = await runSqlQuery(userSql);
+  const transpiled = transpileSqlForLocalEngine(userSql, dialect);
+  const actual = await runSqlQuery(transpiled.sql);
   if (actual.error) {
     return {
       passed: false,
       engine: actual.engine,
+      executionMode: transpiled.executionMode,
+      appliedTransforms: transpiled.appliedTransforms,
+      diagnosticHints: transpiled.warnings,
       runtimeMs: actual.runtimeMs,
       message: 'SQL execution error',
       expectedColumns: [],
@@ -308,9 +317,27 @@ export async function evaluateSqlSubmission(
     message = `Wrong Answer: ${mismatches.length} cell difference(s) detected${orderMatters ? ' (order matters)' : ''}.`;
   }
 
+  const diagnosticHints = passed
+    ? transpiled.warnings
+    : [
+        ...transpiled.warnings,
+        ...analyzeSqlFailureDiagnostics(
+          userSql,
+          expected.columns,
+          actual.columns,
+          expRows,
+          actRows,
+          mismatches,
+          orderMatters
+        ),
+      ];
+
   return {
     passed,
     engine: actual.engine,
+    executionMode: transpiled.executionMode,
+    appliedTransforms: transpiled.appliedTransforms,
+    diagnosticHints,
     runtimeMs: Math.max(1, Math.round(performance.now() - started)),
     message,
     expectedColumns: expected.columns,
@@ -376,17 +403,22 @@ export async function evaluateSqlAgainstCase(
   userSql: string,
   expectedQuery: string,
   orderMatters = false,
-  sqlSetup?: string
+  sqlSetup?: string,
+  dialect: SqlDialect = 'postgresql'
 ): Promise<SqlEvalResult> {
   if (!sqlSetup || !sqlSetup.trim()) {
-    return evaluateSqlSubmission(userSql, expectedQuery, orderMatters);
+    return evaluateSqlSubmission(userSql, expectedQuery, orderMatters, dialect);
   }
   const started = performance.now();
-  const actual = await runSqlWithSetup(userSql, sqlSetup);
+  const transpiled = transpileSqlForLocalEngine(userSql, dialect);
+  const actual = await runSqlWithSetup(transpiled.sql, sqlSetup);
   if (actual.error) {
     return {
       passed: false,
       engine: actual.engine,
+      executionMode: transpiled.executionMode,
+      appliedTransforms: transpiled.appliedTransforms,
+      diagnosticHints: transpiled.warnings,
       runtimeMs: actual.runtimeMs,
       message: 'SQL execution error',
       expectedColumns: [],
@@ -466,9 +498,27 @@ export async function evaluateSqlAgainstCase(
     message = `Wrong Answer: ${mismatches.length} cell difference(s) detected${orderMatters ? ' (order matters)' : ''}.`;
   }
 
+  const diagnosticHints = passed
+    ? transpiled.warnings
+    : [
+        ...transpiled.warnings,
+        ...analyzeSqlFailureDiagnostics(
+          userSql,
+          expected.columns,
+          actual.columns,
+          expRows,
+          actRows,
+          mismatches,
+          orderMatters
+        ),
+      ];
+
   return {
     passed,
     engine: actual.engine,
+    executionMode: transpiled.executionMode,
+    appliedTransforms: transpiled.appliedTransforms,
+    diagnosticHints,
     runtimeMs: Math.max(1, Math.round(performance.now() - started)),
     message,
     expectedColumns: expected.columns,

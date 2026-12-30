@@ -137,16 +137,24 @@ export function LeftFixtureSection({
           Fixtures & Test Cases
         </h3>
         {activeCase && (
-          <span
-            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium ${
-              activeCase.orderSensitive
-                ? 'border-[var(--diff-medium)]/40 bg-[var(--diff-medium)]/10 text-[var(--diff-medium)]'
-                : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
-            }`}
-          >
-            <ArrowUpDown className="h-2.5 w-2.5" />
-            {activeCase.orderSensitive ? 'Order Sensitive' : 'Order Independent'}
-          </span>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              title="Float tolerance: 0.01 · Exact column name & row match"
+              className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]"
+            >
+              Grading Rules · ±0.01
+            </span>
+            <span
+              className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium ${
+                activeCase.orderSensitive
+                  ? 'border-[var(--diff-medium)]/40 bg-[var(--diff-medium)]/10 text-[var(--diff-medium)]'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+              }`}
+            >
+              <ArrowUpDown className="h-2.5 w-2.5" />
+              {activeCase.orderSensitive ? 'Order Sensitive' : 'Order Independent'}
+            </span>
+          </div>
         )}
       </div>
 

@@ -404,7 +404,7 @@ export const PYTHON_PROBLEMS: Problem[] = [...CORE_PY, ...TEMPLATE_SEEDS, ...EXT
     companies: s.companies,
     sourceTag: s.sourceTag,
     prompt: s.prompt,
-    constraints: ['Executed locally inside Pyodide (loaded on demand on first Run/Submit).', 'Floating-point tolerance: 0.01.'],
+    constraints: [],
     examples: s.tests.map((t) => ({ input: t.expression, output: t.expectedJson })),
     hints: s.hints,
     editorial: s.editorial,

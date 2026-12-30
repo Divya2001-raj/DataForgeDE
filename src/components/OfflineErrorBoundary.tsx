@@ -5,6 +5,7 @@ import {
   recordFailedUrl,
   useOnlineStatus,
   usePWAInstall,
+  useSwUpdatePrompt,
 } from '../utils/offlineDiagnostics';
 
 interface BoundaryProps {
@@ -127,6 +128,31 @@ export const OfflineIndicator: React.FC = () => {
     <div className="fixed bottom-4 left-4 z-50 flex items-center gap-2 rounded-md border border-[var(--diff-medium)]/50 bg-[var(--bg-panel)] px-3 py-1.5 text-xs font-medium text-[var(--diff-medium)] shadow-lg">
       <WifiOff className="h-3.5 w-3.5 shrink-0" />
       <span>Offline Mode — Using cached app shell &amp; local runners</span>
+    </div>
+  );
+};
+
+export const SwUpdateBanner: React.FC = () => {
+  const { updateAvailable, reloadNow, dismiss } = useSwUpdatePrompt();
+  if (!updateAvailable) return null;
+
+  return (
+    <div className="fixed bottom-4 right-4 z-50 flex items-center gap-2.5 rounded-md border border-[var(--accent)]/60 bg-[var(--bg-panel)] px-3.5 py-2 text-xs text-[var(--text-primary)] shadow-lg">
+      <span>New Practice build ready.</span>
+      <button
+        type="button"
+        onClick={reloadNow}
+        className="rounded bg-[var(--accent)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
+      >
+        Reload
+      </button>
+      <button
+        type="button"
+        onClick={dismiss}
+        className="text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+      >
+        Later
+      </button>
     </div>
   );
 };

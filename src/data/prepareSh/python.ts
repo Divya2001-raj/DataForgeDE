@@ -399,10 +399,9 @@ export const PREPARE_SH_PYTHON_PROBLEMS: Problem[] = PY_SPECS.map((p) => ({
   prepareSection: 'Python',
   executionFlag: p.executionFlag,
   prompt: p.prompt,
-  constraints: [
-    'Runs locally in Python 3 (Pyodide) with JSON assertion verification.',
-    ...(p.executionFlag ? ['Native library / filesystem I/O step is flagged as Local / Scenario Verification.'] : []),
-  ],
+  constraints: p.executionFlag
+    ? ['Native library / filesystem I/O step uses local scenario verification.']
+    : [],
   examples: p.cases.slice(0, 2).map((c) => ({ input: c.expr, output: c.exp })),
   hints: p.hints,
   editorial: p.editorial,

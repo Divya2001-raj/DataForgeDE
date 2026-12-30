@@ -21,11 +21,14 @@ import {
 } from 'lucide-react';
 import {
   DiscussionComment,
+  MISTAKE_TAG_OPTIONS,
+  MistakeTag,
   PlanContext,
   Problem,
   ProblemStatus,
   PySparkEvalResult,
   PythonEvalResult,
+  SqlDialect,
   SqlEvalResult,
   SqlExecutionResult,
   SubmissionRecord,
@@ -37,6 +40,12 @@ import {
   inspectSqlTable,
   runSqlWithSetup,
 } from '../engines/sqlEngine';
+import {
+  SQL_DIALECT_LABELS,
+  loadProblemDialect,
+  saveProblemDialect,
+  transpileSqlForLocalEngine,
+} from '../engines/sqlDialectTranspiler';
 import { SQL_TABLE_CATALOG } from '../engines/sqlDatasets';
 import { runCustomPythonExpression, runPythonWithTests } from '../engines/pythonEngine';
 import { validatePySparkCode } from '../engines/pysparkSimulator';
@@ -83,6 +92,8 @@ export function ProblemWorkspace({
   onToggleRubricCheck,
   onRecordSubmission,
   onAddComment,
+  activeDialect: controlledDialect,
+  onDialectChange,
 }: {
   problem: Problem;
   code: string;
@@ -108,6 +119,8 @@ export function ProblemWorkspace({
   onToggleRubricCheck: (itemId: string) => void;
   onRecordSubmission: (sub: Omit<SubmissionRecord, 'id' | 'createdAt'>, solved: boolean) => void;
   onAddComment: (text: string) => void;
+  activeDialect?: SqlDialect;
+  onDialectChange?: (dialect: SqlDialect) => void;
 }) {
   const effectiveTrack = getEffectiveTrack(problem);
   const isCodeEngineTrack = isCodeExecutionTrack(effectiveTrack);
@@ -146,6 +159,23 @@ export function ProblemWorkspace({
   const [commentText, setCommentText] = useState('');
   const [expandedSubId, setExpandedSubId] = useState<string | null>(null);
   const [showSubDiff, setShowSubDiff] = useState(false);
+  const [internalDialect, setInternalDialect] = useState<SqlDialect>(() =>
+    loadProblemDialect(problem.id, problem.defaultDialect ?? 'postgresql')
+  );
+  const activeDialect = controlledDialect ?? internalDialect;
+  const activeDialectMeta = problem.dialects?.[activeDialect];
+  const liveTranspilePreview = useMemo(
+    () => (effectiveTrack === 'SQL' ? transpileSqlForLocalEngine(code, activeDialect) : null),
+    [effectiveTrack, code, activeDialect]
+  );
+  const [selectedMistakeTags, setSelectedMistakeTags] = useState<MistakeTag[]>([]);
+  const openedAtRef = useRef<number>(Date.now());
+
+  const handleSelectDialect = (d: SqlDialect) => {
+    saveProblemDialect(problem.id, d);
+    setInternalDialect(d);
+    onDialectChange?.(d);
+  };
 
   // Split-pane sizing (desktop resizable)
   const [leftWidthPct, setLeftWidthPct] = useState(42);
@@ -236,6 +266,9 @@ export function ProblemWorkspace({
     );
     setSelectedTable(problem.sqlTables?.[0] ?? problem.datasets?.[0]?.name ?? SQL_TABLE_CATALOG[0].name);
     setTableSample(null);
+    setSelectedMistakeTags([]);
+    setInternalDialect(loadProblemDialect(problem.id, problem.defaultDialect ?? 'postgresql'));
+    openedAtRef.current = Date.now();
   }, [problem.id]);
 
   // Immediately hydrate live SQL table rows when inspecting SQL schema (fallback snapshot already renders on frame 0)
@@ -330,7 +363,8 @@ export function ProblemWorkspace({
             code,
             expectedQuery,
             Boolean(tc.orderSensitive),
-            tc.sqlSetup
+            tc.sqlSetup,
+            activeDialect
           );
           evals.push(ev);
         }
@@ -342,15 +376,19 @@ export function ProblemWorkspace({
         const passedCount = evals.filter((e) => e.passed).length;
         const totalMs = evals.reduce((acc, e) => acc + e.runtimeMs, 0);
         if (isSubmit) {
+          const durationSec = Math.max(1, Math.round((Date.now() - openedAtRef.current) / 1000));
           onRecordSubmission(
             {
               problemId: problem.id,
               track: problem.track,
               status: firstErr ? 'Error' : allPassed ? 'Accepted' : 'Wrong Answer',
-              engine: evals[0]?.engine ?? 'sql.js',
+              engine: `${evals[0]?.engine ?? 'sql.js'} (${SQL_DIALECT_LABELS[activeDialect]})`,
               code,
               summary: firstErr || `${passedCount}/${evals.length} test cases passed`,
               runtimeMs: totalMs,
+              durationSec,
+              dialect: activeDialect,
+              mistakeTags: selectedMistakeTags.length > 0 ? selectedMistakeTags : undefined,
             },
             allPassed
           );
@@ -375,6 +413,7 @@ export function ProblemWorkspace({
         setPyEvalResult(res);
         setPyCustomResult(null);
         if (isSubmit) {
+          const durationSec = Math.max(1, Math.round((Date.now() - openedAtRef.current) / 1000));
           onRecordSubmission(
             {
               problemId: problem.id,
@@ -386,6 +425,8 @@ export function ProblemWorkspace({
                 ? res.error.slice(0, 160)
                 : `${res.results.filter((r) => r.passed).length}/${res.results.length} tests passed`,
               runtimeMs: res.runtimeMs,
+              durationSec,
+              mistakeTags: selectedMistakeTags.length > 0 ? selectedMistakeTags : undefined,
             },
             res.passed
           );
@@ -394,6 +435,7 @@ export function ProblemWorkspace({
         const res = validatePySparkCode(code, problem.pysparkRules, problem.pysparkAntiPatterns);
         setSparkEvalResult(res);
         if (isSubmit) {
+          const durationSec = Math.max(1, Math.round((Date.now() - openedAtRef.current) / 1000));
           onRecordSubmission(
             {
               problemId: problem.id,
@@ -405,6 +447,8 @@ export function ProblemWorkspace({
                 ? `Logical checks passed (${res.ruleResults.filter((r) => r.passed).length}/${res.ruleResults.length}) across ${(problem.testCases ?? []).length} fixture cases`
                 : `${res.syntaxErrors.length} syntax error(s), ${res.ruleResults.filter((r) => r.required && !r.passed).length} required rule(s) missing`,
               runtimeMs: res.runtimeMs,
+              durationSec,
+              mistakeTags: selectedMistakeTags.length > 0 ? selectedMistakeTags : undefined,
             },
             res.passed
           );
@@ -925,6 +969,27 @@ export function ProblemWorkspace({
                   </div>
                 )}
 
+                {effectiveTrack === 'SQL' && activeDialectMeta?.syntaxNotes && activeDialectMeta.syntaxNotes.length > 0 && (
+                  <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2 text-[11px] space-y-1">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-[var(--text-primary)]">
+                        {SQL_DIALECT_LABELS[activeDialect]} Dialect Notes
+                      </span>
+                      <span className="rounded border border-[var(--border-subtle)] px-1.5 py-0 font-mono text-[10px] text-[var(--text-secondary)]">
+                        {liveTranspilePreview?.executionMode ?? activeDialectMeta.executionMode ?? 'executed'}
+                      </span>
+                    </div>
+                    <ul className="list-disc pl-4 space-y-0.5 text-[var(--text-secondary)]">
+                      {activeDialectMeta.syntaxNotes.map((note, idx) => (
+                        <li key={idx}>{note}</li>
+                      ))}
+                      {(activeDialectMeta.extraConstraints ?? []).map((ec, idx) => (
+                        <li key={`ec-${idx}`}>{ec}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+
                 <p className="text-[14px] text-[var(--text-primary)] leading-6">{problem.prompt}</p>
 
                 {(problem.gitBefore || problem.gitAfter) && (
@@ -982,11 +1047,15 @@ export function ProblemWorkspace({
 
                 <div className="space-y-1.5">
                   <h3 className="text-xs font-semibold text-[var(--text-secondary)]">Constraints</h3>
-                  <ul className="list-disc space-y-1 pl-5 text-xs text-[var(--text-secondary)]">
-                    {problem.constraints.map((c, i) => (
-                      <li key={i}>{c}</li>
-                    ))}
-                  </ul>
+                  {problem.constraints.length > 0 ? (
+                    <ul className="list-disc space-y-1 pl-5 text-xs text-[var(--text-secondary)]">
+                      {problem.constraints.map((c, i) => (
+                        <li key={i}>{c}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="text-[11px] italic text-[var(--text-muted)]">No extra constraints</p>
+                  )}
                 </div>
 
                 {problem.diagramNodes && problem.diagramEdges && (
@@ -1245,8 +1314,8 @@ export function ProblemWorkspace({
         <div ref={rightColRef} className="flex flex-1 flex-col min-w-0 min-h-[520px] lg:min-h-0 overflow-hidden">
           {/* Top Right: Monaco Editor */}
           <div className="practice-editor-frame flex-1 flex flex-col min-h-[260px] overflow-hidden bg-[var(--bg-editor)]">
-            <div className="flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-3 py-1 text-xs text-[var(--text-secondary)]">
-              <div className="flex items-center gap-2 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-3 py-1 text-xs text-[var(--text-secondary)]">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <span className="font-mono truncate">
                   {effectiveTrack === 'SQL'
                     ? `SQL · ${activeSqlEngine}`
@@ -1257,6 +1326,46 @@ export function ProblemWorkspace({
                     : `${problem.track} Editor`}
                   {problem.seniorDeRound && isCodeEngineTrack ? ` · ${problem.seniorDeRound}` : ''}
                 </span>
+                {effectiveTrack === 'SQL' && (
+                  <div className="inline-flex items-center overflow-hidden rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)]">
+                    {(['mysql', 'postgresql', 'snowflake'] as SqlDialect[]).map((d) => (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() => handleSelectDialect(d)}
+                        className={`px-2 py-0.5 text-[10px] font-medium transition-colors cursor-pointer ${
+                          activeDialect === d
+                            ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                            : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {SQL_DIALECT_LABELS[d]}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {effectiveTrack === 'SQL' && liveTranspilePreview && (
+                  <span
+                    className={`rounded border px-1.5 py-0 font-mono text-[10px] ${
+                      liveTranspilePreview.executionMode === 'executed'
+                        ? 'border-[var(--status-pass)]/40 bg-[var(--status-pass)]/10 text-[var(--status-pass)]'
+                        : liveTranspilePreview.executionMode === 'shim-adapted'
+                        ? 'border-[var(--diff-medium)]/40 bg-[var(--diff-medium)]/10 text-[var(--diff-medium)]'
+                        : 'border-[var(--status-fail)]/40 bg-[var(--status-fail)]/10 text-[var(--status-fail)]'
+                    }`}
+                    title={
+                      liveTranspilePreview.appliedTransforms.length > 0
+                        ? `Transforms: ${liveTranspilePreview.appliedTransforms.join('; ')}`
+                        : 'Executed directly on local SQL engine'
+                    }
+                  >
+                    {liveTranspilePreview.executionMode === 'executed'
+                      ? 'Executed'
+                      : liveTranspilePreview.executionMode === 'shim-adapted'
+                      ? 'Shim-adapted'
+                      : 'Syntax-checked'}
+                  </span>
+                )}
                 {import.meta.env.DEV && editorDiag && (
                   <span
                     className="hidden md:inline rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0 font-mono text-[10px] text-[var(--text-muted)]"
@@ -1284,7 +1393,7 @@ export function ProblemWorkspace({
             <div ref={editorContainerRef} className="flex-1 min-h-0">
               <Editor
                 height="100%"
-                path={`${problem.id}.${editorLanguage === 'sql' ? 'sql' : editorLanguage === 'python' ? 'py' : 'md'}`}
+                path={`${problem.id}${effectiveTrack === 'SQL' ? `.${activeDialect}` : ''}.${editorLanguage === 'sql' ? 'sql' : editorLanguage === 'python' ? 'py' : 'md'}`}
                 language={editorLanguage}
                 theme={
                   settings.editorTheme === 'vs-dark' || settings.theme === 'dark'
@@ -1705,6 +1814,46 @@ export function ProblemWorkspace({
                                 <pre className="rounded border border-[var(--status-fail)]/40 bg-[var(--bg-editor)] p-2.5 font-mono text-[var(--status-fail)] whitespace-pre-wrap">
                                   {res.error}
                                 </pre>
+                              )}
+
+                              {res.diagnosticHints && res.diagnosticHints.length > 0 && (
+                                <div className="rounded border border-[var(--diff-medium)]/40 bg-[var(--diff-medium)]/10 px-2.5 py-2 text-[11px] space-y-1">
+                                  <div className="font-semibold text-[var(--diff-medium)]">
+                                    Diff-First Diagnostics
+                                  </div>
+                                  <ul className="list-disc pl-4 space-y-0.5 text-[var(--text-primary)]">
+                                    {res.diagnosticHints.map((tip, i) => (
+                                      <li key={i}>{tip}</li>
+                                    ))}
+                                  </ul>
+                                </div>
+                              )}
+
+                              {!res.passed && (
+                                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                  <span className="text-[var(--text-muted)]">Mistake tags:</span>
+                                  {MISTAKE_TAG_OPTIONS.map((tag) => {
+                                    const active = selectedMistakeTags.includes(tag.id);
+                                    return (
+                                      <button
+                                        key={tag.id}
+                                        type="button"
+                                        onClick={() =>
+                                          setSelectedMistakeTags((prev) =>
+                                            active ? prev.filter((x) => x !== tag.id) : [...prev, tag.id]
+                                          )
+                                        }
+                                        className={`rounded border px-1.5 py-0.5 font-mono text-[10px] cursor-pointer ${
+                                          active
+                                            ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]'
+                                            : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                                        }`}
+                                      >
+                                        {tag.label}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
                               )}
 
                               {res.mismatches.length > 0 && (

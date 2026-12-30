@@ -1,6 +1,6 @@
 {
   "name": "Practice",
-  "description": "Production-ready Data Engineering interview preparation workbench with real DuckDB-WASM/sql.js SQL execution, on-demand Pyodide Python runner, PySpark logical validation, 12-day daily practice engine (144 unique assignments), Data Modelling, System Design, Mock Interviews, and server-side Gemini tutoring.",
+  "description": "Production-ready Data Engineering interview preparation workbench with real DuckDB-WASM/sql.js SQL execution, multi-dialect SQL (MySQL, PostgreSQL, Snowflake), on-demand Pyodide Python runner, PySpark logical validation, 30-day daily practice engine (240 unique assignments), Data Modelling, System Design, Mock Interviews, and offline-first diagnostics.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

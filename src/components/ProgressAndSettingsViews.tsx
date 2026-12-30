@@ -23,6 +23,8 @@ import {
 import { ALL_PROBLEMS, PROBLEMS_BY_ID, PROBLEMS_BY_TRACK } from '../data/index';
 import { THEME_PRESETS, getThemePreset } from '../data/themes';
 import {
+  MISTAKE_TAG_OPTIONS,
+  MistakeTag,
   PracticeState,
   ProblemStatus,
   SubmissionRecord,
@@ -33,6 +35,7 @@ import { AiHealthResponse, checkGeminiHealth } from '../services/aiService';
 import {
   OfflineDiagnostics,
   collectOfflineDiagnostics,
+  prewarmOfflineCache,
   refreshOfflineServiceWorker,
 } from '../utils/offlineDiagnostics';
 import { PWAInstallButton } from './OfflineErrorBoundary';
@@ -41,15 +44,34 @@ import { DifficultyText } from './shared';
 export function RevisionView({
   revisionQueue,
   statuses,
+  submissions = [],
   onRetryProblem,
   onRemoveFromQueue,
 }: {
   revisionQueue: string[];
   statuses: Record<string, ProblemStatus>;
+  submissions?: SubmissionRecord[];
   onRetryProblem: (id: string) => void;
   onRemoveFromQueue: (id: string) => void;
 }) {
-  const items = revisionQueue.map((id) => PROBLEMS_BY_ID[id]).filter(Boolean);
+  const [tagFilter, setTagFilter] = useState<'All' | MistakeTag>('All');
+
+  const tagsByProblem = useMemo(() => {
+    const map: Record<string, Set<MistakeTag>> = {};
+    for (const sub of submissions) {
+      if (!sub.mistakeTags || sub.mistakeTags.length === 0) continue;
+      if (!map[sub.problemId]) map[sub.problemId] = new Set();
+      for (const t of sub.mistakeTags) map[sub.problemId].add(t);
+    }
+    return map;
+  }, [submissions]);
+
+  const items = useMemo(() => {
+    const all = revisionQueue.map((id) => PROBLEMS_BY_ID[id]).filter(Boolean);
+    if (tagFilter === 'All') return all;
+    return all.filter((p) => tagsByProblem[p.id]?.has(tagFilter));
+  }, [revisionQueue, tagFilter, tagsByProblem]);
+
   return (
     <div className="space-y-4">
       <div>
@@ -59,9 +81,44 @@ export function RevisionView({
         </p>
       </div>
 
+      {/* Mistake Tag Filter Strip */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="text-[11px] font-medium text-[var(--text-muted)] mr-1">Mistake Tags:</span>
+        <button
+          type="button"
+          onClick={() => setTagFilter('All')}
+          className={`rounded border px-2 py-0.5 text-[11px] cursor-pointer ${
+            tagFilter === 'All'
+              ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)] font-medium'
+              : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+          }`}
+        >
+          All ({revisionQueue.length})
+        </button>
+        {MISTAKE_TAG_OPTIONS.map((opt) => {
+          const count = revisionQueue.filter((id) => tagsByProblem[id]?.has(opt.id)).length;
+          return (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setTagFilter(opt.id)}
+              className={`rounded border px-2 py-0.5 font-mono text-[11px] cursor-pointer ${
+                tagFilter === opt.id
+                  ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)] font-medium'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              {opt.label} ({count})
+            </button>
+          );
+        })}
+      </div>
+
       {items.length === 0 ? (
         <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-8 text-center text-xs text-[var(--text-secondary)]">
-          Your revision queue is clear. Any failed submission automatically lands here for spaced retry.
+          {revisionQueue.length === 0
+            ? 'Your revision queue is clear. Any failed submission automatically lands here for spaced retry.'
+            : `No queued items tagged with "${tagFilter}".`}
         </div>
       ) : (
         <div className="overflow-x-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
@@ -71,42 +128,62 @@ export function RevisionView({
                 <th className="px-4 py-2.5">ID</th>
                 <th className="px-4 py-2.5">Title</th>
                 <th className="px-4 py-2.5">Track</th>
+                <th className="px-4 py-2.5">Tags</th>
                 <th className="px-4 py-2.5">Difficulty</th>
                 <th className="px-4 py-2.5">Status</th>
                 <th className="px-4 py-2.5 text-right">Actions</th>
               </tr>
             </thead>
             <tbody>
-              {items.map((p) => (
-                <tr key={p.id} className="border-b border-[var(--border-subtle)]/70 last:border-b-0">
-                  <td className="px-4 py-2.5 font-mono text-[var(--text-secondary)]">{p.id}</td>
-                  <td className="px-4 py-2.5 font-medium text-[var(--text-primary)]">{p.title}</td>
-                  <td className="px-4 py-2.5 text-[var(--text-secondary)]">{p.track}</td>
-                  <td className="px-4 py-2.5">
-                    <DifficultyText difficulty={p.difficulty} />
-                  </td>
-                  <td className="px-4 py-2.5 text-[var(--text-secondary)] capitalize">
-                    {statuses[p.id] ?? 'attempted'}
-                  </td>
-                  <td className="px-4 py-2.5 text-right whitespace-nowrap space-x-2">
-                    <button
-                      type="button"
-                      onClick={() => onRetryProblem(p.id)}
-                      className="rounded bg-[var(--accent)] px-3 py-1 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
-                    >
-                      Retry (Hide Solution)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onRemoveFromQueue(p.id)}
-                      className="rounded border border-[var(--border-subtle)] p-1 text-[var(--text-muted)] hover:text-[var(--status-fail)] cursor-pointer"
-                      aria-label={`Remove ${p.id}`}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </td>
-                </tr>
-              ))}
+              {items.map((p) => {
+                const tags = Array.from(tagsByProblem[p.id] ?? []);
+                return (
+                  <tr key={p.id} className="border-b border-[var(--border-subtle)]/70 last:border-b-0">
+                    <td className="px-4 py-2.5 font-mono text-[var(--text-secondary)]">{p.id}</td>
+                    <td className="px-4 py-2.5 font-medium text-[var(--text-primary)]">{p.title}</td>
+                    <td className="px-4 py-2.5 text-[var(--text-secondary)]">{p.track}</td>
+                    <td className="px-4 py-2.5">
+                      {tags.length > 0 ? (
+                        <div className="flex flex-wrap gap-1">
+                          {tags.map((t) => (
+                            <span
+                              key={t}
+                              className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 font-mono text-[10px] text-[var(--text-secondary)]"
+                            >
+                              {t}
+                            </span>
+                          ))}
+                        </div>
+                      ) : (
+                        <span className="text-[10px] text-[var(--text-muted)]">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      <DifficultyText difficulty={p.difficulty} />
+                    </td>
+                    <td className="px-4 py-2.5 text-[var(--text-secondary)] capitalize">
+                      {statuses[p.id] ?? 'attempted'}
+                    </td>
+                    <td className="px-4 py-2.5 text-right whitespace-nowrap space-x-2">
+                      <button
+                        type="button"
+                        onClick={() => onRetryProblem(p.id)}
+                        className="rounded bg-[var(--accent)] px-3 py-1 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
+                      >
+                        Retry (Hide Solution)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onRemoveFromQueue(p.id)}
+                        className="rounded border border-[var(--border-subtle)] p-1 text-[var(--text-muted)] hover:text-[var(--status-fail)] cursor-pointer"
+                        aria-label={`Remove ${p.id}`}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -305,6 +382,68 @@ export function ProgressView({
           </table>
         )}
       </div>
+
+      {/* Mistake Tags & Dialect Breakdown */}
+      {submissions.length > 0 && (
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 space-y-2">
+            <h2 className="text-xs font-semibold text-[var(--text-primary)]">Mistake Tags</h2>
+            <div className="flex flex-wrap gap-1.5">
+              {(() => {
+                const counts = new Map<string, number>();
+                for (const s of submissions) {
+                  for (const tag of s.mistakeTags ?? []) {
+                    counts.set(tag, (counts.get(tag) ?? 0) + 1);
+                  }
+                }
+                const entries = Array.from(counts.entries()).sort((a, b) => b[1] - a[1]);
+                if (entries.length === 0) {
+                  return <span className="text-xs text-[var(--text-muted)]">Tag failed runs inside the workspace to track recurring patterns.</span>;
+                }
+                return entries.map(([tag, cnt]) => (
+                  <span
+                    key={tag}
+                    className="rounded border border-[var(--diff-medium)]/40 bg-[var(--diff-medium)]/10 px-2 py-0.5 font-mono text-[11px] text-[var(--diff-medium)]"
+                  >
+                    {tag}: {cnt}
+                  </span>
+                ));
+              })()}
+            </div>
+          </div>
+          <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 space-y-2">
+            <h2 className="text-xs font-semibold text-[var(--text-primary)]">SQL Dialects &amp; Avg Solve Duration</h2>
+            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--text-secondary)]">
+              {(() => {
+                const dCounts = new Map<string, number>();
+                const durations: number[] = [];
+                for (const s of submissions) {
+                  if (s.dialect) dCounts.set(s.dialect, (dCounts.get(s.dialect) ?? 0) + 1);
+                  if (typeof s.durationSec === 'number' && s.durationSec > 0) durations.push(s.durationSec);
+                }
+                const avg = durations.length
+                  ? Math.round(durations.reduce((a, b) => a + b, 0) / durations.length)
+                  : 0;
+                return (
+                  <>
+                    {Array.from(dCounts.entries()).map(([d, c]) => (
+                      <span
+                        key={d}
+                        className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2 py-0.5 font-mono text-[11px] text-[var(--text-primary)]"
+                      >
+                        {d}: {c}
+                      </span>
+                    ))}
+                    <span className="font-mono text-[11px] text-[var(--accent)]">
+                      Avg Duration: {avg > 0 ? `${avg}s` : '—'}
+                    </span>
+                  </>
+                );
+              })()}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -629,6 +768,18 @@ export function SettingsView({
           >
             <RefreshCw className={`h-3.5 w-3.5 ${refreshingDiag ? 'animate-spin' : ''}`} />
             Refresh SW Status
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              void prewarmOfflineCache().then(async (res) => {
+                setMessage(res.message);
+                setDiagnostics(await collectOfflineDiagnostics());
+              });
+            }}
+            className="inline-flex items-center gap-1.5 rounded border border-[var(--accent)]/60 bg-[var(--accent)]/10 px-3 py-1.5 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)]/20 cursor-pointer"
+          >
+            Prewarm Offline Cache
           </button>
         </div>
 

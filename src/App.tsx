@@ -10,6 +10,7 @@ import {
   Cpu,
   Database,
   Flame,
+  FolderGit2,
   GitBranch,
   Home,
   Layers,
@@ -31,16 +32,24 @@ import {
   getDailySeniorDeProblem,
   getLocalDateKey,
 } from './data/index';
-import { DAILY_PLAN_DAYS, getDayPlan } from './data/dailyPlan';
+import {
+  SPRINT_30_DAYS,
+  getEffectiveSeniorDeIdForDay,
+  getNextSwappableSeniorDeId,
+  getSprintDay,
+  getSprintDayQueue,
+} from './data/sprint30';
 import {
   MockScoreRecord,
   PlanContext,
   PracticeState,
   ProblemStatus,
   RouteId,
+  SqlDialect,
   SubmissionRecord,
   UserSettings,
 } from './data/types';
+import { loadProblemDialect, saveProblemDialect } from './engines/sqlDialectTranspiler';
 import {
   createDefaultState,
   exportPracticeBackupJson,
@@ -70,7 +79,12 @@ import {
   SettingsView,
 } from './components/ProgressAndSettingsViews';
 import { SeniorDeView } from './components/SeniorDeView';
-import { OfflineErrorBoundary, OfflineIndicator } from './components/OfflineErrorBoundary';
+import { ProjectsCatalogView } from './components/ProjectsViews';
+import {
+  OfflineErrorBoundary,
+  OfflineIndicator,
+  SwUpdateBanner,
+} from './components/OfflineErrorBoundary';
 
 const NAV_ITEMS: { id: Exclude<RouteId, 'workspace'>; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'home', label: 'Home', icon: Home },
@@ -83,7 +97,8 @@ const NAV_ITEMS: { id: Exclude<RouteId, 'workspace'>; label: string; icon: React
   { id: 'dsa', label: 'DSA', icon: GitBranch },
   { id: 'pyspark', label: 'PySpark', icon: Cpu },
   { id: 'modeling', label: 'Data Modelling', icon: Layers },
-  { id: 'system-design', label: 'System Design', icon: Network },
+  { id: 'system-design', label: 'Architecture Design', icon: Network },
+  { id: 'projects', label: 'Projects', icon: FolderGit2 },
   { id: 'data-engineering', label: 'Data Engineering', icon: BookOpen },
   { id: 'company-questions', label: 'Company Questions', icon: Building2 },
   { id: 'mock-interviews', label: 'Mock Interviews', icon: Timer },
@@ -111,7 +126,7 @@ function readInitialWorkspaceFromUrlOrStorage(): {
     if (urlDay && urlQueue) {
       const dayNum = Number(urlDay);
       const queue = urlQueue.split(',').filter((id) => Boolean(PROBLEMS_BY_ID[id]));
-      if (Number.isInteger(dayNum) && dayNum >= 1 && dayNum <= DAILY_PLAN_DAYS.length && queue.length > 0) {
+      if (Number.isInteger(dayNum) && dayNum >= 1 && dayNum <= SPRINT_30_DAYS.length && queue.length > 0) {
         const problemId = urlProblem && PROBLEMS_BY_ID[urlProblem] ? urlProblem : queue[0];
         return {
           problemId,
@@ -187,6 +202,7 @@ export default function App() {
   const [retryMode, setRetryMode] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedCompany, setSelectedCompany] = useState<string>('All');
+  const [activeSqlDialect, setActiveSqlDialect] = useState<SqlDialect>('postgresql');
 
   useEffect(() => {
     void loadPracticeState().then((loaded) => {
@@ -233,6 +249,8 @@ export default function App() {
         : null;
     setPlanContext(resolvedPlanContext);
     setActiveProblemId(problemId);
+    const p = PROBLEMS_BY_ID[problemId];
+    setActiveSqlDialect(loadProblemDialect(problemId, p?.defaultDialect ?? 'postgresql'));
     setRetryMode(asRetry);
     setRoute('workspace');
     setMobileMenuOpen(false);
@@ -252,10 +270,18 @@ export default function App() {
     }));
   }
 
-  function handleCodeChange(problemId: string, newCode: string) {
+  function getDraftKey(problemId: string, dialect?: SqlDialect): string {
+    const p = PROBLEMS_BY_ID[problemId];
+    if (!p?.dialects || !dialect) return problemId;
+    const def = p.defaultDialect ?? 'postgresql';
+    return dialect === def ? problemId : `${problemId}::${dialect}`;
+  }
+
+  function handleCodeChange(problemId: string, newCode: string, dialect?: SqlDialect) {
+    const key = getDraftKey(problemId, dialect);
     updateState((prev) => ({
       ...prev,
-      drafts: { ...prev.drafts, [problemId]: newCode },
+      drafts: { ...prev.drafts, [key]: newCode },
     }));
   }
 
@@ -310,6 +336,14 @@ export default function App() {
       }
       return { ...prev, seniorDeSwapOffset: nextOffset };
     });
+  }
+
+  function handleSwapDaySeniorDe(day: number, currentSeniorId: string) {
+    const nextSeniorId = getNextSwappableSeniorDeId(currentSeniorId, day);
+    updateState((prev) => ({
+      ...prev,
+      seniorDeDaySwaps: { ...(prev.seniorDeDaySwaps ?? {}), [day]: nextSeniorId },
+    }));
   }
 
   function handleRecordSubmission(sub: Omit<SubmissionRecord, 'id' | 'createdAt'>, solved: boolean) {
@@ -431,15 +465,19 @@ export default function App() {
     setState(fresh);
   }
 
-  const activeDayPlan = getDayPlan(state.activeDay);
-  const activeDaySolved = activeDayPlan.slots.filter((s) => state.statuses[s.problemId] === 'solved').length;
+  const activeDayPlan = getSprintDay(state.activeDay);
+  const activeDayQueue = getSprintDayQueue(activeDayPlan, state.seniorDeDaySwaps);
+  const activeDaySolved = activeDayQueue.filter((id) => state.statuses[id] === 'solved').length;
 
   const todayKey = getLocalDateKey();
   const seniorDeSwapOffset = state.seniorDeSwapOffset ?? 0;
   const seniorDeCompletedDates = state.seniorDeCompletedDates ?? [];
   const todaySeniorDe = getDailySeniorDeProblem(todayKey, seniorDeSwapOffset);
+  const pairedTodaySeniorId = getEffectiveSeniorDeIdForDay(activeDayPlan, state.seniorDeDaySwaps);
   const seniorDeDailyDone =
-    seniorDeCompletedDates.includes(todayKey) || state.statuses[todaySeniorDe.id] === 'solved';
+    seniorDeCompletedDates.includes(todayKey) ||
+    state.statuses[todaySeniorDe.id] === 'solved' ||
+    state.statuses[pairedTodaySeniorId] === 'solved';
   const sidebarCollapsed = Boolean(state.sidebarCollapsed);
 
   const activeProblem = PROBLEMS_BY_ID[activeProblemId] ?? ALL_PROBLEMS[0];
@@ -513,7 +551,7 @@ export default function App() {
               </span>
               {!collapsed && item.id === 'today' && (
                 <span className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
-                  {activeDaySolved}/12
+                  {activeDaySolved}/8
                 </span>
               )}
               {!collapsed && item.id === 'senior-de' && (
@@ -536,7 +574,7 @@ export default function App() {
       </nav>
       {!collapsed && (
         <div className="border-t border-[var(--border-subtle)] px-4 py-2.5 text-[11px] text-[var(--text-muted)]">
-          {DAILY_PLAN_DAYS.length} Days · {ALL_PROBLEMS.length} Problems
+          {SPRINT_30_DAYS.length} Days · {ALL_PROBLEMS.length} Problems
         </div>
       )}
     </div>
@@ -554,7 +592,16 @@ export default function App() {
           <ProblemWorkspace
           key={activeProblem.id}
           problem={activeProblem}
-          code={state.drafts[activeProblem.id] ?? activeProblem.starterCode}
+          activeDialect={activeSqlDialect}
+          onDialectChange={(d) => {
+            saveProblemDialect(activeProblem.id, d);
+            setActiveSqlDialect(d);
+          }}
+          code={
+            state.drafts[getDraftKey(activeProblem.id, activeSqlDialect)] ??
+            activeProblem.dialects?.[activeSqlDialect]?.starterCode ??
+            activeProblem.starterCode
+          }
           status={state.statuses[activeProblem.id] ?? 'unattempted'}
           bookmarked={state.bookmarks.includes(activeProblem.id)}
           solutionUnlocked={state.solutionUnlocked.includes(activeProblem.id)}
@@ -584,11 +631,11 @@ export default function App() {
               : undefined
           }
           onNextDay={
-            isInActivePlan && planContext && planContext.day < DAILY_PLAN_DAYS.length
+            isInActivePlan && planContext && planContext.day < SPRINT_30_DAYS.length
               ? () => {
                   const nextDayNum = planContext.day + 1;
-                  const nextPlan = getDayPlan(nextDayNum);
-                  const nextQueue = nextPlan.slots.map((s) => s.problemId);
+                  const nextPlan = getSprintDay(nextDayNum);
+                  const nextQueue = getSprintDayQueue(nextPlan, state.seniorDeDaySwaps);
                   updateState((prev) => ({ ...prev, activeDay: nextDayNum }));
                   openProblem(nextQueue[0], false, { day: nextDayNum, queue: nextQueue });
                 }
@@ -602,12 +649,12 @@ export default function App() {
                 }
               : undefined
           }
-          onCodeChange={(val) => handleCodeChange(activeProblem.id, val)}
-          onSaveDraft={(val) => handleCodeChange(activeProblem.id, val)}
+          onCodeChange={(val) => handleCodeChange(activeProblem.id, val, activeSqlDialect)}
+          onSaveDraft={(val) => handleCodeChange(activeProblem.id, val, activeSqlDialect)}
           onResetDraft={() =>
             updateState((prev) => {
               const nextDrafts = { ...prev.drafts };
-              delete nextDrafts[activeProblem.id];
+              delete nextDrafts[getDraftKey(activeProblem.id, activeSqlDialect)];
               return { ...prev, drafts: nextDrafts };
             })
           }
@@ -626,6 +673,7 @@ export default function App() {
           />
         </OfflineErrorBoundary>
         <OfflineIndicator />
+        <SwUpdateBanner />
       </div>
     );
   }
@@ -683,15 +731,14 @@ export default function App() {
             <button
               type="button"
               onClick={() => {
-                const queue = activeDayPlan.slots.map((s) => s.problemId);
                 const nextId =
-                  activeDayPlan.slots.find((s) => state.statuses[s.problemId] !== 'solved')?.problemId ??
-                  queue[0];
-                openProblem(nextId, false, { day: activeDayPlan.day, queue });
+                  activeDayQueue.find((id) => state.statuses[id] !== 'solved') ??
+                  activeDayQueue[0];
+                openProblem(nextId, false, { day: activeDayPlan.day, queue: activeDayQueue });
               }}
               className="rounded bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Day {state.activeDay} · {activeDaySolved}/12
+              Day {state.activeDay} · {activeDaySolved}/8
             </button>
           </div>
         </header>
@@ -711,6 +758,7 @@ export default function App() {
                 revisionQueue={state.revisionQueue}
                 submissions={state.submissions}
                 activityTimestamps={state.activityTimestamps}
+                seniorDeDaySwaps={state.seniorDeDaySwaps}
                 onNavigate={navigate}
                 onOpenProblem={(id, ctx) => openProblem(id, false, ctx ?? null)}
                 onSelectDay={(day) => updateState((prev) => ({ ...prev, activeDay: day }))}
@@ -729,6 +777,7 @@ export default function App() {
                   problems={ALL_PROBLEMS}
                   statuses={state.statuses}
                   bookmarks={state.bookmarks}
+                  revisionQueue={state.revisionQueue}
                   onOpenProblem={(id) => openProblem(id, false, null)}
                   onToggleBookmark={handleToggleBookmark}
                   showSourceTag
@@ -742,16 +791,20 @@ export default function App() {
                 statuses={state.statuses}
                 bookmarks={state.bookmarks}
                 updatedAt={state.updatedAt}
+                seniorDeDaySwaps={state.seniorDeDaySwaps}
                 onSelectDay={(day) => updateState((prev) => ({ ...prev, activeDay: day }))}
                 onSetStatus={handleSetStatus}
+                onSwapDaySeniorDe={handleSwapDaySeniorDe}
                 onOpenProblem={(id, ctx) => openProblem(id, false, ctx ?? null)}
                 onToggleBookmark={handleToggleBookmark}
+                onOpenProjects={() => navigate('projects')}
               />
             )}
 
             {route === 'study-plans' && (
               <StudyPlansView
                 statuses={state.statuses}
+                seniorDeDaySwaps={state.seniorDeDaySwaps}
                 onSelectDay={(day) => updateState((prev) => ({ ...prev, activeDay: day }))}
                 onNavigate={navigate}
                 onOpenProblem={(id, ctx) => openProblem(id, false, ctx ?? null)}
@@ -782,6 +835,7 @@ export default function App() {
                   problems={PROBLEMS_BY_TRACK.SQL}
                   statuses={state.statuses}
                   bookmarks={state.bookmarks}
+                  revisionQueue={state.revisionQueue}
                   fixedTrack="SQL"
                   onOpenProblem={(id) => openProblem(id)}
                   onToggleBookmark={handleToggleBookmark}
@@ -801,6 +855,7 @@ export default function App() {
                   problems={PROBLEMS_BY_TRACK.Python}
                   statuses={state.statuses}
                   bookmarks={state.bookmarks}
+                  revisionQueue={state.revisionQueue}
                   fixedTrack="Python"
                   onOpenProblem={(id) => openProblem(id)}
                   onToggleBookmark={handleToggleBookmark}
@@ -827,6 +882,7 @@ export default function App() {
                   problems={PROBLEMS_BY_TRACK.PySpark}
                   statuses={state.statuses}
                   bookmarks={state.bookmarks}
+                  revisionQueue={state.revisionQueue}
                   fixedTrack="PySpark"
                   onOpenProblem={(id) => openProblem(id)}
                   onToggleBookmark={handleToggleBookmark}
@@ -839,13 +895,14 @@ export default function App() {
                 <div>
                   <h1 className="text-lg font-semibold text-[var(--text-primary)]">Data Modelling</h1>
                   <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                    20 dimensional, SCD2, Data Vault, and ledger scenarios with rubric self-eval, DDL editor, and ER diagrams.
+                    {PROBLEMS_BY_TRACK['Data Modelling'].length} dimensional, SCD2, Data Vault, and ledger scenarios with rubric self-eval, DDL editor, and ER diagrams.
                   </p>
                 </div>
                 <ProblemTable
                   problems={PROBLEMS_BY_TRACK['Data Modelling']}
                   statuses={state.statuses}
                   bookmarks={state.bookmarks}
+                  revisionQueue={state.revisionQueue}
                   fixedTrack="Data Modelling"
                   onOpenProblem={(id) => openProblem(id)}
                   onToggleBookmark={handleToggleBookmark}
@@ -858,18 +915,39 @@ export default function App() {
                 <div>
                   <h1 className="text-lg font-semibold text-[var(--text-primary)]">System Design</h1>
                   <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                    20 high-scale Data Engineering architecture designs scored with the 13-point checklist and reference diagrams.
+                    {PROBLEMS_BY_TRACK['System Design'].length} high-scale Data Engineering architecture designs scored with the 13-point checklist and reference diagrams.
                   </p>
                 </div>
                 <ProblemTable
                   problems={PROBLEMS_BY_TRACK['System Design']}
                   statuses={state.statuses}
                   bookmarks={state.bookmarks}
+                  revisionQueue={state.revisionQueue}
                   fixedTrack="System Design"
                   onOpenProblem={(id) => openProblem(id)}
                   onToggleBookmark={handleToggleBookmark}
                 />
               </div>
+            )}
+
+            {route === 'projects' && (
+              <ProjectsCatalogView
+                projectTaskChecks={state.projectTaskChecks ?? {}}
+                onToggleTask={(projectId, taskIndex) =>
+                  updateState((prev) => {
+                    const existing = prev.projectTaskChecks ?? {};
+                    const projMap = { ...(existing[projectId] ?? {}) };
+                    projMap[taskIndex] = !projMap[taskIndex];
+                    return {
+                      ...prev,
+                      projectTaskChecks: { ...existing, [projectId]: projMap },
+                      activityTimestamps: projMap[taskIndex]
+                        ? [...prev.activityTimestamps, new Date().toISOString()].slice(-1000)
+                        : prev.activityTimestamps,
+                    };
+                  })
+                }
+              />
             )}
 
             {route === 'data-engineering' && (
@@ -918,6 +996,7 @@ export default function App() {
                   problems={companyFilteredProblems}
                   statuses={state.statuses}
                   bookmarks={state.bookmarks}
+                  revisionQueue={state.revisionQueue}
                   fixedCompany={selectedCompany === 'All' ? undefined : selectedCompany}
                   showSourceTag
                   onOpenProblem={(id) => openProblem(id)}
@@ -946,6 +1025,7 @@ export default function App() {
                   problems={bookmarkedProblems}
                   statuses={state.statuses}
                   bookmarks={state.bookmarks}
+                  revisionQueue={state.revisionQueue}
                   onOpenProblem={(id) => openProblem(id)}
                   onToggleBookmark={handleToggleBookmark}
                 />
@@ -956,6 +1036,7 @@ export default function App() {
               <RevisionView
                 revisionQueue={state.revisionQueue}
                 statuses={state.statuses}
+                submissions={state.submissions}
                 onRetryProblem={(id) => openProblem(id, true)}
                 onRemoveFromQueue={(id) =>
                   updateState((prev) => ({
@@ -989,6 +1070,7 @@ export default function App() {
         </main>
       </div>
       <OfflineIndicator />
+      <SwUpdateBanner />
     </div>
   );
 }

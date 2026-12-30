@@ -22,6 +22,7 @@ import { SQL_SEED_TABLE_ROWS, SQL_TEST_CASE_SNAPSHOTS } from './sqlFixtureSnapsh
 import { PY_DSA_FIXTURE_SNAPSHOTS } from './pyDsaFixtureSnapshots';
 import { getPySparkFixtures } from './pysparkFixtures';
 import { validateCodingFixtures } from './fixtureValidator';
+import { buildDialectConfigsForSqlProblem } from '../engines/sqlDialectTranspiler';
 import {
   PREPARE_SH_DEVOPS_PROBLEMS,
   PREPARE_SH_DSA_PROBLEMS,
@@ -48,7 +49,7 @@ function hydrateSeniorDeProblem(p: Problem): Problem {
         ? `${firstTc.expectedColumns.join(' | ')} (${firstTc.expectedRowsOrValue.length} row${firstTc.expectedRowsOrValue.length === 1 ? '' : 's'})`
         : 'See structured output table below.';
     const tableNames = sqlDef.datasets.map((d) => d.name);
-    return {
+    const baseSdeSql: Problem = {
       ...p,
       sqlTables: tableNames,
       sqlOrderMatters: sqlDef.orderSensitive,
@@ -63,6 +64,12 @@ function hydrateSeniorDeProblem(p: Problem): Problem {
           output: exampleOutput,
         },
       ],
+    };
+    const dialectMeta = buildDialectConfigsForSqlProblem(baseSdeSql);
+    return {
+      ...baseSdeSql,
+      defaultDialect: dialectMeta.defaultDialect,
+      dialects: dialectMeta.dialects,
     };
   }
 
@@ -177,7 +184,7 @@ function hydrateSqlProblem(p: Problem): Problem {
     .filter(Boolean)
     .join('\n');
 
-  return {
+  const baseSql: Problem = {
     ...p,
     starterCode: cleanStarter,
     datasets,
@@ -188,6 +195,12 @@ function hydrateSqlProblem(p: Problem): Problem {
         output: exampleOutput,
       },
     ],
+  };
+  const dialectMeta = buildDialectConfigsForSqlProblem(baseSql);
+  return {
+    ...baseSql,
+    defaultDialect: dialectMeta.defaultDialect,
+    dialects: dialectMeta.dialects,
   };
 }
 
@@ -246,9 +259,31 @@ function hydratePySparkProblem(p: Problem): Problem {
   };
 }
 
+function attachSqlDialects(p: Problem): Problem {
+  const dialectMeta = buildDialectConfigsForSqlProblem(p);
+  return {
+    ...p,
+    defaultDialect: p.defaultDialect ?? dialectMeta.defaultDialect,
+    dialects: p.dialects ?? dialectMeta.dialects,
+  };
+}
+
+// Deterministically select 30 unique Senior DE problems (5 from each of the 6 rounds)
+// so every 6-day cycle rotates through SQL, PySpark, Python/DSA, Modeling, System Design, and AI/ML & Behavioral.
+export const SPRINT_30_SENIOR_DE_IDS: string[] = Array.from({ length: 30 }, (_, idx) => {
+  const roundIdx = idx % 6; // 0..5 -> 15 items per round (SDE-001..015, 016..030, ...)
+  const pickInRound = Math.floor(idx / 6); // 0..4
+  const sdeNum = roundIdx * 15 + pickInRound + 1;
+  return `SDE-${String(sdeNum).padStart(3, '0')}`;
+});
+
+const SPRINT_DAY_BY_SDE_ID = new Map<string, number>(
+  SPRINT_30_SENIOR_DE_IDS.map((id, idx) => [id, idx + 1])
+);
+
 export const SQL_PROBLEMS: Problem[] = [
   ...RAW_SQL_PROBLEMS.map(hydrateSqlProblem),
-  ...PREPARE_SH_SQL_PROBLEMS,
+  ...PREPARE_SH_SQL_PROBLEMS.map(attachSqlDialects),
 ];
 export const PYTHON_PROBLEMS: Problem[] = [
   ...RAW_PYTHON_PROBLEMS.map(hydratePyDsaProblem),
@@ -264,11 +299,15 @@ export const PYSPARK_PROBLEMS: Problem[] = [
 ];
 export const ALL_DE_SCENARIOS: Problem[] = [
   ...DE_SCENARIOS,
-  ...PREPARE_SH_SNOWFLAKE_PROBLEMS,
+  ...PREPARE_SH_SNOWFLAKE_PROBLEMS.map(attachSqlDialects),
   ...PREPARE_SH_GIT_PROBLEMS,
   ...PREPARE_SH_DEVOPS_PROBLEMS,
 ];
-export const SENIOR_DE_PROBLEMS: Problem[] = RAW_SENIOR_DE_PROBLEMS.map(hydrateSeniorDeProblem);
+export const SENIOR_DE_PROBLEMS: Problem[] = RAW_SENIOR_DE_PROBLEMS.map((p) => {
+  const hydrated = hydrateSeniorDeProblem(p);
+  const sprintDay = SPRINT_DAY_BY_SDE_ID.get(hydrated.id);
+  return sprintDay ? { ...hydrated, sprintDay } : hydrated;
+});
 
 export {
   NEETCODE_12_TOPICS,

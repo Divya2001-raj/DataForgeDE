@@ -593,10 +593,7 @@ export const PREPARE_SH_PYSPARK_PROBLEMS: Problem[] = SPARK_SPECS.map((s) => ({
   origin: 'prepare.sh',
   prepareSection: 'PySpark',
   prompt: s.prompt,
-  constraints: [
-    'Validated locally via PySpark Logical Simulator (local validation).',
-    'Prefer native pyspark.sql.functions over Python UDFs.',
-  ],
+  constraints: [],
   examples: [
     {
       input: s.cols.map((c) => `${c.name}:${c.type}`).join(', '),

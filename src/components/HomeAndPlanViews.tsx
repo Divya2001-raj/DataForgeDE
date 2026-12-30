@@ -1,13 +1,28 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, CheckCircle2, CloudCheck, Play } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Clock, CloudCheck, FolderGit2, Moon, Play, RefreshCw, Sun } from 'lucide-react';
 import {
   ALL_PROBLEMS,
   NEETCODE_12_TOPICS,
   PROBLEMS_BY_ID,
   PROBLEMS_BY_TRACK,
 } from '../data/index';
-import { DAILY_PLAN_DAYS, DAILY_PLAN_INTEGRITY, getDayPlan } from '../data/dailyPlan';
-import { PlanContext, ProblemStatus, RouteId, SubmissionRecord, TrackId } from '../data/types';
+import { PROJECTS_BY_ID } from '../data/projects';
+import {
+  SPRINT_30_DAYS,
+  SPRINT_30_INTEGRITY,
+  getEffectiveSeniorDeIdForDay,
+  getSprintDay,
+  getSprintDayQueue,
+} from '../data/sprint30';
+import {
+  PlanContext,
+  ProblemStatus,
+  RouteId,
+  SPRINT_SLOT_LABELS,
+  SubmissionRecord,
+  TrackId,
+} from '../data/types';
+import { CompanyLogoRow } from './CompanyLogo';
 import { BookmarkButton, DifficultyText, StatusIcon } from './shared';
 
 export function HomeView({
@@ -17,6 +32,7 @@ export function HomeView({
   revisionQueue,
   submissions,
   activityTimestamps,
+  seniorDeDaySwaps,
   onNavigate,
   onOpenProblem,
   onSelectDay,
@@ -27,19 +43,23 @@ export function HomeView({
   revisionQueue: string[];
   submissions: SubmissionRecord[];
   activityTimestamps: string[];
+  seniorDeDaySwaps?: Record<number, string>;
   onNavigate: (route: RouteId) => void;
   onOpenProblem: (id: string, planContext?: PlanContext | null) => void;
   onSelectDay: (day: number) => void;
 }) {
-  const dayPlan = getDayPlan(activeDay);
-  const daySolved = dayPlan.slots.filter((s) => statuses[s.problemId] === 'solved').length;
+  const dayPlan = getSprintDay(activeDay);
+  const dayQueue = useMemo(
+    () => getSprintDayQueue(dayPlan, seniorDeDaySwaps),
+    [dayPlan, seniorDeDaySwaps]
+  );
+  const daySolved = dayQueue.filter((id) => statuses[id] === 'solved').length;
   const totalSolved = useMemo(
     () => ALL_PROBLEMS.filter((p) => statuses[p.id] === 'solved').length,
     [statuses]
   );
 
-  const nextSlot =
-    dayPlan.slots.find((s) => statuses[s.problemId] !== 'solved') ?? dayPlan.slots[0];
+  const nextId = dayQueue.find((id) => statuses[id] !== 'solved') ?? dayQueue[0];
 
   const tracks: TrackId[] = [
     'SQL',
@@ -81,7 +101,6 @@ export function HomeView({
     return list;
   }, [activityTimestamps]);
 
-  // Recently attempted (deduplicated from submissions)
   const recentlyAttempted = useMemo(() => {
     const seen = new Set<string>();
     const out: { id: string; status: SubmissionRecord['status']; createdAt: string }[] = [];
@@ -105,7 +124,6 @@ export function HomeView({
     [revisionQueue]
   );
 
-  // Weakest topics: lowest solved % among topics with >= 3 problems (prioritizing attempted/failed)
   const weakestTopics = useMemo(() => {
     const stats = new Map<string, { topic: string; track: TrackId; total: number; solved: number; attempted: number }>();
     for (const p of ALL_PROBLEMS) {
@@ -136,7 +154,7 @@ export function HomeView({
         <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="space-y-1.5">
             <div className="text-xs text-[var(--text-secondary)]">
-              Day {dayPlan.day} of 12 · {dayPlan.phase}
+              Day {dayPlan.day} of 30 · {dayPlan.phase}
             </div>
             <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">
               {dayPlan.title}
@@ -149,22 +167,22 @@ export function HomeView({
             <button
               type="button"
               onClick={() =>
-                onOpenProblem(nextSlot.problemId, {
+                onOpenProblem(nextId, {
                   day: dayPlan.day,
-                  queue: dayPlan.slots.map((s) => s.problemId),
+                  queue: dayQueue,
                 })
               }
               className="inline-flex items-center gap-1.5 rounded bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] whitespace-nowrap cursor-pointer"
             >
               <Play className="h-3.5 w-3.5" />
-              Continue {nextSlot.problemId}
+              Continue {nextId}
             </button>
             <button
               type="button"
               onClick={() => onNavigate('today')}
               className="inline-flex items-center gap-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-panel-hover)] whitespace-nowrap cursor-pointer"
             >
-              Today&apos;s Practice ({daySolved} / 12)
+              Today&apos;s Practice ({daySolved} / 8)
             </button>
           </div>
         </div>
@@ -172,7 +190,7 @@ export function HomeView({
         <div className="mt-4 h-1.5 w-full overflow-hidden rounded bg-[var(--bg-canvas)]">
           <div
             className="h-full bg-[var(--accent)] transition-all"
-            style={{ width: `${Math.round((daySolved / 12) * 100)}%` }}
+            style={{ width: `${Math.round((daySolved / 8) * 100)}%` }}
           />
         </div>
       </div>
@@ -182,9 +200,9 @@ export function HomeView({
         <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
           <div className="text-xs text-[var(--text-secondary)]">Today&apos;s Progress</div>
           <div className="mt-1 text-2xl font-semibold text-[var(--text-primary)] tabular-nums">
-            {daySolved} / 12
+            {daySolved} / 8
           </div>
-          <div className="mt-1 text-[11px] text-[var(--text-muted)]">Day {activeDay} active</div>
+          <div className="mt-1 text-[11px] text-[var(--text-muted)]">Day {activeDay} of 30 active</div>
         </div>
         <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
           <div className="text-xs text-[var(--text-secondary)]">Total Solved</div>
@@ -192,7 +210,7 @@ export function HomeView({
             {totalSolved} / {ALL_PROBLEMS.length}
           </div>
           <div className="mt-1 text-[11px] text-[var(--text-muted)]">
-            {DAILY_PLAN_INTEGRITY.uniqueIdCount} daily plan IDs verified
+            {SPRINT_30_INTEGRITY.totalItems} sprint slots ({SPRINT_30_INTEGRITY.uniqueCoreCount}+{SPRINT_30_INTEGRITY.uniqueSeniorDeCount})
           </div>
         </div>
         <button
@@ -253,7 +271,7 @@ export function HomeView({
         </div>
       </div>
 
-      {/* 4 Focus Widgets: Recently Attempted, Bookmarks, Needs Revision, Weakest Topics */}
+      {/* 4 Focus Widgets */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 space-y-2.5">
           <div className="flex items-center justify-between text-xs">
@@ -394,7 +412,7 @@ export function HomeView({
         </div>
       </div>
 
-      {/* Track Mastery Grid (8 tracks) */}
+      {/* Track Mastery Grid */}
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="text-sm font-semibold text-[var(--text-primary)]">Interview Tracks</h2>
@@ -434,12 +452,22 @@ export function HomeView({
         </div>
       </div>
 
-      {/* Quick 12-Day Selector */}
+      {/* Quick 30-Day Sprint Switcher */}
       <div className="space-y-3">
-        <h2 className="text-sm font-semibold text-[var(--text-primary)]">12-Day Practice Switcher (All Unlocked)</h2>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
-          {DAILY_PLAN_DAYS.map((d) => {
-            const done = d.slots.filter((s) => statuses[s.problemId] === 'solved').length;
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">30-Day Sprint Switcher (All Unlocked)</h2>
+          <button
+            type="button"
+            onClick={() => onNavigate('study-plans')}
+            className="text-xs text-[var(--accent)] hover:underline cursor-pointer"
+          >
+            Full 30-Day Plan →
+          </button>
+        </div>
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-6 lg:grid-cols-10">
+          {SPRINT_30_DAYS.map((d) => {
+            const q = getSprintDayQueue(d, seniorDeDaySwaps);
+            const done = q.filter((id) => statuses[id] === 'solved').length;
             const isActive = d.day === activeDay;
             return (
               <button
@@ -449,19 +477,22 @@ export function HomeView({
                   onSelectDay(d.day);
                   onNavigate('today');
                 }}
-                className={`rounded-md border p-2.5 text-left transition-colors cursor-pointer ${
+                className={`rounded-md border px-2 py-2 text-left transition-colors cursor-pointer ${
                   isActive
                     ? 'border-[var(--accent)] bg-[var(--accent)]/10'
                     : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:bg-[var(--bg-panel-hover)]'
                 }`}
               >
-                <div className="flex items-center justify-between text-xs font-medium">
-                  <span className="text-[var(--text-primary)] tabular-nums">Day {d.day}</span>
-                  <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
-                    {done}/12
+                <div className="flex items-center justify-between text-[11px] font-medium">
+                  <span className="text-[var(--text-primary)] tabular-nums">D{d.day}</span>
+                  <span
+                    className={`font-mono text-[10px] tabular-nums ${
+                      done === 8 ? 'text-[var(--status-pass)]' : 'text-[var(--text-secondary)]'
+                    }`}
+                  >
+                    {done}/8
                   </span>
                 </div>
-                <div className="mt-1 truncate text-[11px] text-[var(--text-muted)]">{d.title}</div>
               </button>
             );
           })}
@@ -476,35 +507,78 @@ export function TodayPracticeView({
   statuses,
   bookmarks,
   updatedAt,
+  seniorDeDaySwaps,
   onSelectDay,
   onSetStatus,
+  onSwapDaySeniorDe,
   onOpenProblem,
   onToggleBookmark,
+  onOpenProjects,
 }: {
   activeDay: number;
   statuses: Record<string, ProblemStatus>;
   bookmarks: string[];
   updatedAt: string;
+  seniorDeDaySwaps?: Record<number, string>;
   onSelectDay: (day: number) => void;
   onSetStatus: (id: string, status: ProblemStatus) => void;
+  onSwapDaySeniorDe: (day: number, currentSeniorId: string) => void;
   onOpenProblem: (id: string, planContext?: PlanContext | null) => void;
   onToggleBookmark: (id: string) => void;
+  onOpenProjects?: () => void;
 }) {
-  const dayPlan = getDayPlan(activeDay);
-  const dayPlanQueue = useMemo(() => dayPlan.slots.map((s) => s.problemId), [dayPlan]);
-  const doneCount = dayPlan.slots.filter((s) => statuses[s.problemId] === 'solved').length;
+  const [pacingMode, setPacingMode] = useState<'quick' | 'deep'>('deep');
+  const dayPlan = getSprintDay(activeDay);
+  const pairedSeniorId = getEffectiveSeniorDeIdForDay(dayPlan, seniorDeDaySwaps);
+  const dayQueue = useMemo(
+    () => getSprintDayQueue(dayPlan, seniorDeDaySwaps),
+    [dayPlan, seniorDeDaySwaps]
+  );
+  const doneCount = dayQueue.filter((id) => statuses[id] === 'solved').length;
   const bookmarkSet = useMemo(() => new Set(bookmarks), [bookmarks]);
+  const isSwapped = Boolean(
+    seniorDeDaySwaps?.[dayPlan.day] &&
+      seniorDeDaySwaps[dayPlan.day] !== dayPlan.seniorDeProblemId
+  );
 
-  // NeetCode-style grouping by Track preserving day slot order
-  const groupedSlots = useMemo(() => {
-    const map = new Map<TrackId, typeof dayPlan.slots>();
-    for (const slot of dayPlan.slots) {
-      const list = map.get(slot.track) ?? [];
-      list.push(slot);
-      map.set(slot.track, list);
+  const milestoneProject = dayPlan.projectMilestone
+    ? PROJECTS_BY_ID[dayPlan.projectMilestone.projectId]
+    : undefined;
+  const milestoneTask = milestoneProject?.tasks.find(
+    (t) => t.index === dayPlan.projectMilestone?.taskIndex
+  );
+
+  const estMinutesForSlot = (idx: number, diff: 'Easy' | 'Medium' | 'Hard') => {
+    if (pacingMode === 'quick') {
+      const quickBase = [10, 8, 8, 10, 8, 8, 6, 10];
+      return quickBase[idx] ?? 8;
     }
-    return Array.from(map.entries());
-  }, [dayPlan]);
+    const base = [18, 15, 18, 20, 20, 22, 15, 22];
+    const bump = diff === 'Hard' ? 6 : diff === 'Medium' ? 2 : 0;
+    return (base[idx] ?? 18) + bump;
+  };
+
+  const blocks = [
+    {
+      id: 'morning',
+      title: 'Morning Block — Coding',
+      subtitle: 'SQL, Python, PySpark & DSA execution practice',
+      icon: Sun,
+      indices: [0, 1, 2, 3],
+    },
+    {
+      id: 'evening',
+      title: 'Evening Block — Design & Senior DE',
+      subtitle: 'Data Modelling, Architecture Design, DE Topic / Project & Senior DE (3+ YOE)',
+      icon: Moon,
+      indices: [4, 5, 6, 7],
+    },
+  ];
+
+  const totalEstMinutes = dayQueue.reduce((sum, id, idx) => {
+    const p = PROBLEMS_BY_ID[id];
+    return sum + estMinutesForSlot(idx, p?.difficulty ?? 'Medium');
+  }, 0);
 
   return (
     <div className="space-y-5">
@@ -512,140 +586,291 @@ export function TodayPracticeView({
         <div>
           <div className="text-xs text-[var(--text-secondary)]">{dayPlan.phase}</div>
           <h1 className="text-lg font-semibold text-[var(--text-primary)]">
-            Day {dayPlan.day}: {dayPlan.title}
+            Day {dayPlan.day} of 30: {dayPlan.title}
           </h1>
           <p className="mt-1 text-xs text-[var(--text-secondary)]">{dayPlan.focus}</p>
         </div>
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Quick Mode / Deep Mode Toggle */}
+          <div className="inline-flex rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-0.5 text-[11px]">
+            <button
+              type="button"
+              onClick={() => setPacingMode('quick')}
+              className={`rounded px-2 py-1 font-medium cursor-pointer ${
+                pacingMode === 'quick'
+                  ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              Quick Mode
+            </button>
+            <button
+              type="button"
+              onClick={() => setPacingMode('deep')}
+              className={`rounded px-2 py-1 font-medium cursor-pointer ${
+                pacingMode === 'deep'
+                  ? 'bg-[var(--accent)] text-[var(--accent-ink)]'
+                  : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+              }`}
+            >
+              Deep Mode
+            </button>
+          </div>
+          <span className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-1 text-[11px] tabular-nums text-[var(--text-secondary)]">
+            <Clock className="h-3.5 w-3.5 text-[var(--accent)]" />
+            ~{totalEstMinutes}m
+          </span>
           <span className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2.5 py-1 text-[11px] text-[var(--text-secondary)]">
             <CloudCheck className="h-3.5 w-3.5 text-[var(--status-pass)]" />
             Autosaved · {new Date(updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
           </span>
           <div className="text-sm font-semibold text-[var(--accent)] tabular-nums">
-            Today&apos;s Progress: {doneCount} / 12
+            Today&apos;s Progress: {doneCount} / 8
           </div>
         </div>
       </div>
 
-      {/* Day Pills (All Unlocked) */}
-      <div className="flex flex-wrap gap-1.5">
-        {DAILY_PLAN_DAYS.map((d) => {
-          const solved = d.slots.filter((s) => statuses[s.problemId] === 'solved').length;
+      {/* Compact Day Selector (1..30) */}
+      <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        {SPRINT_30_DAYS.map((d) => {
+          const q = getSprintDayQueue(d, seniorDeDaySwaps);
+          const solved = q.filter((id) => statuses[id] === 'solved').length;
           return (
             <button
               key={d.day}
               type="button"
               onClick={() => onSelectDay(d.day)}
-              className={`rounded border px-3 py-1.5 text-xs font-medium tabular-nums transition-colors cursor-pointer ${
+              className={`shrink-0 rounded border px-2.5 py-1 text-xs font-medium tabular-nums transition-colors cursor-pointer ${
                 d.day === activeDay
                   ? 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)]'
                   : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
-              Day {d.day} · {solved}/12
+              D{d.day} · {solved}/8
             </button>
           );
         })}
       </div>
 
-      {/* NeetCode-Style Grouped 12 Unique Assignments */}
-      <div className="space-y-3">
-        {groupedSlots.map(([track, slots]) => {
-          const trackSolved = slots.filter((s) => statuses[s.problemId] === 'solved').length;
-          return (
-            <div
-              key={track}
-              className="overflow-x-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)]"
-            >
-              <div className="flex items-center justify-between border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-3.5 py-2 text-xs">
-                <span className="font-semibold text-[var(--text-primary)]">{track}</span>
-                <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
-                  {trackSolved} / {slots.length}
+      {/* Queue Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-4 py-2.5 text-xs">
+        <div className="text-[var(--text-secondary)]">
+          <span className="font-semibold text-[var(--text-primary)]">
+            {pacingMode === 'quick' ? 'Quick Mode (~1 hr):' : 'Deep Mode (~2.5 hr):'}
+          </span>{' '}
+          {pacingMode === 'quick'
+            ? 'Core logic, edge cases & outline-level architecture pass.'
+            : 'Full SQL/code runs, rubric scoring, DDL/diagram walkthrough & Senior DE follow-ups.'}
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => onSwapDaySeniorDe(dayPlan.day, pairedSeniorId)}
+            className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] cursor-pointer"
+          >
+            <RefreshCw className="h-3 w-3" />
+            Swap Paired Senior DE
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const nextId = dayQueue.find((id) => statuses[id] !== 'solved') ?? dayQueue[0];
+              onOpenProblem(nextId, { day: dayPlan.day, queue: dayQueue });
+            }}
+            className="inline-flex items-center gap-1 rounded bg-[var(--accent)] px-3 py-1 text-[11px] font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
+          >
+            <Play className="h-3 w-3" />
+            Launch Queue
+          </button>
+        </div>
+      </div>
+
+      {/* Morning & Evening Blocks */}
+      {blocks.map((block) => {
+        const Icon = block.icon;
+        const blockDone = block.indices.filter((i) => statuses[dayQueue[i]] === 'solved').length;
+        const blockMins = block.indices.reduce((sum, i) => {
+          const p = PROBLEMS_BY_ID[dayQueue[i]];
+          return sum + estMinutesForSlot(i, p?.difficulty ?? 'Medium');
+        }, 0);
+        return (
+          <div
+            key={block.id}
+            className="overflow-x-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)]"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-4 py-2.5 text-xs">
+              <div className="flex items-center gap-2">
+                <Icon className="h-4 w-4 text-[var(--accent)]" />
+                <div>
+                  <span className="font-semibold text-[var(--text-primary)]">{block.title}</span>
+                  <span className="ml-2 hidden text-[11px] text-[var(--text-muted)] sm:inline">
+                    {block.subtitle}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 tabular-nums text-[11px]">
+                <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0.5 text-[var(--text-secondary)]">
+                  ~{blockMins}m
+                </span>
+                <span className="font-semibold text-[var(--text-primary)]">
+                  {blockDone} / 4
                 </span>
               </div>
-              <table className="w-full border-collapse text-left text-xs">
-                <tbody>
-                  {slots.map((slot) => {
-                    const p = PROBLEMS_BY_ID[slot.problemId];
-                    if (!p) return null;
-                    const st = statuses[p.id] ?? 'unattempted';
-                    return (
-                      <tr
-                        key={slot.problemId}
-                        onClick={() =>
-                          onOpenProblem(p.id, {
-                            day: dayPlan.day,
-                            queue: dayPlanQueue,
-                          })
-                        }
-                        className="border-b border-[var(--border-subtle)]/70 last:border-b-0 hover:bg-[var(--bg-panel-hover)] cursor-pointer"
-                      >
-                        <td className="w-10 px-3 py-2.5">
-                          <StatusIcon status={st} />
-                        </td>
-                        <td className="w-24 px-3 py-2.5 font-mono text-[var(--text-secondary)] whitespace-nowrap">
-                          {p.id}
-                        </td>
-                        <td className="px-3 py-2.5 font-medium text-[var(--text-primary)]">
-                          {p.title}
-                        </td>
-                        <td className="w-20 px-3 py-2.5 whitespace-nowrap">
-                          <DifficultyText difficulty={p.difficulty} />
-                        </td>
-                        <td
-                          className="w-36 px-3 py-2.5"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <select
-                            value={st}
-                            onChange={(e) => onSetStatus(p.id, e.target.value as ProblemStatus)}
-                            aria-label={`Status for ${p.id}`}
-                            className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1 text-[11px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none cursor-pointer"
-                          >
-                            <option value="unattempted">Unattempted</option>
-                            <option value="attempted">Attempted</option>
-                            <option value="solved">Solved</option>
-                          </select>
-                        </td>
-                        <td
-                          className="w-12 px-3 py-2.5 text-right"
-                          onClick={(e) => e.stopPropagation()}
-                        >
-                          <BookmarkButton
-                            active={bookmarkSet.has(p.id)}
-                            onToggle={(e) => {
-                              e.stopPropagation();
-                              onToggleBookmark(p.id);
-                            }}
-                          />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
             </div>
-          );
-        })}
-      </div>
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)]/50 text-[var(--text-secondary)]">
+                  <th className="w-10 px-3 py-2 font-medium">St</th>
+                  <th className="w-36 px-3 py-2 font-medium">Slot</th>
+                  <th className="w-24 px-3 py-2 font-medium">ID</th>
+                  <th className="px-3 py-2 font-medium">Problem & Companies</th>
+                  <th className="w-16 px-3 py-2 font-medium">Est.</th>
+                  <th className="w-20 px-3 py-2 font-medium">Diff</th>
+                  <th className="w-32 px-3 py-2 font-medium">Status</th>
+                  <th className="w-12 px-3 py-2 text-right font-medium">Save</th>
+                </tr>
+              </thead>
+              <tbody>
+                {block.indices.map((idx) => {
+                  const slotMeta = SPRINT_SLOT_LABELS[idx];
+                  const id = dayQueue[idx];
+                  const p = PROBLEMS_BY_ID[id];
+                  if (!p) return null;
+                  const st = statuses[p.id] ?? 'unattempted';
+                  const isSeniorSlot = slotMeta.key === 'seniorDeProblemId';
+                  const mins = estMinutesForSlot(idx, p.difficulty);
+                  return (
+                    <tr
+                      key={`${slotMeta.key}-${id}`}
+                      onClick={() =>
+                        onOpenProblem(p.id, {
+                          day: dayPlan.day,
+                          queue: dayQueue,
+                        })
+                      }
+                      className={`border-b border-[var(--border-subtle)]/70 last:border-b-0 hover:bg-[var(--bg-panel-hover)] cursor-pointer ${
+                        isSeniorSlot ? 'bg-[var(--accent)]/5' : ''
+                      }`}
+                    >
+                      <td className="px-3 py-2.5">
+                        <StatusIcon status={st} />
+                      </td>
+                      <td className="px-3 py-2.5 font-medium text-[var(--text-secondary)] whitespace-nowrap">
+                        <span className={isSeniorSlot ? 'text-[var(--accent)]' : ''}>
+                          {slotMeta.label}
+                        </span>
+                        {isSeniorSlot && isSwapped && (
+                          <span className="ml-1.5 rounded border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-1 py-0 text-[9px] text-[var(--accent)]">
+                            Swapped
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-3 py-2.5 font-mono text-[var(--text-secondary)] whitespace-nowrap">
+                        {p.id}
+                      </td>
+                      <td className="px-3 py-2.5 font-medium text-[var(--text-primary)]">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span>{p.title}</span>
+                          {p.origin === 'prepare.sh' && (
+                            <span className="rounded border border-[var(--accent)]/35 bg-[var(--accent)]/10 px-1.5 py-0 font-mono text-[10px] text-[var(--accent)]">
+                              prepare.sh
+                            </span>
+                          )}
+                          {p.seniorDeRound && (
+                            <span className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1.5 py-0 text-[10px] text-[var(--text-secondary)]">
+                              {p.seniorDeRound}
+                            </span>
+                          )}
+                          <CompanyLogoRow companies={p.companies} max={2} size={14} />
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 font-mono text-[11px] tabular-nums text-[var(--text-muted)] whitespace-nowrap">
+                        {mins}m
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap">
+                        <DifficultyText difficulty={p.difficulty} />
+                      </td>
+                      <td
+                        className="px-3 py-2.5"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <select
+                          value={st}
+                          onChange={(e) => onSetStatus(p.id, e.target.value as ProblemStatus)}
+                          aria-label={`Status for ${p.id}`}
+                          className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-1 text-[11px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none cursor-pointer"
+                        >
+                          <option value="unattempted">Unattempted</option>
+                          <option value="attempted">Attempted</option>
+                          <option value="solved">Solved</option>
+                        </select>
+                      </td>
+                      <td
+                        className="px-3 py-2.5 text-right"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <BookmarkButton
+                          active={bookmarkSet.has(p.id)}
+                          onToggle={(e) => {
+                            e.stopPropagation();
+                            onToggleBookmark(p.id);
+                          }}
+                        />
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        );
+      })}
+
+      {/* Paired Hands-On Project Milestone */}
+      {milestoneProject && milestoneTask && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-4 py-3 text-xs">
+          <div className="flex items-start gap-2.5">
+            <FolderGit2 className="mt-0.5 h-4 w-4 shrink-0 text-[var(--accent)]" />
+            <div>
+              <div className="font-semibold text-[var(--text-primary)]">
+                Optional Paired Project Milestone · {milestoneProject.id}
+              </div>
+              <div className="text-[11px] text-[var(--text-secondary)]">
+                {milestoneProject.title} — Task {milestoneTask.index}: {milestoneTask.title}
+              </div>
+            </div>
+          </div>
+          {onOpenProjects && (
+            <button
+              type="button"
+              onClick={onOpenProjects}
+              className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1 text-[11px] font-medium text-[var(--text-primary)] hover:border-[var(--accent)] cursor-pointer"
+            >
+              Open Projects →
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }
 
 export function StudyPlansView({
   statuses,
+  seniorDeDaySwaps,
   onSelectDay,
   onNavigate,
   onOpenProblem,
 }: {
   statuses: Record<string, ProblemStatus>;
+  seniorDeDaySwaps?: Record<number, string>;
   onSelectDay: (day: number) => void;
   onNavigate: (route: RouteId) => void;
   onOpenProblem: (id: string, planContext?: PlanContext | null) => void;
 }) {
   const phases = useMemo(() => {
-    const map = new Map<string, typeof DAILY_PLAN_DAYS>();
-    for (const d of DAILY_PLAN_DAYS) {
+    const map = new Map<string, typeof SPRINT_30_DAYS>();
+    for (const d of SPRINT_30_DAYS) {
       const list = map.get(d.phase) ?? [];
       list.push(d);
       map.set(d.phase, list);
@@ -656,9 +881,9 @@ export function StudyPlansView({
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-lg font-semibold text-[var(--text-primary)]">12-Day Study Plans</h1>
+        <h1 className="text-lg font-semibold text-[var(--text-primary)]">30-Day Sprint Plan</h1>
         <p className="mt-1 text-xs text-[var(--text-secondary)]">
-          144 unique assignments across 12 days (zero duplicates across days). Every day is unlocked for free ordering.
+          240 total items across 30 unlocked days (8 items/day: SQL, Python, PySpark, DSA, Data Modelling, System Design, Other DE Topic, and paired Senior DE 3+ YOE). Zero duplicates across days.
         </p>
       </div>
 
@@ -666,9 +891,11 @@ export function StudyPlansView({
         {phases.map(([phase, days]) => (
           <div key={phase} className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 space-y-3">
             <h2 className="text-sm font-semibold text-[var(--text-primary)]">{phase}</h2>
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
               {days.map((d) => {
-                const done = d.slots.filter((s) => statuses[s.problemId] === 'solved').length;
+                const queue = getSprintDayQueue(d, seniorDeDaySwaps);
+                const done = queue.filter((id) => statuses[id] === 'solved').length;
+                const pct = Math.round((done / 8) * 100);
                 return (
                   <div
                     key={d.day}
@@ -678,24 +905,33 @@ export function StudyPlansView({
                       <div className="flex items-center justify-between text-xs">
                         <span className="font-mono font-semibold text-[var(--accent)]">Day {d.day}</span>
                         <span className="inline-flex items-center gap-1 text-[var(--text-secondary)] tabular-nums">
-                          {done === 12 && <CheckCircle2 className="h-3.5 w-3.5 text-[var(--status-pass)]" />}
-                          {done} / 12
+                          {done === 8 && <CheckCircle2 className="h-3.5 w-3.5 text-[var(--status-pass)]" />}
+                          {done} / 8
                         </span>
                       </div>
                       <h3 className="mt-1.5 text-sm font-medium text-[var(--text-primary)]">{d.title}</h3>
                       <p className="mt-1 text-xs text-[var(--text-secondary)] leading-5">{d.focus}</p>
+                      <div className="mt-2 h-1 w-full overflow-hidden rounded bg-[var(--bg-panel)]">
+                        <div className="h-full bg-[var(--diff-easy)]" style={{ width: `${pct}%` }} />
+                      </div>
+                      <div className="mt-2 flex flex-wrap gap-1 font-mono text-[10px] text-[var(--text-muted)]">
+                        <span>{d.sqlId}</span>
+                        <span>·</span>
+                        <span>{d.pysparkId}</span>
+                        <span>·</span>
+                        <span>{getEffectiveSeniorDeIdForDay(d, seniorDeDaySwaps)}</span>
+                      </div>
                     </div>
                     <div className="mt-3 flex items-center gap-2">
                       <button
                         type="button"
                         onClick={() => {
                           const firstUnsolved =
-                            d.slots.find((s) => statuses[s.problemId] !== 'solved')?.problemId ??
-                            d.slots[0].problemId;
+                            queue.find((id) => statuses[id] !== 'solved') ?? queue[0];
                           onSelectDay(d.day);
                           onOpenProblem(firstUnsolved, {
                             day: d.day,
-                            queue: d.slots.map((s) => s.problemId),
+                            queue,
                           });
                         }}
                         className="flex-1 inline-flex items-center justify-center gap-1 rounded bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"

@@ -8,6 +8,8 @@ import {
   TrackId,
 } from '../data/types';
 import { TARGET_COMPANIES, PREPARE_SH_SECTIONS } from '../data/index';
+import { SPRINT_DAY_BY_PROBLEM_ID } from '../data/sprint30';
+import { CompanyLogoRow } from './CompanyLogo';
 import { BookmarkButton, DifficultyText, StatusIcon } from './shared';
 
 const TRACK_OPTIONS: ('All' | TrackId)[] = [
@@ -43,10 +45,20 @@ const SOURCE_OPTIONS: SourceFilterValue[] = [
   'AI-Generated Practice',
 ];
 
+type ReadinessFilterValue = 'All' | 'Unseen in 30d Sprint' | 'Dialect-Ready' | 'Needs Revision';
+
+const READINESS_OPTIONS: ReadinessFilterValue[] = [
+  'All',
+  'Unseen in 30d Sprint',
+  'Dialect-Ready',
+  'Needs Revision',
+];
+
 export function ProblemTable({
   problems,
   statuses,
   bookmarks,
+  revisionQueue = [],
   onOpenProblem,
   onToggleBookmark,
   fixedTrack,
@@ -57,6 +69,7 @@ export function ProblemTable({
   problems: Problem[];
   statuses: Record<string, ProblemStatus>;
   bookmarks: string[];
+  revisionQueue?: string[];
   onOpenProblem: (id: string) => void;
   onToggleBookmark: (id: string) => void;
   fixedTrack?: TrackId;
@@ -68,6 +81,7 @@ export function ProblemTable({
   const [trackFilter, setTrackFilter] = useState<'All' | TrackId>(fixedTrack ?? 'All');
   const [diffFilter, setDiffFilter] = useState<'All' | Difficulty>('All');
   const [statusFilter, setStatusFilter] = useState<'All' | ProblemStatus>('All');
+  const [readinessFilter, setReadinessFilter] = useState<ReadinessFilterValue>('All');
   const [companyFilter, setCompanyFilter] = useState<string>(fixedCompany ?? 'All');
   const [sourceFilter, setSourceFilter] = useState<SourceFilterValue>('All');
   const [sectionFilter, setSectionFilter] = useState<SectionFilterValue>('All');
@@ -88,6 +102,8 @@ export function ProblemTable({
   const bookmarkSet = useMemo(() => new Set(bookmarks), [bookmarks]);
   const diffRank: Record<Difficulty, number> = { Easy: 1, Medium: 2, Hard: 3 };
 
+  const revisionSet = useMemo(() => new Set(revisionQueue), [revisionQueue]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     const list = problems.filter((p) => {
@@ -96,6 +112,13 @@ export function ProblemTable({
       if (diffFilter !== 'All' && p.difficulty !== diffFilter) return false;
       const st = statuses[p.id] ?? 'unattempted';
       if (statusFilter !== 'All' && st !== statusFilter) return false;
+      if (readinessFilter === 'Unseen in 30d Sprint') {
+        if (!SPRINT_DAY_BY_PROBLEM_ID[p.id] || st !== 'unattempted') return false;
+      } else if (readinessFilter === 'Dialect-Ready') {
+        if (!p.dialects) return false;
+      } else if (readinessFilter === 'Needs Revision') {
+        if (!revisionSet.has(p.id)) return false;
+      }
       const effectiveCompany = fixedCompany ?? companyFilter;
       if (effectiveCompany !== 'All' && !p.companies.includes(effectiveCompany)) return false;
       if (sourceFilter === 'prepare.sh') {
@@ -130,6 +153,8 @@ export function ProblemTable({
     fixedTrack,
     diffFilter,
     statusFilter,
+    readinessFilter,
+    revisionSet,
     companyFilter,
     fixedCompany,
     sourceFilter,
@@ -212,6 +237,21 @@ export function ProblemTable({
           <option value="unattempted">Unattempted</option>
           <option value="attempted">Attempted</option>
           <option value="solved">Solved</option>
+        </select>
+
+        <select
+          value={readinessFilter}
+          onChange={(e) => {
+            setReadinessFilter(e.target.value as ReadinessFilterValue);
+            setPage(1);
+          }}
+          className="rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2.5 py-1.5 text-xs text-[var(--text-primary)]"
+        >
+          {READINESS_OPTIONS.map((opt) => (
+            <option key={opt} value={opt}>
+              Sprint: {opt}
+            </option>
+          ))}
         </select>
 
         {!fixedCompany && (
@@ -349,6 +389,11 @@ export function ProblemTable({
                   <td className="px-3 py-2.5 font-medium text-[var(--text-primary)] max-w-[360px]">
                     <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                       <span className="truncate">{p.title}</span>
+                      {SPRINT_DAY_BY_PROBLEM_ID[p.id] && (
+                        <span className="shrink-0 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-1 py-0 font-mono text-[10px] text-[var(--text-secondary)]">
+                          D{SPRINT_DAY_BY_PROBLEM_ID[p.id]}
+                        </span>
+                      )}
                       {p.tags?.includes('de-design') && (
                         <span className="shrink-0 rounded border border-[var(--diff-easy)]/40 bg-[var(--diff-easy)]/10 px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--diff-easy)]">
                           de-design
@@ -357,6 +402,11 @@ export function ProblemTable({
                       {p.executionFlag && (
                         <span className="shrink-0 rounded border border-[var(--diff-medium)]/40 bg-[var(--diff-medium)]/10 px-1.5 py-0.5 text-[10px] font-medium text-[var(--diff-medium)]">
                           {p.executionFlag}
+                        </span>
+                      )}
+                      {p.companies.length > 0 && (
+                        <span className="shrink-0">
+                          <CompanyLogoRow companies={p.companies} max={2} size={13} />
                         </span>
                       )}
                     </div>

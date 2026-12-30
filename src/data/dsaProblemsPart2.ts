@@ -203,7 +203,7 @@ export const DSA_PROBLEMS_PART_2: Problem[] = [...EXTRA_CORE, ...GENERATED_DSA_R
   companies: s.companies,
   sourceTag: 'Common Pattern',
   prompt: s.prompt,
-  constraints: [`Target Time: ${s.time}`, `Target Space: ${s.space}`, 'Runs live in browser via Pyodide.'],
+  constraints: [`Target Time: ${s.time}`, `Target Space: ${s.space}`],
   examples: s.tests.map((t) => ({ input: t.expression, output: t.expectedJson })),
   hints: [`Apply the ${s.topic} pattern.`, `Target ${s.time} time.`, 'Handle empty and boundary cases.'],
   editorial: s.editorial,

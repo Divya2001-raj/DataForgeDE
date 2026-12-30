@@ -403,11 +403,7 @@ export const SQL_PROBLEMS_PART_1: Problem[] = SQL_SEEDS_PART_1.map((s) => ({
   companies: s.companies,
   sourceTag: s.sourceTag,
   prompt: s.prompt,
-  constraints: [
-    `Tables available: ${s.tables.join(', ')}`,
-    'Floating-point numeric outputs are compared within 0.01 tolerance.',
-    s.orderMatters ? 'Row order is verified strictly.' : 'Row order is ignored during comparison.',
-  ],
+  constraints: [],
   examples: [
     {
       input: `Preloaded tables: ${s.tables.join(', ')}`,

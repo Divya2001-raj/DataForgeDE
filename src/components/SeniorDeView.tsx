@@ -37,6 +37,7 @@ export function SeniorDeView({
   const [diffFilter, setDiffFilter] = useState<'All' | Difficulty>('All');
   const [companyFilter, setCompanyFilter] = useState<string>('All');
   const [sourceFilter, setSourceFilter] = useState<'All' | SourceTag>('All');
+  const [pairedOnly, setPairedOnly] = useState(false);
   const [search, setSearch] = useState('');
 
   const todayKey = getLocalDateKey();
@@ -87,6 +88,7 @@ export function SeniorDeView({
       if (diffFilter !== 'All' && p.difficulty !== diffFilter) return false;
       if (companyFilter !== 'All' && !p.companies.includes(companyFilter)) return false;
       if (sourceFilter !== 'All' && p.sourceTag !== sourceFilter) return false;
+      if (pairedOnly && !p.sprintDay) return false;
       if (
         q &&
         !`${p.id} ${p.title} ${p.topic} ${p.seniorDeRound ?? ''} ${p.companies.join(' ')} ${p.prompt}`
@@ -97,7 +99,7 @@ export function SeniorDeView({
       }
       return true;
     });
-  }, [roundFilter, diffFilter, companyFilter, sourceFilter, search]);
+  }, [roundFilter, diffFilter, companyFilter, sourceFilter, pairedOnly, search]);
 
   return (
     <div className="space-y-5">
@@ -273,6 +275,17 @@ export function SeniorDeView({
             <option value="Common Pattern">Common Pattern</option>
             <option value="AI-Generated Practice">AI-Generated Practice</option>
           </select>
+          <button
+            type="button"
+            onClick={() => setPairedOnly((v) => !v)}
+            className={`rounded border px-2.5 py-1.5 text-xs font-medium cursor-pointer ${
+              pairedOnly
+                ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]'
+                : 'border-[var(--border-subtle)] bg-[var(--bg-input)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            Paired in 30d Sprint (30)
+          </button>
         </div>
       </div>
 
@@ -318,6 +331,11 @@ export function SeniorDeView({
                     <td className="px-3 py-2.5 font-medium text-[var(--text-primary)] max-w-[340px]">
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="truncate">{p.title}</span>
+                        {p.sprintDay && (
+                          <span className="shrink-0 rounded border border-[var(--diff-easy)]/40 bg-[var(--diff-easy)]/10 px-1.5 py-0 font-mono text-[10px] text-[var(--diff-easy)]">
+                            Sprint D{p.sprintDay}
+                          </span>
+                        )}
                         {isToday && (
                           <span className="shrink-0 rounded border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-1.5 py-0 text-[10px] text-[var(--accent)]">
                             Today

@@ -84,7 +84,7 @@ export const DSA_PROBLEMS_PART_1: Problem[] = DSA_SEEDS_CORE.map((s) => ({
   companies: s.companies,
   sourceTag: 'Common Pattern',
   prompt: s.prompt,
-  constraints: [`Target Time: ${s.time}`, `Target Space: ${s.space}`, 'Runs live in browser via Pyodide.'],
+  constraints: [`Target Time: ${s.time}`, `Target Space: ${s.space}`],
   examples: s.tests.map((t) => ({ input: t.expression, output: t.expectedJson })),
   hints: [
     `Think about the ${s.topic} pattern.`,

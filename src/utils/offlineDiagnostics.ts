@@ -244,3 +244,71 @@ export function usePWAInstall() {
     install,
   };
 }
+
+export function useSwUpdatePrompt() {
+  const [updateAvailable, setUpdateAvailable] = useState(false);
+
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    let hadController = Boolean(navigator.serviceWorker.controller);
+    const onControllerChange = () => {
+      if (hadController) {
+        setUpdateAvailable(true);
+      } else {
+        hadController = true;
+      }
+    };
+    navigator.serviceWorker.addEventListener('controllerchange', onControllerChange);
+    return () => {
+      navigator.serviceWorker.removeEventListener('controllerchange', onControllerChange);
+    };
+  }, []);
+
+  const reloadNow = () => {
+    window.location.reload();
+  };
+
+  return { updateAvailable, reloadNow, dismiss: () => setUpdateAvailable(false) };
+}
+
+export async function prewarmOfflineCache(): Promise<{ ok: boolean; cached: number; message: string }> {
+  const urls = [
+    './',
+    './index.html',
+    './icon.svg',
+    './sql-wasm.wasm',
+    './wasm/sql-wasm.wasm',
+    './sql-wasm.js',
+    './manifest.webmanifest',
+  ];
+  if (typeof caches === 'undefined') {
+    return { ok: false, cached: 0, message: 'Cache Storage API unavailable in this browser context.' };
+  }
+  try {
+    const cache = await caches.open('practice-prewarm-v1');
+    let cached = 0;
+    for (const url of urls) {
+      try {
+        const res = await fetch(url, { cache: 'reload' });
+        if (res.ok) {
+          await cache.put(url, res);
+          cached += 1;
+        }
+      } catch {
+        recordFailedUrl(url);
+      }
+    }
+    return {
+      ok: cached > 0,
+      cached,
+      message: `Prewarmed ${cached}/${urls.length} core offline shell & WASM assets.`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      cached: 0,
+      message: err instanceof Error ? err.message : 'Failed to prewarm offline cache.',
+    };
+  }
+}
+

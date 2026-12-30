@@ -86,11 +86,9 @@ export function materializePrepareSql(
       executionFlag: d.executionFlag,
       displayNote: d.displayNote,
       prompt: d.prompt,
-      constraints: [
-        d.orderSensitive ? 'Result ordering must match the specification.' : 'Row order does not affect grading.',
-        'Float comparisons use 0.01 tolerance.',
-        ...(d.executionFlag ? ['SQL step runs locally in DuckDB-WASM/sql.js; downstream Pandas/CSV/Parquet/Excel export step is verified locally as Hybrid.'] : []),
-      ],
+      constraints: d.executionFlag
+        ? ['Downstream Pandas/CSV/Parquet/Excel export step is verified as Hybrid.']
+        : [],
       examples: [
         {
           input: d.datasets.map((ds) => `${ds.name}(${ds.columns.map((c) => `${c.name}:${c.type}`).join(', ')})`).join(' · '),

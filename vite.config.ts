@@ -20,7 +20,7 @@ export default defineConfig(() => {
           name: 'Practice',
           short_name: 'Practice',
           description:
-            'Offline-ready Data Engineering interview preparation workbench with SQL (sql.js/DuckDB), PySpark logical simulator, DSA, Data Modelling, System Design, and 12-day plan.',
+            'Offline-ready Data Engineering interview preparation workbench with multi-dialect SQL (MySQL/PostgreSQL/Snowflake), PySpark logical simulator, DSA, Data Modelling, System Design, and 30-day sprint.',
           theme_color: '#1A1A1A',
           background_color: '#1A1A1A',
           display: 'standalone',
@@ -123,8 +123,11 @@ export default defineConfig(() => {
           }
           const wasmSrc = path.resolve(import.meta.dirname, 'node_modules/sql.js/dist/sql-wasm.wasm');
           const wasmDest = path.resolve(distDir, 'sql-wasm.wasm');
+          const wasmSubDir = path.resolve(distDir, 'wasm');
           if (fs.existsSync(distDir) && fs.existsSync(wasmSrc)) {
             fs.copyFileSync(wasmSrc, wasmDest);
+            fs.mkdirSync(wasmSubDir, { recursive: true });
+            fs.copyFileSync(wasmSrc, path.resolve(wasmSubDir, 'sql-wasm.wasm'));
           }
         },
       },
