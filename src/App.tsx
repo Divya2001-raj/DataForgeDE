@@ -80,6 +80,18 @@ import {
 } from './components/ProgressAndSettingsViews';
 import { SeniorDeView } from './components/SeniorDeView';
 import { ProjectsCatalogView } from './components/ProjectsViews';
+import { AccountAvatarMenu, GitHubStatusPill } from './components/AccountAndGitHubUI';
+import { AuthSession, loadAuthSession } from './lib/authSession';
+import {
+  GitHubConfig,
+  GitQueueItem,
+  disconnectGitHubConfig,
+  enqueueGitCommit,
+  flushGitQueue,
+  loadGitHubConfig,
+  loadGitQueue,
+  saveGitHubConfig,
+} from './lib/githubSync';
 import {
   OfflineErrorBoundary,
   OfflineIndicator,
@@ -200,6 +212,80 @@ export default function App() {
   const [activeProblemId, setActiveProblemId] = useState<string>(initialWorkspace.problemId);
   const [planContext, setPlanContext] = useState<PlanContext | null>(initialWorkspace.planContext);
   const [retryMode, setRetryMode] = useState(false);
+
+  // Optional Google account & GitHub auto-sync state
+  const [authSession, setAuthSession] = useState<AuthSession>(loadAuthSession);
+  const [githubConfig, setGitHubConfig] = useState<GitHubConfig>(loadGitHubConfig);
+  const [githubQueue, setGitHubQueue] = useState<GitQueueItem[]>([]);
+  const [githubSyncing, setGitHubSyncing] = useState(false);
+  const [githubLastError, setGitHubLastError] = useState<string | null>(null);
+  const [githubIsTokenError, setGitHubIsTokenError] = useState(false);
+  const [githubPrForbidden, setGitHubPrForbidden] = useState(false);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine
+  );
+
+  function computeCurrentStreakDays(timestamps: string[]): number {
+    const days = new Set(timestamps.map((ts) => ts.slice(0, 10)));
+    if (days.size === 0) return 0;
+    let streak = 0;
+    const cursor = new Date();
+    for (let i = 0; i < 365; i++) {
+      const key = cursor.toISOString().slice(0, 10);
+      if (days.has(key)) {
+        streak += 1;
+        cursor.setDate(cursor.getDate() - 1);
+      } else if (i === 0) {
+        cursor.setDate(cursor.getDate() - 1);
+      } else {
+        break;
+      }
+    }
+    return Math.max(streak, 1);
+  }
+
+  async function runGitHubFlush(overrideConfig?: GitHubConfig) {
+    const cfg = overrideConfig ?? githubConfig;
+    if (!cfg.token.trim()) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    setGitHubSyncing(true);
+    setGitHubLastError(null);
+    setGitHubPrForbidden(false);
+    try {
+      const res = await flushGitQueue(cfg);
+      setGitHubQueue(res.remainingQueue);
+      setGitHubConfig(loadGitHubConfig());
+      if (res.lastError) {
+        setGitHubLastError(res.lastError);
+        setGitHubIsTokenError(Boolean(res.isTokenError));
+        setGitHubPrForbidden(Boolean(res.isPrForbidden));
+      } else {
+        setGitHubIsTokenError(false);
+        setGitHubPrForbidden(false);
+      }
+    } finally {
+      setGitHubSyncing(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadGitQueue().then((items) => setGitHubQueue(items));
+    const onOnline = () => {
+      setIsOnline(true);
+      const latestCfg = loadGitHubConfig();
+      if (latestCfg.token.trim()) {
+        void runGitHubFlush(latestCfg);
+      }
+    };
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedCompany, setSelectedCompany] = useState<string>('All');
   const [activeSqlDialect, setActiveSqlDialect] = useState<SqlDialect>('postgresql');
@@ -395,6 +481,36 @@ export default function App() {
     });
     if (solved && retryMode) {
       setRetryMode(false);
+    }
+
+    // Auto-queue accepted/solved submission for GitHub Sync (`dataforge_git_queue_v1`)
+    if (solved) {
+      const prob = PROBLEMS_BY_ID[sub.problemId];
+      const nextSolvedMap = { ...state.statuses, [sub.problemId]: 'solved' as const };
+      const solvedCount = ALL_PROBLEMS.filter((p) => nextSolvedMap[p.id] === 'solved').length;
+      const streakDays = computeCurrentStreakDays([...state.activityTimestamps, now]);
+      const statusLabel: GitQueueItem['status'] =
+        sub.status === 'Validated' || sub.status === 'Self-Evaluated'
+          ? sub.status
+          : 'Accepted';
+      void enqueueGitCommit({
+        problemId: sub.problemId,
+        problemTitle: prob?.title ?? sub.problemId,
+        track: sub.track,
+        day: planContext?.day ?? state.activeDay,
+        dialect: sub.dialect,
+        code: sub.code,
+        status: statusLabel,
+        solvedCount,
+        totalProblems: ALL_PROBLEMS.length,
+        streakDays,
+      }).then((updatedQueue) => {
+        setGitHubQueue(updatedQueue);
+        const cfg = loadGitHubConfig();
+        if (cfg.token.trim() && (typeof navigator === 'undefined' || navigator.onLine)) {
+          void runGitHubFlush(cfg);
+        }
+      });
     }
   }
 
@@ -719,6 +835,29 @@ export default function App() {
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
+            <GitHubStatusPill
+              hasToken={Boolean(githubConfig.token.trim())}
+              pendingCount={githubQueue.length}
+              online={isOnline}
+              isTokenError={githubIsTokenError}
+              isSyncing={githubSyncing}
+              onClick={() => {
+                navigate('settings');
+                setTimeout(() => {
+                  document.getElementById('settings-github-sync')?.scrollIntoView({ behavior: 'smooth' });
+                }, 60);
+              }}
+            />
+            <AccountAvatarMenu
+              session={authSession}
+              onSaveSession={setAuthSession}
+              onOpenAccountSettings={() => {
+                navigate('settings');
+                setTimeout(() => {
+                  document.getElementById('settings-account')?.scrollIntoView({ behavior: 'smooth' });
+                }, 60);
+              }}
+            />
             <ThemePickerPopover
               themeId={state.settings.themeId}
               editorTheme={state.settings.editorTheme}
@@ -1059,6 +1198,31 @@ export default function App() {
             {route === 'settings' && (
               <SettingsView
                 state={state}
+                authSession={authSession}
+                githubConfig={githubConfig}
+                githubQueue={githubQueue}
+                githubSyncing={githubSyncing}
+                githubLastError={githubLastError}
+                githubPrForbidden={githubPrForbidden}
+                onSaveAuthSession={setAuthSession}
+                onSaveGitHubConfig={(next) => {
+                  const saved = saveGitHubConfig(next);
+                  setGitHubConfig(saved);
+                  if (!saved.token.trim()) setGitHubIsTokenError(false);
+                }}
+                onDisconnectGitHub={() => {
+                  const reset = disconnectGitHubConfig();
+                  setGitHubConfig(reset);
+                  setGitHubIsTokenError(false);
+                  setGitHubPrForbidden(false);
+                  setGitHubLastError(null);
+                }}
+                onSyncGitHubQueue={() => void runGitHubFlush()}
+                onRetryGitHubDirectPush={() => {
+                  const directCfg = saveGitHubConfig({ ...githubConfig, commitMode: 'direct' });
+                  setGitHubConfig(directCfg);
+                  void runGitHubFlush(directCfg);
+                }}
                 onUpdateSettings={handleUpdateSettings}
                 onExportJson={handleExportJson}
                 onImportJson={handleImportJson}

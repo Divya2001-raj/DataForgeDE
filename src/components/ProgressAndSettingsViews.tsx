@@ -40,6 +40,9 @@ import {
 } from '../utils/offlineDiagnostics';
 import { PWAInstallButton } from './OfflineErrorBoundary';
 import { DifficultyText } from './shared';
+import { AuthSession } from '../lib/authSession';
+import { GitHubConfig, GitQueueItem } from '../lib/githubSync';
+import { AccountSettingsCard, GitHubSyncSettingsCard } from './AccountAndGitHubUI';
 
 export function RevisionView({
   revisionQueue,
@@ -450,12 +453,34 @@ export function ProgressView({
 
 export function SettingsView({
   state,
+  authSession,
+  githubConfig,
+  githubQueue,
+  githubSyncing,
+  githubLastError,
+  githubPrForbidden,
+  onSaveAuthSession,
+  onSaveGitHubConfig,
+  onDisconnectGitHub,
+  onSyncGitHubQueue,
+  onRetryGitHubDirectPush,
   onUpdateSettings,
   onExportJson,
   onImportJson,
   onResetAll,
 }: {
   state: PracticeState;
+  authSession: AuthSession;
+  githubConfig: GitHubConfig;
+  githubQueue: GitQueueItem[];
+  githubSyncing: boolean;
+  githubLastError: string | null;
+  githubPrForbidden: boolean;
+  onSaveAuthSession: (next: AuthSession) => void;
+  onSaveGitHubConfig: (next: GitHubConfig) => void;
+  onDisconnectGitHub: () => void;
+  onSyncGitHubQueue: () => void;
+  onRetryGitHubDirectPush: () => void;
   onUpdateSettings: (patch: Partial<UserSettings>) => void;
   onExportJson: () => void;
   onImportJson: (raw: string) => void;
@@ -542,6 +567,22 @@ export function SettingsView({
           {message}
         </div>
       )}
+
+      {/* Account (Optional Google Login) */}
+      <AccountSettingsCard session={authSession} onSaveSession={onSaveAuthSession} />
+
+      {/* GitHub Sync (Auto-Commit, Push & Auto-Merge) */}
+      <GitHubSyncSettingsCard
+        config={githubConfig}
+        pendingQueue={githubQueue}
+        isSyncing={githubSyncing}
+        lastError={githubLastError}
+        isPrForbidden={githubPrForbidden}
+        onSaveConfig={onSaveGitHubConfig}
+        onDisconnect={onDisconnectGitHub}
+        onSyncPending={onSyncGitHubQueue}
+        onRetryDirectPush={onRetryGitHubDirectPush}
+      />
 
       {/* Appearance & Editor */}
       <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 space-y-4">
