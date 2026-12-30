@@ -69,6 +69,15 @@ export function RevisionView({
     return map;
   }, [submissions]);
 
+  const latestComplexityByProblem = useMemo(() => {
+    const map: Record<string, SubmissionRecord['complexity']> = {};
+    for (const sub of submissions) {
+      if (!sub.complexity || map[sub.problemId]) continue;
+      map[sub.problemId] = sub.complexity;
+    }
+    return map;
+  }, [submissions]);
+
   const items = useMemo(() => {
     const all = revisionQueue.map((id) => PROBLEMS_BY_ID[id]).filter(Boolean);
     if (tagFilter === 'All') return all;
@@ -132,6 +141,7 @@ export function RevisionView({
                 <th className="px-4 py-2.5">Title</th>
                 <th className="px-4 py-2.5">Track</th>
                 <th className="px-4 py-2.5">Tags</th>
+                <th className="px-4 py-2.5">Complexity</th>
                 <th className="px-4 py-2.5">Difficulty</th>
                 <th className="px-4 py-2.5">Status</th>
                 <th className="px-4 py-2.5 text-right">Actions</th>
@@ -160,6 +170,30 @@ export function RevisionView({
                       ) : (
                         <span className="text-[10px] text-[var(--text-muted)]">—</span>
                       )}
+                    </td>
+                    <td className="px-4 py-2.5">
+                      {(() => {
+                        const cx = latestComplexityByProblem[p.id];
+                        if (!cx) return <span className="text-[10px] text-[var(--text-muted)]">—</span>;
+                        return (
+                          <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                            <span
+                              className={`rounded px-1.5 py-0.5 font-semibold ${
+                                cx.matched
+                                  ? 'bg-[var(--status-pass)]/15 text-[var(--status-pass)]'
+                                  : cx.matched === false
+                                  ? 'bg-[var(--diff-medium)]/15 text-[var(--diff-medium)]'
+                                  : 'bg-[var(--bg-canvas)] text-[var(--text-secondary)]'
+                              }`}
+                            >
+                              {cx.matched ? 'Match' : cx.matched === false ? 'Review' : 'Saved'}
+                            </span>
+                            <span className="font-mono text-[var(--text-secondary)]">
+                              {[cx.timeComplexity, cx.spaceComplexity].filter(Boolean).join(' / ')}
+                            </span>
+                          </div>
+                        );
+                      })()}
                     </td>
                     <td className="px-4 py-2.5">
                       <DifficultyText difficulty={p.difficulty} />

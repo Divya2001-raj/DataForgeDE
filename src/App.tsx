@@ -787,6 +787,16 @@ export default function App() {
           }
           onToggleRubricCheck={(itemId) => handleToggleRubricCheck(activeProblem.id, itemId)}
           onRecordSubmission={handleRecordSubmission}
+          savedComplexity={state.complexityAttempts?.[activeProblem.id]}
+          onSaveComplexity={(attempt) =>
+            updateState((prev) => ({
+              ...prev,
+              complexityAttempts: {
+                ...(prev.complexityAttempts ?? {}),
+                [activeProblem.id]: attempt,
+              },
+            }))
+          }
           onAddComment={(text) => handleAddComment(activeProblem.id, text)}
           />
         </OfflineErrorBoundary>

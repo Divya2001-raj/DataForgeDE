@@ -5,6 +5,7 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Database,
   Loader2,
   Lock,
@@ -20,6 +21,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import {
+  ComplexityAttempt,
   DiscussionComment,
   MISTAKE_TAG_OPTIONS,
   MistakeTag,
@@ -34,6 +36,11 @@ import {
   SubmissionRecord,
   UserSettings,
 } from '../data/types';
+import {
+  SPACE_COMPLEXITY_OPTIONS,
+  TIME_COMPLEXITY_OPTIONS,
+  evaluateComplexityAttempt,
+} from '../data/complexityMetadata';
 import {
   evaluateSqlAgainstCase,
   getActiveSqlEngineName,
@@ -91,6 +98,8 @@ export function ProblemWorkspace({
   onUnlockSolution,
   onToggleRubricCheck,
   onRecordSubmission,
+  onSaveComplexity,
+  savedComplexity,
   onAddComment,
   activeDialect: controlledDialect,
   onDialectChange,
@@ -118,6 +127,8 @@ export function ProblemWorkspace({
   onUnlockSolution: () => void;
   onToggleRubricCheck: (itemId: string) => void;
   onRecordSubmission: (sub: Omit<SubmissionRecord, 'id' | 'createdAt'>, solved: boolean) => void;
+  onSaveComplexity?: (attempt: ComplexityAttempt) => void;
+  savedComplexity?: ComplexityAttempt;
   onAddComment: (text: string) => void;
   activeDialect?: SqlDialect;
   onDialectChange?: (dialect: SqlDialect) => void;
@@ -169,7 +180,52 @@ export function ProblemWorkspace({
     [effectiveTrack, code, activeDialect]
   );
   const [selectedMistakeTags, setSelectedMistakeTags] = useState<MistakeTag[]>([]);
+  const [timeChoice, setTimeChoice] = useState<string>(() => {
+    const prev = savedComplexity?.timeComplexity ?? '';
+    if (!prev) return '';
+    return (TIME_COMPLEXITY_OPTIONS as readonly string[]).includes(prev) ? prev : 'Custom';
+  });
+  const [timeCustom, setTimeCustom] = useState<string>(() => {
+    const prev = savedComplexity?.timeComplexity ?? '';
+    return prev && !(TIME_COMPLEXITY_OPTIONS as readonly string[]).includes(prev) ? prev : '';
+  });
+  const [spaceChoice, setSpaceChoice] = useState<string>(() => {
+    const prev = savedComplexity?.spaceComplexity ?? '';
+    if (!prev) return '';
+    return (SPACE_COMPLEXITY_OPTIONS as readonly string[]).includes(prev) ? prev : 'Custom';
+  });
+  const [spaceCustom, setSpaceCustom] = useState<string>(() => {
+    const prev = savedComplexity?.spaceComplexity ?? '';
+    return prev && !(SPACE_COMPLEXITY_OPTIONS as readonly string[]).includes(prev) ? prev : '';
+  });
+  const [complexityNote, setComplexityNote] = useState<string>(savedComplexity?.note ?? '');
+  const [complexityFeedback, setComplexityFeedback] = useState<ComplexityAttempt | null>(
+    savedComplexity ?? null
+  );
   const openedAtRef = useRef<number>(Date.now());
+
+  const resolvedTimeInput = timeChoice === 'Custom' ? timeCustom.trim() : timeChoice;
+  const resolvedSpaceInput = spaceChoice === 'Custom' ? spaceCustom.trim() : spaceChoice;
+  const hasComplexityMeta = Boolean(
+    problem.complexityQuestion ||
+      problem.targetTimeComplexity ||
+      problem.targetSpaceComplexity
+  );
+
+  function buildAndPersistComplexity(): ComplexityAttempt | undefined {
+    if (!resolvedTimeInput && !resolvedSpaceInput && !complexityNote.trim()) {
+      return undefined;
+    }
+    const evaluated = evaluateComplexityAttempt(
+      resolvedTimeInput,
+      resolvedSpaceInput,
+      complexityNote,
+      problem
+    );
+    setComplexityFeedback(evaluated);
+    onSaveComplexity?.(evaluated);
+    return evaluated;
+  }
 
   const handleSelectDialect = (d: SqlDialect) => {
     saveProblemDialect(problem.id, d);
@@ -267,6 +323,30 @@ export function ProblemWorkspace({
     setSelectedTable(problem.sqlTables?.[0] ?? problem.datasets?.[0]?.name ?? SQL_TABLE_CATALOG[0].name);
     setTableSample(null);
     setSelectedMistakeTags([]);
+    const prevT = savedComplexity?.timeComplexity ?? '';
+    setTimeChoice(
+      !prevT
+        ? ''
+        : (TIME_COMPLEXITY_OPTIONS as readonly string[]).includes(prevT)
+        ? prevT
+        : 'Custom'
+    );
+    setTimeCustom(
+      prevT && !(TIME_COMPLEXITY_OPTIONS as readonly string[]).includes(prevT) ? prevT : ''
+    );
+    const prevS = savedComplexity?.spaceComplexity ?? '';
+    setSpaceChoice(
+      !prevS
+        ? ''
+        : (SPACE_COMPLEXITY_OPTIONS as readonly string[]).includes(prevS)
+        ? prevS
+        : 'Custom'
+    );
+    setSpaceCustom(
+      prevS && !(SPACE_COMPLEXITY_OPTIONS as readonly string[]).includes(prevS) ? prevS : ''
+    );
+    setComplexityNote(savedComplexity?.note ?? '');
+    setComplexityFeedback(savedComplexity ?? null);
     setInternalDialect(loadProblemDialect(problem.id, problem.defaultDialect ?? 'postgresql'));
     openedAtRef.current = Date.now();
   }, [problem.id]);
@@ -296,6 +376,11 @@ export function ProblemWorkspace({
   }, [selectedTable, effectiveTrack, problem.id, firstSqlSetup, problem.sqlTables]);
 
   const canViewSolution = !hideSolutionForRetry && (solutionUnlocked || status === 'solved');
+  const anyHintRevealed = Object.values(hintsOpen).some(Boolean);
+  const canRevealTargetComplexity =
+    Boolean(complexityFeedback) ||
+    submissions.length > 0 ||
+    (!hideSolutionForRetry && (anyHintRevealed || canViewSolution));
 
   const checklistItems = useMemo(() => {
     if (problem.track === 'Data Modelling' && problem.rubric) {
@@ -382,6 +467,7 @@ export function ProblemWorkspace({
         const totalMs = evals.reduce((acc, e) => acc + e.runtimeMs, 0);
         if (isSubmit) {
           const durationSec = Math.max(1, Math.round((Date.now() - openedAtRef.current) / 1000));
+          const complexityAttempt = buildAndPersistComplexity();
           onRecordSubmission(
             {
               problemId: problem.id,
@@ -394,6 +480,7 @@ export function ProblemWorkspace({
               durationSec,
               dialect: activeDialect,
               mistakeTags: selectedMistakeTags.length > 0 ? selectedMistakeTags : undefined,
+              complexity: complexityAttempt,
             },
             allPassed
           );
@@ -419,6 +506,7 @@ export function ProblemWorkspace({
         setPyCustomResult(null);
         if (isSubmit) {
           const durationSec = Math.max(1, Math.round((Date.now() - openedAtRef.current) / 1000));
+          const complexityAttempt = buildAndPersistComplexity();
           onRecordSubmission(
             {
               problemId: problem.id,
@@ -432,6 +520,7 @@ export function ProblemWorkspace({
               runtimeMs: res.runtimeMs,
               durationSec,
               mistakeTags: selectedMistakeTags.length > 0 ? selectedMistakeTags : undefined,
+              complexity: complexityAttempt,
             },
             res.passed
           );
@@ -441,6 +530,7 @@ export function ProblemWorkspace({
         setSparkEvalResult(res);
         if (isSubmit) {
           const durationSec = Math.max(1, Math.round((Date.now() - openedAtRef.current) / 1000));
+          const complexityAttempt = buildAndPersistComplexity();
           onRecordSubmission(
             {
               problemId: problem.id,
@@ -454,6 +544,7 @@ export function ProblemWorkspace({
               runtimeMs: res.runtimeMs,
               durationSec,
               mistakeTags: selectedMistakeTags.length > 0 ? selectedMistakeTags : undefined,
+              complexity: complexityAttempt,
             },
             res.passed
           );
@@ -462,6 +553,7 @@ export function ProblemWorkspace({
         const total = checklistItems.length;
         const done = checklistItems.filter((c) => rubricChecks[c.id]).length;
         const passed = total === 0 ? code.trim().length > 40 : done >= Math.ceil(total * 0.7);
+        const complexityAttempt = buildAndPersistComplexity();
         onRecordSubmission(
           {
             problemId: problem.id,
@@ -471,6 +563,7 @@ export function ProblemWorkspace({
             code,
             summary: `${done}/${total} rubric checks verified`,
             runtimeMs: 1,
+            complexity: complexityAttempt,
           },
           passed
         );
@@ -1063,6 +1156,40 @@ export function ProblemWorkspace({
                   )}
                 </div>
 
+                {problem.complexityQuestion && (
+                  <div className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-2.5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                        <Clock className="h-3.5 w-3.5 text-[var(--accent)]" />
+                        <span>Complexity Check</span>
+                      </div>
+                      {!canRevealTargetComplexity && (
+                        <span className="text-[10px] text-[var(--text-muted)]">
+                          Target revealed after submit or hint
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs leading-5 text-[var(--text-secondary)]">
+                      {problem.complexityQuestion}
+                    </p>
+                    {canRevealTargetComplexity &&
+                      (problem.targetTimeComplexity || problem.targetSpaceComplexity) && (
+                        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-[var(--border-subtle)]/70 font-mono text-[11px]">
+                          {problem.targetTimeComplexity && (
+                            <span className="rounded border border-[var(--accent)]/35 bg-[var(--accent)]/10 px-2 py-0.5 text-[var(--accent)]">
+                              Time: {problem.targetTimeComplexity}
+                            </span>
+                          )}
+                          {problem.targetSpaceComplexity && (
+                            <span className="rounded border border-[var(--diff-easy)]/35 bg-[var(--diff-easy)]/10 px-2 py-0.5 text-[var(--diff-easy)]">
+                              Space: {problem.targetSpaceComplexity}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                  </div>
+                )}
+
                 {problem.diagramNodes && problem.diagramEdges && (
                   <DiagramSvg
                     nodes={problem.diagramNodes}
@@ -1125,20 +1252,35 @@ export function ProblemWorkspace({
             {leftTab === 'editorial' && (
               <div className="space-y-3">
                 <h3 className="text-sm font-semibold text-[var(--text-primary)]">Engineering Approach</h3>
-                <p className="text-xs leading-6 text-[var(--text-primary)]">{problem.editorial}</p>
-                {(problem.timeComplexity || problem.spaceComplexity) && (
-                  <div className="flex flex-wrap gap-4 rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-3 font-mono text-xs">
-                    {problem.timeComplexity && (
-                      <div>
-                        <span className="text-[var(--text-secondary)]">Time: </span>
-                        <span className="text-[var(--accent)]">{problem.timeComplexity}</span>
-                      </div>
-                    )}
-                    {problem.spaceComplexity && (
-                      <div>
-                        <span className="text-[var(--text-secondary)]">Space: </span>
-                        <span className="text-[var(--diff-easy)]">{problem.spaceComplexity}</span>
-                      </div>
+                <p className="text-xs leading-6 text-[var(--text-primary)] whitespace-pre-line">{problem.editorial}</p>
+                {(problem.targetTimeComplexity ||
+                  problem.targetSpaceComplexity ||
+                  problem.timeComplexity ||
+                  problem.spaceComplexity ||
+                  problem.complexityAnswer) && (
+                  <div className="space-y-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-3 text-xs">
+                    <div className="flex flex-wrap gap-4 font-mono">
+                      {(problem.targetTimeComplexity || problem.timeComplexity) && (
+                        <div>
+                          <span className="text-[var(--text-secondary)]">Time: </span>
+                          <span className="text-[var(--accent)]">
+                            {problem.targetTimeComplexity ?? problem.timeComplexity}
+                          </span>
+                        </div>
+                      )}
+                      {(problem.targetSpaceComplexity || problem.spaceComplexity) && (
+                        <div>
+                          <span className="text-[var(--text-secondary)]">Space: </span>
+                          <span className="text-[var(--diff-easy)]">
+                            {problem.targetSpaceComplexity ?? problem.spaceComplexity}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                    {problem.complexityAnswer && (
+                      <p className="text-[11px] leading-5 text-[var(--text-secondary)] border-t border-[var(--border-subtle)]/70 pt-2">
+                        {problem.complexityAnswer}
+                      </p>
                     )}
                   </div>
                 )}
@@ -1220,6 +1362,40 @@ export function ProblemWorkspace({
                               {showSubDiff ? 'Raw Code' : 'Diff vs Starter'}
                             </button>
                           </div>
+                          {s.complexity && (
+                            <div className="flex flex-wrap items-center gap-2 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-[11px]">
+                              <span
+                                className={`rounded px-1.5 py-0.5 font-semibold ${
+                                  s.complexity.matched
+                                    ? 'bg-[var(--status-pass)]/15 text-[var(--status-pass)]'
+                                    : s.complexity.matched === false
+                                    ? 'bg-[var(--diff-medium)]/15 text-[var(--diff-medium)]'
+                                    : 'bg-[var(--bg-panel)] text-[var(--text-secondary)]'
+                                }`}
+                              >
+                                {s.complexity.matched
+                                  ? 'Complexity Match'
+                                  : s.complexity.matched === false
+                                  ? 'Complexity Review'
+                                  : 'Complexity Saved'}
+                              </span>
+                              {s.complexity.timeComplexity && (
+                                <span className="font-mono text-[var(--text-primary)]">
+                                  T: {s.complexity.timeComplexity}
+                                </span>
+                              )}
+                              {s.complexity.spaceComplexity && (
+                                <span className="font-mono text-[var(--text-primary)]">
+                                  S: {s.complexity.spaceComplexity}
+                                </span>
+                              )}
+                              {s.complexity.note && (
+                                <span className="text-[var(--text-secondary)]">
+                                  · {s.complexity.note}
+                                </span>
+                              )}
+                            </div>
+                          )}
                           {!showSubDiff ? (
                             <pre className="overflow-x-auto rounded bg-[var(--bg-canvas)] p-2 font-mono text-[11px] text-[var(--text-primary)]">
                               {s.code}
@@ -1501,6 +1677,103 @@ export function ProblemWorkspace({
             style={{ flexBasis: `${bottomHeightPct}%` }}
             className="flex min-h-[220px] lg:min-h-0 shrink-0 flex-col border-t lg:border-t-0 border-[var(--border-subtle)] bg-[var(--bg-panel)] overflow-hidden"
           >
+            {hasComplexityMeta && (
+              <div className="border-b border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-2.5 py-1.5 space-y-1.5">
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="inline-flex items-center gap-1 font-medium text-[var(--text-secondary)] mr-0.5">
+                    <Clock className="h-3 w-3 text-[var(--accent)]" />
+                    Complexity:
+                  </span>
+                  <select
+                    aria-label="Time Complexity"
+                    value={timeChoice}
+                    onChange={(e) => setTimeChoice(e.target.value)}
+                    className="rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none cursor-pointer"
+                  >
+                    <option value="">Time...</option>
+                    {TIME_COMPLEXITY_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                  {timeChoice === 'Custom' && (
+                    <input
+                      type="text"
+                      value={timeCustom}
+                      onChange={(e) => setTimeCustom(e.target.value)}
+                      placeholder="e.g. O(n log k)"
+                      className="w-28 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  )}
+                  <select
+                    aria-label="Space Complexity"
+                    value={spaceChoice}
+                    onChange={(e) => setSpaceChoice(e.target.value)}
+                    className="rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none cursor-pointer"
+                  >
+                    <option value="">Space...</option>
+                    {SPACE_COMPLEXITY_OPTIONS.map((opt) => (
+                      <option key={opt} value={opt}>
+                        {opt}
+                      </option>
+                    ))}
+                  </select>
+                  {spaceChoice === 'Custom' && (
+                    <input
+                      type="text"
+                      value={spaceCustom}
+                      onChange={(e) => setSpaceCustom(e.target.value)}
+                      placeholder="e.g. O(k)"
+                      className="w-24 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] px-1.5 py-0.5 font-mono text-[11px] text-[var(--text-primary)] focus:border-[var(--accent)] focus:outline-none"
+                    />
+                  )}
+                  <input
+                    type="text"
+                    value={complexityNote}
+                    onChange={(e) => setComplexityNote(e.target.value)}
+                    placeholder="Why? (optional 1-line note)"
+                    className="min-w-[140px] flex-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-input)] px-2 py-0.5 text-[11px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      buildAndPersistComplexity();
+                    }}
+                    disabled={!resolvedTimeInput && !resolvedSpaceInput && !complexityNote.trim()}
+                    className="rounded border border-[var(--accent)]/60 bg-[var(--accent)]/10 px-2 py-0.5 text-[11px] font-medium text-[var(--accent)] hover:bg-[var(--accent)]/20 disabled:opacity-40 cursor-pointer"
+                  >
+                    Check
+                  </button>
+                  {complexityFeedback && (
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${
+                        complexityFeedback.matched
+                          ? 'bg-[var(--status-pass)]/15 text-[var(--status-pass)]'
+                          : complexityFeedback.matched === false
+                          ? 'bg-[var(--diff-medium)]/15 text-[var(--diff-medium)]'
+                          : 'bg-[var(--bg-panel)] text-[var(--text-secondary)]'
+                      }`}
+                    >
+                      {complexityFeedback.matched
+                        ? 'Match'
+                        : complexityFeedback.matched === false
+                        ? 'Review'
+                        : 'Saved'}
+                    </span>
+                  )}
+                </div>
+                {complexityFeedback && problem.complexityAnswer && (
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] leading-4 text-[var(--text-secondary)]">
+                    <span className="font-mono text-[var(--text-primary)]">
+                      Target: {problem.targetTimeComplexity ?? '—'} / {problem.targetSpaceComplexity ?? '—'}
+                    </span>
+                    <span className="text-[var(--text-muted)]">·</span>
+                    <span>{problem.complexityAnswer}</span>
+                  </div>
+                )}
+              </div>
+            )}
             <div className="flex items-center gap-1 overflow-x-auto border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-2 py-1">
               {isCodeEngineTrack && (
                 <button

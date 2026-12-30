@@ -31,6 +31,7 @@ export function createDefaultState(): PracticeState {
     revisionQueue: [],
     solutionUnlocked: [],
     submissions: [],
+    complexityAttempts: {},
     discussions: {},
     mockScores: [],
     activityTimestamps: [],
@@ -84,6 +85,10 @@ function sanitizeState(raw: unknown): PracticeState {
       ? Array.from(new Set(obj.solutionUnlocked.filter((x): x is string => typeof x === 'string')))
       : [],
     submissions: Array.isArray(obj.submissions) ? obj.submissions.slice(0, 500) : [],
+    complexityAttempts:
+      obj.complexityAttempts && typeof obj.complexityAttempts === 'object'
+        ? { ...obj.complexityAttempts }
+        : {},
     discussions:
       obj.discussions && typeof obj.discussions === 'object' ? { ...obj.discussions } : {},
     mockScores: Array.isArray(obj.mockScores) ? obj.mockScores.slice(0, 200) : [],

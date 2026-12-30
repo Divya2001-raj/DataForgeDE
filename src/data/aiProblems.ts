@@ -1925,29 +1925,287 @@ export const AI_PROBLEM_ITEMS: AiProblemItem[] = [
   },
 ];
 
-export const AI_PROBLEMS: Problem[] = AI_PROBLEM_ITEMS.map((item) => ({
-  id: item.id,
-  track: 'AI / GenAI',
-  title: item.title,
-  difficulty: item.difficulty,
-  topic: item.topic,
-  companies: item.companies,
-  sourceTag: 'Common Pattern',
-  prompt: `${item.prompt}\n\nRole calibration: ${item.roleFocus}.`,
-  constraints: item.constraints,
-  examples: [
-    {
-      input: `Sprint Day ${item.sprintDay} · ${item.roleFocus}`,
-      output: `${item.evaluationChecklist.length}-point evaluation checklist + structured architecture notes`,
-      explanation: `Target track slug: ${item.slug}`,
-    },
-  ],
-  hints: item.hints,
-  editorial: item.referenceApproach,
-  starterCode: item.starterNotes,
-  solutionCode: item.referenceApproach,
-  scenarioPoints: item.evaluationChecklist,
-  sprintDay: item.sprintDay,
-  tags: [item.roleFocus.split(' ')[0], 'AI/Agentic'],
-  displayNote: `Calibrated for ${item.roleFocus} · Slug: ${item.slug}`,
-}));
+const AI_COMPLEXITY_BY_ID: Record<
+  string,
+  {
+    targetTimeComplexity: string;
+    targetSpaceComplexity: string;
+    complexityQuestion: string;
+    complexityAnswer: string;
+  }
+> = {
+  'AI-001': {
+    targetTimeComplexity: 'O(n) batched token pass (Δ changed rows)',
+    targetSpaceComplexity: 'O(n · d) vector store + O(b) micro-batch',
+    complexityQuestion:
+      'What is the API round-trip and vector storage complexity for 12M records when only Δ rows change nightly?',
+    complexityAnswer:
+      'Content-hash diffing skips unchanged rows so cost/time scales `O(Δ)` instead of `O(n)`. Dynamic batching cuts API round-trips by ~128× (`ceil(Δ / b)` calls). Vector storage grows `O(n · d)` where `d` is embedding dimension.',
+  },
+  'AI-002': {
+    targetTimeComplexity: 'O(n) single layout parse',
+    targetSpaceComplexity: 'O(n) chunk + parent index',
+    complexityQuestion:
+      'What is the parsing time and index-size blowup when using overlapping chunks + parent-child mapping?',
+    complexityAnswer:
+      'AST/layout parsing streams documents in `O(n)` tokens. With 10–15% overlap plus parent references, chunk storage scales `O(n)` (~1.15×–1.4× raw text tokens, bounded by table header repetition).',
+  },
+  'AI-003': {
+    targetTimeComplexity: 'O(log n) ANN vs O(n · d) exact scan',
+    targetSpaceComplexity: 'O(n · d) FP32/SQ8 index memory',
+    complexityQuestion:
+      'Compare exact brute-force similarity vs. quantized HNSW/IVF search latency and RAM footprint at 50M × 1,536 dims.',
+    complexityAnswer:
+      'Brute-force costs `O(n · d)` per query (prohibitive at 50M). HNSW/IVF cuts lookup to ~`O(log n)` (or `O(nlist_probe · d)`). Raw FP32 uses `O(n · d)` (~307 GB); SQ8 cuts RAM ~4× (~77 GB) before exact top-150 rescoring.',
+  },
+  'AI-004': {
+    targetTimeComplexity: 'O(n) tokens, max 2 repair round-trips',
+    targetSpaceComplexity: 'O(1) per-record schema state',
+    complexityQuestion:
+      'What is the worst-case LLM API round-trip count and token overhead of a bounded self-repair validation loop?',
+    complexityAnswer:
+      'Normal decoding is `O(n)` output tokens with 1 API call; worst-case repair is capped at 3 calls (1 initial + 2 retries) passing only compact field error paths, keeping validation memory `O(1)` per invoice.',
+  },
+  'AI-005': {
+    targetTimeComplexity: 'O(n²) uncached attention, O(n) cached prefix',
+    targetSpaceComplexity: 'O(t) per-tenant quota window',
+    complexityQuestion:
+      'How do input, cached prefix, and output tokens drive compute/cost complexity across 1M requests/day?',
+    complexityAnswer:
+      'Self-attention scales `O(n²)` in total sequence length on uncached compute, while prefix KV caching makes repeated system/tool tokens ~`O(1)` marginal billing. Runtime sliding-window limiters use `O(t)` Redis keys for `t` active tenants.',
+  },
+  'AI-006': {
+    targetTimeComplexity: 'O(1) registry lookup, O(g) CI eval gate',
+    targetSpaceComplexity: 'O(v) immutable prompt versions',
+    complexityQuestion:
+      'What is the runtime overhead of resolving immutable prompt bundles vs. CI regression testing cost?',
+    complexityAnswer:
+      'Serving resolves `prod -> sha` in `O(1)` from a local/Redis TTL cache (sub-ms, <30s rollback). CI cost scales linearly `O(g)` with the number of golden cases per changed workflow.',
+  },
+  'AI-007': {
+    targetTimeComplexity: 'O(n) linear scan (regex + local NER)',
+    targetSpaceComplexity: 'O(p) ephemeral per-request vault',
+    complexityQuestion:
+      'What is the per-request latency and memory complexity of reversible PII tokenization before LLM egress?',
+    complexityAnswer:
+      'Compiled regex/Luhn checks and quantized local NER scan text in `O(n)` tokens (<25 ms p95). The reversible placeholder map holds only `O(p)` detected PII spans strictly for the lifetime of that single request.',
+  },
+  'AI-008': {
+    targetTimeComplexity: 'O(Δ) incremental snapshot diff',
+    targetSpaceComplexity: 'O(n) Iceberg table + tombstone log',
+    complexityQuestion:
+      'Compare full nightly corpus re-indexing vs. incremental Iceberg snapshot + ACL-hash diffing.',
+    complexityAnswer:
+      'Snapshot diffs scale `O(Δ)` with changed/deleted docs instead of `O(n)` full corpus scans. Decoupling `acl_hash` from `content_hash` keeps permission-only updates at `O(1)` embedding cost per changed doc.',
+  },
+  'AI-009': {
+    targetTimeComplexity: 'O(p) single partition + O(1) cache hit',
+    targetSpaceComplexity: 'O(p) staged WAP branch',
+    complexityQuestion:
+      'What is the recompute cost and API spend on a retry when combining WAP partitions with a content-addressed AI cache?',
+    complexityAnswer:
+      'Work is scoped to `O(p)` rows in partition `ds` (never the full `O(n)` table). On retries, content-addressed cache hits drop redundant LLM calls from `O(p)` toward `O(1)` delta items.',
+  },
+  'AI-010': {
+    targetTimeComplexity: 'O(log m) filtered HNSW / O(m) small exact',
+    targetSpaceComplexity: 'O(n) partitioned shards + ACL bitsets',
+    complexityQuestion:
+      'How does selective tenant/ACL filtering shift vector search complexity for SMB (500 docs) vs. Whale (20M docs) tenants?',
+    complexityAnswer:
+      'For small matching sets (`m < 20K`), exact pre-filtered scan runs in `O(m · d)` (<5 ms, 100% recall). For large tenants, dedicated filtered-HNSW shards deliver ~`O(log m)` latency without post-filter starvation.',
+  },
+  'AI-011': {
+    targetTimeComplexity: 'O(log n) parallel BM25 + ANN, O(k log k) RRF',
+    targetSpaceComplexity: 'O(n) inverted + vector index',
+    complexityQuestion:
+      'What is the latency complexity of parallel BM25 + dense vector retrieval followed by Reciprocal Rank Fusion (RRF)?',
+    complexityAnswer:
+      'BM25 and ANN execute in parallel (`max(T_bm25, T_ann)` ~`O(log n)`). Fusing the top-`k` lists (e.g., 50+50) with RRF takes `O(k log k)` CPU time — negligible compared to network/index I/O.',
+  },
+  'AI-012': {
+    targetTimeComplexity: 'O(k · L²) cross-encoder rerank',
+    targetSpaceComplexity: 'O(k · L) batched GPU activations',
+    complexityQuestion:
+      'Why is a cross-encoder applied only to top-`k` (e.g., 50) candidates rather than the entire corpus?',
+    complexityAnswer:
+      'Cross-attention attends jointly over query + chunk tokens (`O(L²)` per pair, `O(k · L²)` total). Running on `k=50` fits inside ~120 ms p95 on FP16 GPU, whereas running across `n` million docs would be intractable.',
+  },
+  'AI-013': {
+    targetTimeComplexity: 'O(1) L1 exact / O(log c) L2 semantic',
+    targetSpaceComplexity: 'O(c) cache + O(d_links) reverse index',
+    complexityQuestion:
+      'What is the lookup and invalidation complexity of a two-tier semantic query cache keyed by document lineage?',
+    complexityAnswer:
+      'L1 exact hash hits in `O(1)`; L2 tenant-scoped vector lookup takes `O(log c)` reusing the query embedding. Reverse `doc_id -> cache_keys` invalidation deletes affected entries in `O(affected)` rather than scanning all `c` keys.',
+  },
+  'AI-014': {
+    targetTimeComplexity: 'O(1) metric lookup + warehouse scan',
+    targetSpaceComplexity: 'O(m) versioned metric catalog',
+    complexityQuestion:
+      'How does compiling structured semantic-metric calls compare to letting LLMs generate ad-hoc SQL joins?',
+    complexityAnswer:
+      'Metric catalog lookup/compilation is `O(1)`–`O(m)` over certified specs with deterministic SQL generation (zero retry loops or fan-out explosions), bounding LLM round-trips and warehouse scan cost.',
+  },
+  'AI-015': {
+    targetTimeComplexity: 'O(t) tool-schema prefix tokens per turn',
+    targetSpaceComplexity: 'O(1) server-bound session context',
+    complexityQuestion:
+      'How does exposing 48 tools vs. 12 dynamically scoped tools affect token cost, latency, and selection accuracy?',
+    complexityAnswer:
+      'Every extra tool schema adds `O(t)` prompt tokens on *every* agent turn and expands the attention distractor space. Pruning 48 -> <=12 relevant tools cuts prefix cost ~4× and sharply lifts tool-call accuracy.',
+  },
+  'AI-016': {
+    targetTimeComplexity: 'O(log m) catalog search + dry-run scan',
+    targetSpaceComplexity: 'O(page_size) cursor-bounded payload',
+    complexityQuestion:
+      'Why does progressive MCP schema discovery (`search -> describe -> dry_run -> execute`) beat dumping all DDLs into context?',
+    complexityAnswer:
+      'Loading 10K DDLs blows token complexity to `O(tables · cols)` per call. Progressive discovery keeps context `O(1)` (~a handful of relevant tables) and cursor pagination caps output payloads at `O(page_size)` (<=64 KB).',
+  },
+  'AI-017': {
+    targetTimeComplexity: 'O(AST) static parse + bounded dry-run',
+    targetSpaceComplexity: 'O(1) per-session budget counter',
+    complexityQuestion:
+      'What is the guardrail overhead compared to the blast radius of an unpartitioned 400 TB cross-join?',
+    complexityAnswer:
+      'SQL AST inspection runs in `O(query_length)` (<5 ms) and prevents `O(n · m)` Cartesian explosions. Session budget counters use `O(1)` Redis state to stop multi-query retry loops before spend spikes.',
+  },
+  'AI-018': {
+    targetTimeComplexity: 'O(s) bounded steps (<= 15 turns)',
+    targetSpaceComplexity: 'O(s) checkpoint rows + compacted memory',
+    complexityQuestion:
+      'How does step-level compaction keep token cost from growing `O(s²)` over a 20-step agent run?',
+    complexityAnswer:
+      'Re-sending full raw tool outputs on every step grows cumulative prompt tokens `O(s²)`. Compaction + URI pointers keep working context bounded so multi-step cost grows closer to `O(s)`.',
+  },
+  'AI-019': {
+    targetTimeComplexity: 'O(1) TTFT-bounded failover (<= 2 retries)',
+    targetSpaceComplexity: 'O(1) rolling circuit-breaker window',
+    complexityQuestion:
+      'How do circuit breakers and a 10% retry budget prevent `O(r · load)` amplification storms during provider outages?',
+    complexityAnswer:
+      'Unbounded retries multiply outage traffic by `(1 + retries)`, stalling recovery. Capping retries to 10% with open-circuit failover bounds extra load to `O(1.1×)` and keeps p99 latency under 8 s.',
+  },
+  'AI-020': {
+    targetTimeComplexity: 'O(g) pre-code evals per workflow',
+    targetSpaceComplexity: 'O(1) spec & rollback gate config',
+    complexityQuestion:
+      'What is the iteration cost trade-off between spec-driven eval gates and ad-hoc prompt tweaking?',
+    complexityAnswer:
+      'Upfront golden cases cost `O(g)` eval calls per PR but eliminate weeks of unbounded manual regression loops and P0 incident rollbacks in production.',
+  },
+  'AI-021': {
+    targetTimeComplexity: 'O(g) parallel PR gate (<= 4 min)',
+    targetSpaceComplexity: 'O(g) frozen fixture snapshots',
+    complexityQuestion:
+      'How does deterministic-first grading + fixture freezing affect CI eval runtime, cost, and variance?',
+    complexityAnswer:
+      'Exact/AST/SQL assertions run in `O(1)` ms with $0 LLM cost; reserving judges for prose cuts CI API spend ~5–10×. Parallelizing ~100 stratified cases holds PR gate wall time under 4 min.',
+  },
+  'AI-022': {
+    targetTimeComplexity: 'O(n) pipelined stream (<800 ms p50)',
+    targetSpaceComplexity: 'O(1) clause-level micro-buffer',
+    complexityQuestion:
+      'Compare serial batch STT->LLM->TTS latency vs. clause-pipelined streaming latency.',
+    complexityAnswer:
+      'Serial batching sums every full stage (`T_stt + T_llm + T_tts` ≈ 4.5 s). Full-duplex streaming overlaps them so perceived latency equals only first-chunk startup (`O(first_clause)` ≈ 660–870 ms p50) with `O(1)` buffer memory.',
+  },
+  'AI-023': {
+    targetTimeComplexity: 'O(1) turn_id cancel & audio flush (<150 ms)',
+    targetSpaceComplexity: 'O(k) word-timestamp alignment buffer',
+    complexityQuestion:
+      'What is the cancellation latency and state-memory footprint of monotonic `turn_id` barge-in handling?',
+    complexityAnswer:
+      'Incrementing `turn_id` and emitting `FLUSH_AUDIO` cancels downstream streams in `O(1)` (<150 ms halt). Keeping TTS word-timestamp cursors takes `O(k)` per active utterance for exact heard-text truncation.',
+  },
+  'AI-024': {
+    targetTimeComplexity: 'O(critical_path) parallel DAG fan-out',
+    targetSpaceComplexity: 'O(a) compact typed handoff artifacts',
+    complexityQuestion:
+      'How does typed JSON handoff between specialists compare in token cost vs. forwarding raw 14K-token histories?',
+    complexityAnswer:
+      'Parallel sub-agents reduce wall time from `Σ T_i` to `max T_i` on independent branches. Passing typed JSON summaries keeps inter-agent tokens `O(a)` instead of `O(agents · full_history)` quadratic bloat.',
+  },
+  'AI-025': {
+    targetTimeComplexity: 'O(c) claim checks (async on 95% traffic)',
+    targetSpaceComplexity: 'O(1) per-trace judge verdict',
+    complexityQuestion:
+      'How do deterministic pre-checks and async sampling control the cost and latency overhead of LLM-as-a-judge?',
+    complexityAnswer:
+      'Deterministic number/citation checks catch ~40% of numerical errors in `O(1)` ms at $0. Async 10–20% sampling keeps online user latency overhead at 0 ms while claim-level checks scale linearly `O(c)` with answer claims.',
+  },
+  'AI-026': {
+    targetTimeComplexity: 'O(1) aggregate lag + O(b) batch drift check',
+    targetSpaceComplexity: 'O(w) rolling histogram window',
+    complexityQuestion:
+      'What is the compute complexity of label-free drift monitoring across millions of daily queries?',
+    complexityAnswer:
+      'Freshness/parity queries use `O(1)` partition metadata. Histogram/PSI drift compares compressed summaries over window `w` (`O(b)` batch pass), catching regressions without storing raw full-history vectors in memory.',
+  },
+  'AI-027': {
+    targetTimeComplexity: 'O(1) <=15 ms router + weighted mix',
+    targetSpaceComplexity: 'O(1) classifier head weights',
+    complexityQuestion:
+      'Analyze the cost & latency math when routing 65% simple queries to a 12× cheaper small model with 10% cascade rate.',
+    complexityAnswer:
+      'Router overhead is `O(d)` dot-product (<=15 ms reusing the query embedding). Effective cost drops `~50–65%` vs. 100% frontier; beware high cascade rates (>30%), which trigger `2×` serial latency (double-pay trap).',
+  },
+  'AI-028': {
+    targetTimeComplexity: 'O(1) hash bucketing, 0 ms shadow user lag',
+    targetSpaceComplexity: 'O(n) offline comparison trace log',
+    complexityQuestion:
+      'What is the live latency overhead and storage footprint of running shadow execution alongside sticky A/B bucketing?',
+    complexityAnswer:
+      'Sticky `hash(experiment + tenant_id)` assigns arms in `O(1)`. Async shadow mirroring adds `0 ms` to live user latency while logging dry-run write diffs for offline comparison (`O(n)` storage with retention TTL).',
+  },
+  'AI-029': {
+    targetTimeComplexity: 'O(n) async SSE token stream',
+    targetSpaceComplexity: 'O(1) worker memory per SSE stream',
+    complexityQuestion:
+      'Why does async SSE + disconnect cancellation outperform synchronous buffering on FastAPI for 2,500 concurrent users?',
+    complexityAnswer:
+      'Streaming yields first tokens immediately (`O(TTFT)`) using non-blocking `O(1)` coroutine memory instead of pinning threads for 20+ seconds. Disconnect propagation cancels upstream LLM/SQL calls instantly.',
+  },
+  'AI-030': {
+    targetTimeComplexity: 'O(Δ) batch + O(log n) serving planes',
+    targetSpaceComplexity: 'O(n) Iceberg SoR + tiered index shards',
+    complexityQuestion:
+      'Explain how separating System-of-Record, Enrichment, Serving, and Control planes keeps petabyte scale inside $500K/mo.',
+    complexityAnswer:
+      'Iceberg holds petabytes cheaply (`O(n)` object storage); incremental diffs keep enrichment `O(Δ)`; quantized tiered search serves `<80 ms` (`O(log n)`); and model routing + caching bound online LLM spend inside the fixed budget.',
+  },
+};
+
+export const AI_PROBLEMS: Problem[] = AI_PROBLEM_ITEMS.map((item) => {
+  const cx = AI_COMPLEXITY_BY_ID[item.id];
+  return {
+    id: item.id,
+    track: 'AI / GenAI',
+    title: item.title,
+    difficulty: item.difficulty,
+    topic: item.topic,
+    companies: item.companies,
+    sourceTag: 'Common Pattern',
+    prompt: `${item.prompt}\n\nRole calibration: ${item.roleFocus}.`,
+    constraints: item.constraints,
+    examples: [
+      {
+        input: `Sprint Day ${item.sprintDay} · ${item.roleFocus}`,
+        output: `${item.evaluationChecklist.length}-point evaluation checklist + structured architecture notes`,
+        explanation: `Target track slug: ${item.slug}`,
+      },
+    ],
+    hints: item.hints,
+    editorial: item.referenceApproach,
+    targetTimeComplexity: cx?.targetTimeComplexity,
+    targetSpaceComplexity: cx?.targetSpaceComplexity,
+    complexityQuestion: cx?.complexityQuestion,
+    complexityAnswer: cx?.complexityAnswer,
+    starterCode: item.starterNotes,
+    solutionCode: item.referenceApproach,
+    scenarioPoints: item.evaluationChecklist,
+    sprintDay: item.sprintDay,
+    tags: [item.roleFocus.split(' ')[0], 'AI/Agentic'],
+    displayNote: `Calibrated for ${item.roleFocus} · Slug: ${item.slug}`,
+  };
+});

@@ -174,6 +174,10 @@ export interface Problem {
   editorial: string;
   timeComplexity?: string;
   spaceComplexity?: string;
+  targetTimeComplexity?: string;
+  targetSpaceComplexity?: string;
+  complexityQuestion?: string;
+  complexityAnswer?: string;
   starterCode: string;
   solutionCode: string;
   // Shared non-placeholder fixture contract (required for SQL, Python, DSA, PySpark)
@@ -269,6 +273,16 @@ export interface PlanContext {
   queue: string[];
 }
 
+export interface ComplexityAttempt {
+  timeComplexity: string;
+  spaceComplexity: string;
+  note?: string;
+  timeMatched: boolean | null;
+  spaceMatched: boolean | null;
+  matched: boolean | null;
+  checkedAt: string;
+}
+
 export interface SubmissionRecord {
   id: string;
   problemId: string;
@@ -281,6 +295,7 @@ export interface SubmissionRecord {
   durationSec?: number;
   dialect?: SqlDialect;
   mistakeTags?: MistakeTag[];
+  complexity?: ComplexityAttempt;
   createdAt: string;
 }
 
@@ -458,6 +473,7 @@ export interface PracticeState {
   revisionQueue: string[];
   solutionUnlocked: string[];
   submissions: SubmissionRecord[];
+  complexityAttempts?: Record<string, ComplexityAttempt>;
   discussions: Record<string, DiscussionComment[]>;
   mockScores: MockScoreRecord[];
   activityTimestamps: string[];

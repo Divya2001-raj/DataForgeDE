@@ -24,6 +24,7 @@ import { PY_DSA_FIXTURE_SNAPSHOTS } from './pyDsaFixtureSnapshots';
 import { getPySparkFixtures } from './pysparkFixtures';
 import { validateCodingFixtures } from './fixtureValidator';
 import { buildDialectConfigsForSqlProblem } from '../engines/sqlDialectTranspiler';
+import { enrichProblemComplexity } from './complexityMetadata';
 import {
   PREPARE_SH_DEVOPS_PROBLEMS,
   PREPARE_SH_DSA_PROBLEMS,
@@ -285,29 +286,29 @@ const SPRINT_DAY_BY_SDE_ID = new Map<string, number>(
 export const SQL_PROBLEMS: Problem[] = [
   ...RAW_SQL_PROBLEMS.map(hydrateSqlProblem),
   ...PREPARE_SH_SQL_PROBLEMS.map(attachSqlDialects),
-];
+].map(enrichProblemComplexity);
 export const PYTHON_PROBLEMS: Problem[] = [
   ...RAW_PYTHON_PROBLEMS.map(hydratePyDsaProblem),
   ...PREPARE_SH_PYTHON_PROBLEMS,
-];
+].map(enrichProblemComplexity);
 export const DSA_PROBLEMS: Problem[] = [
   ...RAW_DSA_PROBLEMS.map(hydratePyDsaProblem),
   ...PREPARE_SH_DSA_PROBLEMS,
-];
+].map(enrichProblemComplexity);
 export const PYSPARK_PROBLEMS: Problem[] = [
   ...RAW_PYSPARK_PROBLEMS.map(hydratePySparkProblem),
   ...PREPARE_SH_PYSPARK_PROBLEMS,
-];
+].map(enrichProblemComplexity);
 export const ALL_DE_SCENARIOS: Problem[] = [
   ...DE_SCENARIOS,
   ...PREPARE_SH_SNOWFLAKE_PROBLEMS.map(attachSqlDialects),
   ...PREPARE_SH_GIT_PROBLEMS,
   ...PREPARE_SH_DEVOPS_PROBLEMS,
-];
+].map(enrichProblemComplexity);
 export const SENIOR_DE_PROBLEMS: Problem[] = RAW_SENIOR_DE_PROBLEMS.map((p) => {
   const hydrated = hydrateSeniorDeProblem(p);
   const sprintDay = SPRINT_DAY_BY_SDE_ID.get(hydrated.id);
-  return sprintDay ? { ...hydrated, sprintDay } : hydrated;
+  return enrichProblemComplexity(sprintDay ? { ...hydrated, sprintDay } : hydrated);
 });
 
 export {
