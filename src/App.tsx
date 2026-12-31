@@ -958,19 +958,21 @@ export default function App() {
             </span>
           </div>
           <div className="flex items-center gap-2 shrink-0">
-            <GitHubStatusPill
-              hasToken={Boolean(githubConfig.token.trim())}
-              pendingCount={githubQueue.length}
-              online={isOnline}
-              isTokenError={githubIsTokenError}
-              isSyncing={githubSyncing}
-              onClick={() => {
-                navigate('settings');
-                setTimeout(() => {
-                  document.getElementById('settings-github-sync')?.scrollIntoView({ behavior: 'smooth' });
-                }, 60);
-              }}
-            />
+            {(route !== 'home' || Boolean(githubConfig.token.trim())) && (
+              <GitHubStatusPill
+                hasToken={Boolean(githubConfig.token.trim())}
+                pendingCount={githubQueue.length}
+                online={isOnline}
+                isTokenError={githubIsTokenError}
+                isSyncing={githubSyncing}
+                onClick={() => {
+                  navigate('settings');
+                  setTimeout(() => {
+                    document.getElementById('settings-github-sync')?.scrollIntoView({ behavior: 'smooth' });
+                  }, 60);
+                }}
+              />
+            )}
             <AccountAvatarMenu
               session={authSession}
               onSaveSession={setAuthSession}
@@ -1016,19 +1018,11 @@ export default function App() {
               <HomeView
                 activeDay={state.activeDay}
                 statuses={state.statuses}
-                bookmarks={state.bookmarks}
-                revisionQueue={state.revisionQueue}
-                submissions={state.submissions}
-                activityTimestamps={state.activityTimestamps}
                 seniorDeDaySwaps={state.seniorDeDaySwaps}
                 readingState={readingState}
                 sectionStreaks={sectionStreaks}
                 onPickAnotherReading={handlePickAnotherReading}
-                onResetReadingPick={handleResetReadingPick}
                 onToggleReadingRead={handleToggleReadingRead}
-                onChangeReadingPriority={handleChangeReadingPriority}
-                onChangeReadingCategory={handleChangeReadingCategory}
-                onUpdateReadingNote={handleUpdateReadingNote}
                 onNavigate={navigate}
                 onOpenProblem={(id, ctx) => openProblem(id, false, ctx ?? null)}
                 onSelectDay={(day) => updateState((prev) => ({ ...prev, activeDay: day }))}
@@ -1376,6 +1370,15 @@ export default function App() {
                 statuses={state.statuses}
                 submissions={state.submissions}
                 activityTimestamps={state.activityTimestamps}
+                sectionStreaks={sectionStreaks}
+                completedSprintItems={SPRINT_30_DAYS.reduce(
+                  (acc, d) =>
+                    acc +
+                    getSprintDayQueue(d, state.seniorDeDaySwaps).filter(
+                      (id) => state.statuses[id] === 'solved'
+                    ).length,
+                  0
+                )}
                 onOpenProblem={(id) => openProblem(id)}
               />
             )}

@@ -43,6 +43,8 @@ import { DifficultyText } from './shared';
 import { AuthSession } from '../lib/authSession';
 import { GitHubConfig, GitQueueItem } from '../lib/githubSync';
 import { AccountSettingsCard, GitHubSyncSettingsCard } from './AccountAndGitHubUI';
+import { DashboardReadinessBanner } from './StreakCalendar90';
+import { SectionStreaksState } from '../lib/sectionStreaks';
 
 export function RevisionView({
   revisionQueue,
@@ -233,11 +235,15 @@ export function ProgressView({
   statuses,
   submissions,
   activityTimestamps,
+  sectionStreaks,
+  completedSprintItems = 0,
   onOpenProblem,
 }: {
   statuses: Record<string, ProblemStatus>;
   submissions: SubmissionRecord[];
   activityTimestamps: string[];
+  sectionStreaks?: SectionStreaksState;
+  completedSprintItems?: number;
   onOpenProblem: (id: string) => void;
 }) {
   const chartData = useMemo(() => {
@@ -306,6 +312,13 @@ export function ProgressView({
           Track mastery across all 8 domains, 12-week submission heatmap, and recent run history.
         </p>
       </div>
+
+      {sectionStreaks && (
+        <DashboardReadinessBanner
+          sectionStreaks={sectionStreaks}
+          completedSprintItems={completedSprintItems}
+        />
+      )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">

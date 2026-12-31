@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { ArrowRight, CheckCircle2, Clock, CloudCheck, FolderGit2, Moon, Play, RefreshCw, Sun } from 'lucide-react';
+import { ArrowRight, CheckCircle2, Clock, CloudCheck, Flame, FolderGit2, Moon, Play, RefreshCw, Sun } from 'lucide-react';
 import {
-  ALL_PROBLEMS,
   NEETCODE_12_TOPICS,
   PROBLEMS_BY_ID,
   PROBLEMS_BY_TRACK,
@@ -9,7 +8,6 @@ import {
 import { PROJECTS_BY_ID } from '../data/projects';
 import {
   SPRINT_30_DAYS,
-  SPRINT_30_INTEGRITY,
   getEffectiveSeniorDeIdForDay,
   getSprintDay,
   getSprintDayQueue,
@@ -19,66 +17,65 @@ import {
   ProblemStatus,
   RouteId,
   SPRINT_SLOT_LABELS,
-  SubmissionRecord,
-  TrackId,
 } from '../data/types';
-import { MorningReadingPriority } from '../data/morningReadingTopics';
 import { MorningReadingState } from '../lib/dailyReadingPicker';
-import { SectionStreaksState, StreakSectionId } from '../lib/sectionStreaks';
+import {
+  FINAL_TARGET_DATE,
+  computeDaysLeft,
+  getElapsedDayFromAnchor,
+} from '../lib/deadlines';
+import {
+  SectionStreaksState,
+  computeOverall90DayStreak,
+  getKolkataDateKey,
+} from '../lib/sectionStreaks';
 import { CompanyLogoRow } from './CompanyLogo';
-import { DashboardStreakStrip, MorningReadingCard } from './MorningReadingView';
-import { DashboardReadinessBanner, StreakCalendar90 } from './StreakCalendar90';
+import { MorningReadingMinimalCard } from './MorningReadingView';
+import { StreakCalendar90 } from './StreakCalendar90';
 import { BookmarkButton, DifficultyText, StatusIcon } from './shared';
+
+const DASHBOARD_SLOT_LABELS = [
+  'SQL',
+  'Python',
+  'PySpark',
+  'DSA',
+  'Modeling',
+  'Design',
+  'Other',
+  'Senior DE',
+  'AI',
+] as const;
 
 export function HomeView({
   activeDay,
   statuses,
-  bookmarks,
-  revisionQueue,
-  submissions,
-  activityTimestamps,
   seniorDeDaySwaps,
   readingState,
   sectionStreaks,
   onPickAnotherReading,
-  onResetReadingPick,
   onToggleReadingRead,
-  onChangeReadingPriority,
-  onChangeReadingCategory,
-  onUpdateReadingNote,
   onNavigate,
   onOpenProblem,
   onSelectDay,
 }: {
   activeDay: number;
   statuses: Record<string, ProblemStatus>;
-  bookmarks: string[];
-  revisionQueue: string[];
-  submissions: SubmissionRecord[];
-  activityTimestamps: string[];
   seniorDeDaySwaps?: Record<number, string>;
   readingState?: MorningReadingState;
   sectionStreaks?: SectionStreaksState;
   onPickAnotherReading?: () => void;
-  onResetReadingPick?: () => void;
   onToggleReadingRead?: (topicId: string) => void;
-  onChangeReadingPriority?: (priority: 'All' | MorningReadingPriority) => void;
-  onChangeReadingCategory?: (categoryId: string) => void;
-  onUpdateReadingNote?: (topicId: string, patch: { questionId?: string; answer?: string; checked?: boolean }) => void;
   onNavigate: (route: RouteId) => void;
   onOpenProblem: (id: string, planContext?: PlanContext | null) => void;
   onSelectDay: (day: number) => void;
 }) {
+  const todayKey = getKolkataDateKey();
   const dayPlan = getSprintDay(activeDay);
   const dayQueue = useMemo(
     () => getSprintDayQueue(dayPlan, seniorDeDaySwaps),
     [dayPlan, seniorDeDaySwaps]
   );
-  const daySolved = dayQueue.filter((id) => statuses[id] === 'solved').length;
-  const totalSolved = useMemo(
-    () => ALL_PROBLEMS.filter((p) => statuses[p.id] === 'solved').length,
-    [statuses]
-  );
+
   const completedSprintItems = useMemo(() => {
     let count = 0;
     for (const d of SPRINT_30_DAYS) {
@@ -90,221 +87,95 @@ export function HomeView({
     return count;
   }, [statuses, seniorDeDaySwaps]);
 
+  const overall = useMemo(
+    () => (sectionStreaks ? computeOverall90DayStreak(sectionStreaks, todayKey) : null),
+    [sectionStreaks, todayKey]
+  );
+  const elapsedTier1Day = getElapsedDayFromAnchor(todayKey, 30);
+  const { daysLeft } = computeDaysLeft(FINAL_TARGET_DATE, todayKey);
   const nextId = dayQueue.find((id) => statuses[id] !== 'solved') ?? dayQueue[0];
 
-  const tracks: TrackId[] = [
-    'SQL',
-    'Python',
-    'DSA',
-    'PySpark',
-    'Data Modelling',
-    'System Design',
-    'Data Engineering',
-    'Senior DE',
-    'AI / GenAI',
-  ];
+  const morningIndices = [0, 1, 2, 3];
+  const eveningIndices = [4, 5, 6, 7, 8];
 
-  const trackRouteMap: Record<TrackId, RouteId> = {
-    SQL: 'sql',
-    Python: 'python',
-    DSA: 'dsa',
-    PySpark: 'pyspark',
-    'Data Modelling': 'modeling',
-    'System Design': 'system-design',
-    'Data Engineering': 'data-engineering',
-    'Senior DE': 'senior-de',
-    'AI / GenAI': 'ai-genai',
+  const renderQueueRow = (idx: number) => {
+    const id = dayQueue[idx];
+    const problem = PROBLEMS_BY_ID[id];
+    const label = DASHBOARD_SLOT_LABELS[idx] ?? SPRINT_SLOT_LABELS[idx]?.label;
+    if (!problem || !label) return null;
+    const st = statuses[id] ?? 'unattempted';
+    return (
+      <button
+        key={`${idx}-${id}`}
+        type="button"
+        onClick={() => onOpenProblem(id, { day: dayPlan.day, queue: dayQueue })}
+        className="flex w-full items-center gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--bg-panel-hover)] cursor-pointer"
+      >
+        <StatusIcon status={st} />
+        <span className="w-[4.5rem] shrink-0 text-[11px] font-medium text-[var(--text-secondary)]">
+          {label}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-xs font-medium text-[var(--text-primary)]">
+          {problem.title}
+        </span>
+        <DifficultyText difficulty={problem.difficulty} />
+      </button>
+    );
   };
 
-  // Compact 84-day (12-week) GitHub-style heatmap
-  const heatmapDays = useMemo(() => {
-    const counts: Record<string, number> = {};
-    for (const ts of activityTimestamps) {
-      const day = ts.slice(0, 10);
-      counts[day] = (counts[day] ?? 0) + 1;
-    }
-    const today = new Date();
-    const list: { date: string; count: number }[] = [];
-    for (let i = 83; i >= 0; i--) {
-      const d = new Date(today);
-      d.setDate(today.getDate() - i);
-      const iso = d.toISOString().slice(0, 10);
-      list.push({ date: iso, count: counts[iso] ?? 0 });
-    }
-    return list;
-  }, [activityTimestamps]);
-
-  const recentlyAttempted = useMemo(() => {
-    const seen = new Set<string>();
-    const out: { id: string; status: SubmissionRecord['status']; createdAt: string }[] = [];
-    for (const s of submissions) {
-      if (seen.has(s.problemId)) continue;
-      if (!PROBLEMS_BY_ID[s.problemId]) continue;
-      seen.add(s.problemId);
-      out.push({ id: s.problemId, status: s.status, createdAt: s.createdAt });
-      if (out.length >= 5) break;
-    }
-    return out;
-  }, [submissions]);
-
-  const bookmarkedPreview = useMemo(
-    () => bookmarks.map((id) => PROBLEMS_BY_ID[id]).filter(Boolean).slice(0, 5),
-    [bookmarks]
-  );
-
-  const revisionPreview = useMemo(
-    () => revisionQueue.map((id) => PROBLEMS_BY_ID[id]).filter(Boolean).slice(0, 5),
-    [revisionQueue]
-  );
-
-  const weakestTopics = useMemo(() => {
-    const stats = new Map<string, { topic: string; track: TrackId; total: number; solved: number; attempted: number }>();
-    for (const p of ALL_PROBLEMS) {
-      const key = `${p.track}::${p.topic}`;
-      const cur = stats.get(key) ?? { topic: p.topic, track: p.track, total: 0, solved: 0, attempted: 0 };
-      cur.total += 1;
-      const st = statuses[p.id];
-      if (st === 'solved') cur.solved += 1;
-      if (st === 'attempted') cur.attempted += 1;
-      stats.set(key, cur);
-    }
-    return Array.from(stats.values())
-      .filter((t) => t.total >= 3)
-      .sort((a, b) => {
-        if (b.attempted !== a.attempted) return b.attempted - a.attempted;
-        const pa = a.solved / a.total;
-        const pb = b.solved / b.total;
-        if (pa !== pb) return pa - pb;
-        return b.total - a.total;
-      })
-      .slice(0, 5);
-  }, [statuses]);
-
   return (
-    <div className="space-y-6">
-      {/* Primary Focus Header */}
-      <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-5">
-        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-          <div className="space-y-1.5">
-            <div className="text-xs text-[var(--text-secondary)]">
-              Day {dayPlan.day} of 30 · {dayPlan.phase}
-            </div>
-            <h1 className="text-xl font-semibold tracking-tight text-[var(--text-primary)]">
-              {dayPlan.title}
-            </h1>
-            <p className="max-w-2xl text-xs leading-5 text-[var(--text-secondary)]">
-              {dayPlan.focus}
-            </p>
+    <div className="space-y-4">
+      {/* 1. Top Status Strip (single compact row) */}
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-4 py-3">
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs font-mono tabular-nums">
+          <div className="inline-flex items-center gap-1.5 text-[var(--text-primary)]">
+            <Flame
+              className={`h-3.5 w-3.5 shrink-0 ${
+                overall?.completedToday
+                  ? 'text-[var(--status-pass)]'
+                  : (overall?.current ?? 0) > 0
+                  ? 'text-[var(--accent)]'
+                  : 'text-[var(--text-muted)]'
+              }`}
+            />
+            <span className="font-semibold">Day {overall?.totalQualifiedDays ?? 0} / 90</span>
+            <span className="text-[var(--text-muted)]">· Best: {overall?.best ?? 0}d</span>
           </div>
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() =>
-                onOpenProblem(nextId, {
-                  day: dayPlan.day,
-                  queue: dayQueue,
-                })
-              }
-              className="inline-flex items-center gap-1.5 rounded bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] whitespace-nowrap cursor-pointer"
-            >
-              <Play className="h-3.5 w-3.5" />
-              Continue {nextId}
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('today')}
-              className="inline-flex items-center gap-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2 text-xs font-medium text-[var(--text-primary)] hover:bg-[var(--bg-panel-hover)] whitespace-nowrap cursor-pointer"
-            >
-              Today&apos;s Practice ({daySolved} / 9)
-            </button>
+
+          <span className="hidden h-3.5 w-px bg-[var(--border-subtle)] sm:inline-block" />
+
+          <div className="text-[var(--text-primary)]">
+            <span className="font-sans text-[var(--text-secondary)]">Tier-1 Sprint:</span>{' '}
+            <span className="font-semibold">Day {elapsedTier1Day} / 30</span>{' '}
+            <span className="text-[var(--text-muted)]">({completedSprintItems} / 270)</span>
+          </div>
+
+          <span className="hidden h-3.5 w-px bg-[var(--border-subtle)] sm:inline-block" />
+
+          <div className="text-[var(--text-primary)]">
+            <span className="font-sans text-[var(--text-secondary)]">Deadline:</span>{' '}
+            <span>Mar 28, 2027</span>{' '}
+            <span className="text-[var(--accent)]">
+              · {daysLeft >= 0 ? `${daysLeft}d left` : `${Math.abs(daysLeft)}d past`}
+            </span>
           </div>
         </div>
 
-        <div className="mt-4 h-1.5 w-full overflow-hidden rounded bg-[var(--bg-canvas)]">
-          <div
-            className="h-full bg-[var(--accent)] transition-all"
-            style={{ width: `${Math.round((daySolved / 9) * 100)}%` }}
-          />
-        </div>
-      </div>
-
-      {/* Key Metrics Strip */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
-          <div className="text-xs text-[var(--text-secondary)]">Today&apos;s Progress</div>
-          <div className="mt-1 text-2xl font-semibold text-[var(--text-primary)] tabular-nums">
-            {daySolved} / 9
-          </div>
-          <div className="mt-1 text-[11px] text-[var(--text-muted)]">Day {activeDay} of 30 active</div>
-        </div>
-        <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4">
-          <div className="text-xs text-[var(--text-secondary)]">Total Solved</div>
-          <div className="mt-1 text-2xl font-semibold text-[var(--status-pass)] tabular-nums">
-            {totalSolved} / {ALL_PROBLEMS.length}
-          </div>
-          <div className="mt-1 text-[11px] text-[var(--text-muted)]">
-            {SPRINT_30_INTEGRITY.totalItems} sprint slots ({SPRINT_30_INTEGRITY.uniqueCoreCount}+{SPRINT_30_INTEGRITY.uniqueSeniorDeCount})
-          </div>
-        </div>
         <button
           type="button"
-          onClick={() => onNavigate('revision')}
-          className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 text-left hover:bg-[var(--bg-panel-hover)] cursor-pointer"
+          onClick={() => onOpenProblem(nextId, { day: dayPlan.day, queue: dayQueue })}
+          className="inline-flex shrink-0 items-center gap-1.5 rounded bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-ink)] transition-colors hover:bg-[var(--accent-hover)] cursor-pointer"
         >
-          <div className="text-xs text-[var(--text-secondary)]">Revision Queue</div>
-          <div className="mt-1 text-2xl font-semibold text-[var(--diff-medium)] tabular-nums">
-            {revisionQueue.length}
-          </div>
-          <div className="mt-1 text-[11px] text-[var(--text-muted)]">Auto-queued failures</div>
+          Start Today&apos;s Practice
+          <ArrowRight className="h-3.5 w-3.5" />
         </button>
-        <button
-          type="button"
-          onClick={() => onNavigate('bookmarks')}
-          className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 text-left hover:bg-[var(--bg-panel-hover)] cursor-pointer"
-        >
-          <div className="text-xs text-[var(--text-secondary)]">Bookmarks</div>
-          <div className="mt-1 text-2xl font-semibold text-[var(--text-primary)] tabular-nums">
-            {bookmarks.length}
-          </div>
-          <div className="mt-1 text-[11px] text-[var(--text-muted)]">Saved for review</div>
-        </button>
-      </div>
+      </section>
 
-      {/* 90-Day Streak & Tier-1 Readiness Banner + Deadlines Strip */}
-      {sectionStreaks && (
-        <DashboardReadinessBanner
-          sectionStreaks={sectionStreaks}
-          completedSprintItems={completedSprintItems}
-          totalSprintItems={SPRINT_30_INTEGRITY.totalItems}
-        />
-      )}
-
-      {/* Per-Section Streaks Strip */}
-      {sectionStreaks && (
-        <DashboardStreakStrip
-          sectionStreaks={sectionStreaks}
-          onSelectSection={(sec: StreakSectionId) => {
-            const routeBySection: Record<StreakSectionId, RouteId> = {
-              sql: 'sql',
-              python: 'python',
-              dsa: 'dsa',
-              pyspark: 'pyspark',
-              modeling: 'modeling',
-              design: 'system-design',
-              other: 'data-engineering',
-              seniorDe: 'senior-de',
-              ai: 'ai-genai',
-              morningReading: 'morning-reading',
-            };
-            onNavigate(routeBySection[sec]);
-          }}
-        />
-      )}
-
-      {/* 90-Day Streak Calendar Widget (2027-01-01 to 2027-03-31) */}
+      {/* 2. 90-Day Streak Calendar */}
       {sectionStreaks && (
         <StreakCalendar90
           sectionStreaks={sectionStreaks}
+          todayKey={todayKey}
           onJumpToSprintDay={(day) => {
             onSelectDay(day);
             onNavigate('today');
@@ -312,289 +183,39 @@ export function HomeView({
         />
       )}
 
-      {/* Daily Morning Reading Card */}
-      {readingState &&
-        sectionStreaks &&
-        onPickAnotherReading &&
-        onResetReadingPick &&
-        onToggleReadingRead &&
-        onChangeReadingPriority &&
-        onChangeReadingCategory &&
-        onUpdateReadingNote && (
-          <MorningReadingCard
-            readingState={readingState}
-            sectionStreaks={sectionStreaks}
-            onPickAnother={onPickAnotherReading}
-            onResetPick={onResetReadingPick}
-            onToggleRead={onToggleReadingRead}
-            onChangePriority={onChangeReadingPriority}
-            onChangeCategory={onChangeReadingCategory}
-            onUpdateNote={onUpdateReadingNote}
-            onBrowseAll={() => onNavigate('morning-reading')}
-          />
-        )}
+      {/* 3. Minimal Morning Reading Card */}
+      {readingState && sectionStreaks && onToggleReadingRead && onPickAnotherReading && (
+        <MorningReadingMinimalCard
+          readingState={readingState}
+          sectionStreaks={sectionStreaks}
+          onToggleRead={onToggleReadingRead}
+          onPickAnother={onPickAnotherReading}
+          onOpenTopicPage={() => onNavigate('morning-reading')}
+        />
+      )}
 
-      {/* Compact GitHub-style Activity Heatmap */}
-      <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 space-y-2.5">
-        <div className="flex items-center justify-between text-xs">
-          <span className="font-semibold text-[var(--text-primary)]">12-Week Practice Activity</span>
-          <button
-            type="button"
-            onClick={() => onNavigate('progress')}
-            className="text-[var(--accent)] hover:underline cursor-pointer"
-          >
-            {heatmapDays.filter((d) => d.count > 0).length} active day(s) →
-          </button>
-        </div>
-        <div className="flex flex-wrap gap-1">
-          {heatmapDays.map((d) => {
-            const bg =
-              d.count === 0
-                ? 'var(--bg-canvas)'
-                : d.count === 1
-                ? 'rgba(0, 184, 163, 0.35)'
-                : d.count <= 3
-                ? 'rgba(0, 184, 163, 0.65)'
-                : '#2CBB5D';
-            return (
-              <div
-                key={d.date}
-                title={`${d.date}: ${d.count} event(s)`}
-                className="h-3.5 w-3.5 rounded-sm border border-[var(--border-subtle)]/50"
-                style={{ backgroundColor: bg }}
-              />
-            );
-          })}
-        </div>
-      </div>
-
-      {/* 4 Focus Widgets */}
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 space-y-2.5">
-          <div className="flex items-center justify-between text-xs">
-            <h2 className="font-semibold text-[var(--text-primary)]">Recently Attempted</h2>
-            <button
-              type="button"
-              onClick={() => onNavigate('progress')}
-              className="text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer"
-            >
-              History
-            </button>
+      {/* 4. Today's 9-Item Sprint Queue */}
+      <section className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+        <div className="overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+          <div className="flex items-center gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-3.5 py-2 text-[11px] font-semibold text-[var(--text-primary)]">
+            <Sun className="h-3.5 w-3.5 text-[var(--accent)]" />
+            Morning · Day {dayPlan.day}
           </div>
-          {recentlyAttempted.length === 0 ? (
-            <p className="text-xs text-[var(--text-muted)]">No attempts logged yet. Run your first solution to populate history.</p>
-          ) : (
-            <div className="space-y-1.5">
-              {recentlyAttempted.map((item) => {
-                const p = PROBLEMS_BY_ID[item.id];
-                if (!p) return null;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => onOpenProblem(p.id)}
-                    className="flex w-full items-center justify-between gap-2 rounded border border-[var(--border-subtle)]/70 bg-[var(--bg-canvas)] px-2.5 py-1.5 text-left text-xs hover:border-[var(--accent)] cursor-pointer"
-                  >
-                    <span className="flex items-center gap-2 min-w-0">
-                      <StatusIcon status={statuses[p.id] ?? 'attempted'} />
-                      <span className="font-mono text-[var(--text-muted)] shrink-0">{p.id}</span>
-                      <span className="truncate text-[var(--text-primary)]">{p.title}</span>
-                    </span>
-                    <DifficultyText difficulty={p.difficulty} />
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 space-y-2.5">
-          <div className="flex items-center justify-between text-xs">
-            <h2 className="font-semibold text-[var(--text-primary)]">Needs Revision</h2>
-            <button
-              type="button"
-              onClick={() => onNavigate('revision')}
-              className="text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer"
-            >
-              View all ({revisionQueue.length})
-            </button>
-          </div>
-          {revisionPreview.length === 0 ? (
-            <p className="text-xs text-[var(--text-muted)]">Queue clear. Failed submissions land here automatically for retry.</p>
-          ) : (
-            <div className="space-y-1.5">
-              {revisionPreview.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => onOpenProblem(p.id)}
-                  className="flex w-full items-center justify-between gap-2 rounded border border-[var(--border-subtle)]/70 bg-[var(--bg-canvas)] px-2.5 py-1.5 text-left text-xs hover:border-[var(--diff-medium)] cursor-pointer"
-                >
-                  <span className="flex items-center gap-2 min-w-0">
-                    <span className="font-mono text-[var(--diff-medium)] shrink-0">{p.id}</span>
-                    <span className="truncate text-[var(--text-primary)]">{p.title}</span>
-                  </span>
-                  <span className="text-[11px] text-[var(--text-muted)] shrink-0">{p.track}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 space-y-2.5">
-          <div className="flex items-center justify-between text-xs">
-            <h2 className="font-semibold text-[var(--text-primary)]">Bookmarks</h2>
-            <button
-              type="button"
-              onClick={() => onNavigate('bookmarks')}
-              className="text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer"
-            >
-              View all ({bookmarks.length})
-            </button>
-          </div>
-          {bookmarkedPreview.length === 0 ? (
-            <p className="text-xs text-[var(--text-muted)]">Bookmark tricky problems to keep them pinned for quick review.</p>
-          ) : (
-            <div className="space-y-1.5">
-              {bookmarkedPreview.map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => onOpenProblem(p.id)}
-                  className="flex w-full items-center justify-between gap-2 rounded border border-[var(--border-subtle)]/70 bg-[var(--bg-canvas)] px-2.5 py-1.5 text-left text-xs hover:border-[var(--accent)] cursor-pointer"
-                >
-                  <span className="flex items-center gap-2 min-w-0">
-                    <span className="font-mono text-[var(--text-muted)] shrink-0">{p.id}</span>
-                    <span className="truncate text-[var(--text-primary)]">{p.title}</span>
-                  </span>
-                  <DifficultyText difficulty={p.difficulty} />
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 space-y-2.5">
-          <div className="flex items-center justify-between text-xs">
-            <h2 className="font-semibold text-[var(--text-primary)]">Weakest Topics</h2>
-            <button
-              type="button"
-              onClick={() => onNavigate('problems')}
-              className="text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer"
-            >
-              Practice
-            </button>
-          </div>
-          <div className="space-y-1.5">
-            {weakestTopics.map((t) => {
-              const pct = Math.round((t.solved / t.total) * 100);
-              return (
-                <button
-                  key={`${t.track}-${t.topic}`}
-                  type="button"
-                  onClick={() => onNavigate(trackRouteMap[t.track])}
-                  className="flex w-full items-center justify-between gap-2 rounded border border-[var(--border-subtle)]/70 bg-[var(--bg-canvas)] px-2.5 py-1.5 text-left text-xs hover:border-[var(--accent)] cursor-pointer"
-                >
-                  <span className="truncate text-[var(--text-primary)]">
-                    {t.topic}{' '}
-                    <span className="text-[var(--text-muted)]">· {t.track}</span>
-                  </span>
-                  <span className="font-mono text-[11px] text-[var(--text-secondary)] shrink-0 tabular-nums">
-                    {t.solved}/{t.total} ({pct}%)
-                  </span>
-                </button>
-              );
-            })}
+          <div className="divide-y divide-[var(--border-subtle)]/70">
+            {morningIndices.map(renderQueueRow)}
           </div>
         </div>
-      </div>
 
-      {/* Track Mastery Grid */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-[var(--text-primary)]">Interview Tracks</h2>
-          <button
-            type="button"
-            onClick={() => onNavigate('problems')}
-            className="inline-flex items-center gap-1 text-xs text-[var(--accent)] hover:underline cursor-pointer"
-          >
-            Browse all problems <ArrowRight className="h-3.5 w-3.5" />
-          </button>
+        <div className="overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+          <div className="flex items-center gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--bg-sidebar)] px-3.5 py-2 text-[11px] font-semibold text-[var(--text-primary)]">
+            <Moon className="h-3.5 w-3.5 text-[var(--text-secondary)]" />
+            Evening · Day {dayPlan.day}
+          </div>
+          <div className="divide-y divide-[var(--border-subtle)]/70">
+            {eveningIndices.map(renderQueueRow)}
+          </div>
         </div>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {tracks.map((track) => {
-            const items = PROBLEMS_BY_TRACK[track];
-            const solved = items.filter((p) => statuses[p.id] === 'solved').length;
-            const pct = items.length ? Math.round((solved / items.length) * 100) : 0;
-            return (
-              <button
-                key={track}
-                type="button"
-                onClick={() => onNavigate(trackRouteMap[track])}
-                className="flex flex-col gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 text-left hover:border-[var(--border-strong)] hover:bg-[var(--bg-panel-hover)] transition-colors cursor-pointer"
-              >
-                <div className="flex items-center justify-between text-xs">
-                  <span className="font-medium text-[var(--text-primary)]">{track}</span>
-                  <span className="font-mono text-[var(--text-secondary)] tabular-nums">
-                    {solved}/{items.length}
-                  </span>
-                </div>
-                <div className="h-1 w-full overflow-hidden rounded bg-[var(--bg-canvas)]">
-                  <div className="h-full bg-[var(--diff-easy)]" style={{ width: `${pct}%` }} />
-                </div>
-                <div className="text-[11px] text-[var(--text-muted)] tabular-nums">{pct}% mastered</div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Quick 30-Day Sprint Switcher */}
-      <div className="space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-[var(--text-primary)]">30-Day Sprint Switcher (All Unlocked)</h2>
-          <button
-            type="button"
-            onClick={() => onNavigate('study-plans')}
-            className="text-xs text-[var(--accent)] hover:underline cursor-pointer"
-          >
-            Full 30-Day Plan →
-          </button>
-        </div>
-        <div className="grid grid-cols-3 gap-2 sm:grid-cols-6 lg:grid-cols-10">
-          {SPRINT_30_DAYS.map((d) => {
-            const q = getSprintDayQueue(d, seniorDeDaySwaps);
-            const done = q.filter((id) => statuses[id] === 'solved').length;
-            const isActive = d.day === activeDay;
-            return (
-              <button
-                key={d.day}
-                type="button"
-                onClick={() => {
-                  onSelectDay(d.day);
-                  onNavigate('today');
-                }}
-                className={`rounded-md border px-2 py-2 text-left transition-colors cursor-pointer ${
-                  isActive
-                    ? 'border-[var(--accent)] bg-[var(--accent)]/10'
-                    : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] hover:bg-[var(--bg-panel-hover)]'
-                }`}
-              >
-                <div className="flex items-center justify-between text-[11px] font-medium">
-                  <span className="text-[var(--text-primary)] tabular-nums">D{d.day}</span>
-                  <span
-                    className={`font-mono text-[10px] tabular-nums ${
-                      done === 9 ? 'text-[var(--status-pass)]' : 'text-[var(--text-secondary)]'
-                    }`}
-                  >
-                    {done}/9
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      </section>
     </div>
   );
 }

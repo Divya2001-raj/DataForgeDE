@@ -37,7 +37,7 @@ import {
 type CalendarFilterId = 'all' | StreakSectionId;
 
 const CALENDAR_FILTER_OPTIONS: { id: CalendarFilterId; label: string }[] = [
-  { id: 'all', label: 'All Sections' },
+  { id: 'all', label: 'All' },
   { id: 'sql', label: 'SQL' },
   { id: 'python', label: 'Python' },
   { id: 'dsa', label: 'DSA' },
@@ -301,19 +301,25 @@ export function StreakCalendar90({
   onJumpToSprintDay?: (day: number) => void;
 }) {
   const [activeFilter, setActiveFilter] = useState<CalendarFilterId>('all');
-  const [selectedDate, setSelectedDate] = useState<string>(todayKey);
+  const [selectedDate, setSelectedDate] = useState<string | null>(null);
 
   const allDates = useMemo(() => getAll90CalendarDates(), []);
   const overall = useMemo(
     () => computeOverall90DayStreak(sectionStreaks, todayKey),
     [sectionStreaks, todayKey]
   );
-  const elapsedTier1Day = getElapsedDayFromAnchor(todayKey, 30);
 
-  const activeSectionStreak = useMemo(() => {
-    if (activeFilter === 'all') return null;
-    return computeSectionStreak(sectionStreaks, activeFilter, todayKey);
-  }, [sectionStreaks, activeFilter, todayKey]);
+  const sectionStreakCounts = useMemo(() => {
+    const map: Record<StreakSectionId, { current: number; completedToday: boolean }> = {} as Record<
+      StreakSectionId,
+      { current: number; completedToday: boolean }
+    >;
+    for (const sec of ALL_STREAK_SECTIONS) {
+      const s = computeSectionStreak(sectionStreaks, sec, todayKey);
+      map[sec] = { current: s.current, completedToday: s.completedToday };
+    }
+    return map;
+  }, [sectionStreaks, todayKey]);
 
   const monthGroups = useMemo(() => {
     const groups: { monthKey: string; label: string; dates: string[]; offset: number }[] = [];
@@ -331,85 +337,86 @@ export function StreakCalendar90({
 
   const getCellCount = (dateKey: string): number => {
     if (activeFilter === 'all') {
-      const summary = getDateSectionSummary(sectionStreaks, dateKey);
-      return summary.totalItemCount;
+      return getDateSectionSummary(sectionStreaks, dateKey).totalItemCount;
     }
     return sectionStreaks.sections[activeFilter]?.itemsByDate[dateKey]?.length ?? 0;
   };
 
-  const inspectedDate = allDates.includes(selectedDate) ? selectedDate : allDates[0];
+  const inspectedDate = selectedDate && allDates.includes(selectedDate) ? selectedDate : null;
   const inspectedSummary = useMemo(
-    () => getDateSectionSummary(sectionStreaks, inspectedDate),
+    () => (inspectedDate ? getDateSectionSummary(sectionStreaks, inspectedDate) : null),
     [sectionStreaks, inspectedDate]
   );
-  const inspectedSprintDay = dayDiff(inspectedDate, STREAK_START_DATE) + 1;
+  const inspectedSprintDay = inspectedDate ? dayDiff(inspectedDate, STREAK_START_DATE) + 1 : 0;
   const inspectedIsTier1 = inspectedSprintDay >= 1 && inspectedSprintDay <= 30;
-  const inspectedDaysToMar28 = computeDaysLeft(FINAL_TARGET_DATE, inspectedDate).daysLeft;
 
   return (
-    <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 sm:p-5 space-y-4">
-      {/* Header Summary */}
+    <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 sm:p-5 space-y-3.5">
+      {/* Compact Header */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-          <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
-            <Calendar className="h-4 w-4 text-[var(--accent)]" />
-            90-Day Streak: {activeSectionStreak ? activeSectionStreak.current : overall.current}d (Best:{' '}
-            {activeSectionStreak ? activeSectionStreak.best : overall.best}d)
-          </span>
-          <span className="text-[var(--text-muted)]">·</span>
-          <span className="font-mono text-[11px] text-[var(--text-secondary)] tabular-nums">
-            Tier-1 Sprint: Day {elapsedTier1Day} / 30
-          </span>
-          <span className="text-[var(--text-muted)]">·</span>
-          <span className="font-mono text-[11px] text-[var(--text-muted)] tabular-nums">
-            Today: {todayKey}
-          </span>
+        <div className="flex items-center gap-2 text-xs">
+          <Calendar className="h-3.5 w-3.5 text-[var(--accent)]" />
+          <span className="font-semibold text-[var(--text-primary)]">90-Day Streak Calendar</span>
+          <span className="font-mono text-[10px] text-[var(--text-muted)]">Jan 1 – Mar 31, 2027</span>
         </div>
 
-        {/* Intensity Legend */}
         <div className="flex items-center gap-1.5 text-[10px] text-[var(--text-muted)]">
           <span>Less</span>
-          <span className="h-3 w-3 rounded-[3px] border border-[var(--border-subtle)]/70 bg-[var(--bg-canvas)]" />
-          <span className="h-3 w-3 rounded-[3px] border border-amber-400/60 bg-amber-400/35" />
-          <span className="h-3 w-3 rounded-[3px] border border-emerald-400/70 bg-emerald-500/60" />
-          <span className="h-3 w-3 rounded-[3px] border border-emerald-400 bg-emerald-500" />
+          <span className="h-2.5 w-2.5 rounded-[2px] border border-[var(--border-subtle)]/70 bg-[var(--bg-canvas)]" />
+          <span className="h-2.5 w-2.5 rounded-[2px] border border-amber-400/60 bg-amber-400/35" />
+          <span className="h-2.5 w-2.5 rounded-[2px] border border-emerald-400/70 bg-emerald-500/60" />
+          <span className="h-2.5 w-2.5 rounded-[2px] border border-emerald-400 bg-emerald-500" />
           <span>More</span>
         </div>
       </div>
 
-      {/* Section Filter Pills */}
+      {/* Section Filter Pills with inline per-section streak numbers */}
       <div className="flex flex-wrap items-center gap-1.5">
         {CALENDAR_FILTER_OPTIONS.map((opt) => {
           const active = activeFilter === opt.id;
+          const streakVal =
+            opt.id === 'all' ? overall.current : sectionStreakCounts[opt.id]?.current ?? 0;
+          const doneToday =
+            opt.id === 'all'
+              ? overall.completedToday
+              : sectionStreakCounts[opt.id]?.completedToday ?? false;
           return (
             <button
               key={opt.id}
               type="button"
               onClick={() => setActiveFilter(opt.id)}
-              className={`rounded border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1.5 rounded border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
                 active
                   ? 'border-[var(--accent)] bg-[var(--accent)]/15 text-[var(--accent)]'
                   : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
-              {opt.label}
+              <span>{opt.label}</span>
+              <span
+                className={`font-mono text-[10px] tabular-nums ${
+                  doneToday
+                    ? 'text-[var(--status-pass)]'
+                    : active
+                    ? 'text-[var(--accent)]'
+                    : 'text-[var(--text-muted)]'
+                }`}
+              >
+                {streakVal}d
+              </span>
             </button>
           );
         })}
       </div>
 
       {/* 3-Month 90-Cell Matrix (31 + 28 + 31 = 90 cells) */}
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
         {monthGroups.map((group) => (
           <div
             key={group.monthKey}
-            className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/40 p-3 space-y-2"
+            className="rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/40 p-2.5 space-y-1.5"
           >
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="font-semibold text-[var(--text-primary)]">{group.label}</span>
-              <span className="font-mono text-[10px] text-[var(--text-muted)] tabular-nums">
-                {group.dates.length} days
-              </span>
+            <div className="text-[11px] font-semibold text-[var(--text-primary)]">
+              {group.label}
             </div>
             <div className="grid grid-cols-7 gap-1 text-center font-mono text-[9px] text-[var(--text-muted)]">
               {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((wd, i) => (
@@ -418,12 +425,11 @@ export function StreakCalendar90({
             </div>
             <div className="grid grid-cols-7 gap-1">
               {Array.from({ length: group.offset }).map((_, i) => (
-                <div key={`pad-${i}`} className="h-7" />
+                <div key={`pad-${i}`} className="h-6" />
               ))}
               {group.dates.map((dateKey) => {
                 const dayNum = Number(dateKey.slice(8, 10));
                 const sprintDay = dayDiff(dateKey, STREAK_START_DATE) + 1;
-                const isTier1Window = sprintDay >= 1 && sprintDay <= 30;
                 const isTier1Cutoff = dateKey === TIER1_DEADLINE_DATE;
                 const isTargetDeadline = dateKey === FINAL_TARGET_DATE;
                 const isToday = dateKey === todayKey;
@@ -435,11 +441,10 @@ export function StreakCalendar90({
 
                 const tooltipText = [
                   `${dateKey} (${formatShortWeekday(dateKey)})`,
-                  isTier1Window ? `Sprint Day ${sprintDay}/30` : 'Post-Sprint Consolidation',
-                  isTier1Cutoff ? 'Tier-1 Sprint Cutoff' : '',
-                  isTargetDeadline ? 'Target Deadline (Mar 28)' : '',
-                  `${summary.coreCount}/9 core · Reading: ${summary.readingCompleted ? 'Done' : 'Pending'}`,
-                  count > 0 ? `${count} item(s) logged` : isFuture ? 'Upcoming' : 'No completions',
+                  sprintDay >= 1 && sprintDay <= 30 ? `Day ${sprintDay}/30` : '',
+                  isTier1Cutoff ? 'Tier-1 Cutoff' : '',
+                  isTargetDeadline ? 'Target Deadline' : '',
+                  `${summary.coreCount}/9 · Reading: ${summary.readingCompleted ? 'Done' : 'Todo'}`,
                 ]
                   .filter(Boolean)
                   .join(' · ');
@@ -449,16 +454,14 @@ export function StreakCalendar90({
                     key={dateKey}
                     type="button"
                     title={tooltipText}
-                    onClick={() => setSelectedDate(dateKey)}
-                    className={`relative flex h-7 w-full items-center justify-center rounded-[4px] border font-mono text-[10px] tabular-nums transition-all cursor-pointer ${intensityCellStyle(
+                    onClick={() =>
+                      setSelectedDate((prev) => (prev === dateKey ? null : dateKey))
+                    }
+                    className={`relative flex h-6 w-full items-center justify-center rounded-[3px] border font-mono text-[10px] tabular-nums transition-all cursor-pointer ${intensityCellStyle(
                       count,
                       isFuture,
                       isMissed
                     )} ${
-                      isTier1Window && !isToday && !isSelected && !isTier1Cutoff
-                        ? 'ring-1 ring-inset ring-amber-400/25'
-                        : ''
-                    } ${
                       isTier1Cutoff
                         ? 'ring-2 ring-amber-400'
                         : isTargetDeadline
@@ -473,13 +476,13 @@ export function StreakCalendar90({
                     {dayNum}
                     {isTier1Cutoff && (
                       <span
-                        className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-amber-400"
+                        className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-amber-400"
                         aria-hidden="true"
                       />
                     )}
                     {isTargetDeadline && (
                       <span
-                        className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-rose-500"
+                        className="absolute -right-0.5 -top-0.5 h-1.5 w-1.5 rounded-full bg-rose-500"
                         aria-hidden="true"
                       />
                     )}
@@ -491,72 +494,52 @@ export function StreakCalendar90({
         ))}
       </div>
 
-      {/* Marker Key */}
+      {/* Subtle Marker Key */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-[var(--text-muted)]">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-[2px] ring-1 ring-amber-400/50 bg-[var(--bg-canvas)]" />
-          Tier-1 Sprint Window (Jan 1–30)
+          <span className="h-2 w-2 rounded-full bg-amber-400" />
+          Jan 30 Tier-1 cutoff
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
-          Jan 30 Tier-1 Cutoff
+          <span className="h-2 w-2 rounded-full bg-rose-500" />
+          Mar 28 target deadline
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-rose-500" />
-          Mar 28 Target Deadline
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-[2px] ring-2 ring-[var(--text-primary)] bg-[var(--bg-canvas)]" />
+          <span className="h-2 w-2 rounded-[2px] ring-1 ring-[var(--text-primary)]" />
           Today
         </span>
       </div>
 
-      {/* Click-to-Inspect Day Popover / Panel */}
-      <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3.5 space-y-3">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="space-y-0.5">
-            <div className="flex flex-wrap items-center gap-2 text-xs">
-              <span className="font-mono font-semibold text-[var(--text-primary)]">
-                {inspectedDate} ({formatShortWeekday(inspectedDate)})
-              </span>
-              <span className="text-[var(--text-muted)]">·</span>
-              <span className="text-[var(--accent)] font-medium">
-                {inspectedIsTier1
-                  ? `Sprint Day ${inspectedSprintDay} of 30`
-                  : 'Post-Sprint Consolidation'}
-              </span>
-              {inspectedDate === TIER1_DEADLINE_DATE && (
-                <span className="rounded border border-amber-400/50 bg-amber-400/10 px-1.5 py-0 text-[10px] font-medium text-amber-300">
-                  Tier-1 Cutoff
-                </span>
-              )}
-              {inspectedDate === FINAL_TARGET_DATE && (
-                <span className="rounded border border-rose-500/50 bg-rose-500/10 px-1.5 py-0 text-[10px] font-medium text-rose-400">
-                  Target Deadline
-                </span>
-              )}
-            </div>
-            <div className="text-[11px] text-[var(--text-secondary)]">
-              {inspectedDaysToMar28 === 0
-                ? 'Target Deadline Day (Mar 28, 2027)'
-                : inspectedDaysToMar28 > 0
-                ? `${inspectedDaysToMar28} days until Mar 28`
-                : `${Math.abs(inspectedDaysToMar28)} days past Mar 28`}{' '}
-              · Core completed:{' '}
+      {/* Simple Click-to-Inspect Day Popover */}
+      {inspectedDate && inspectedSummary && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3.5 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="font-mono font-semibold text-[var(--text-primary)]">
+              {inspectedDate} ({formatShortWeekday(inspectedDate)})
+            </span>
+            <span className="text-[var(--text-secondary)]">
+              Completed:{' '}
               <span className="font-mono text-[var(--text-primary)] tabular-nums">
                 {inspectedSummary.coreCount} / 9
-              </span>{' '}
-              · Morning Reading:{' '}
+              </span>
+              {' · '}
+              Reading:{' '}
               <span
                 className={
                   inspectedSummary.readingCompleted
-                    ? 'font-semibold text-[var(--status-pass)]'
+                    ? 'text-[var(--status-pass)]'
                     : 'text-[var(--text-muted)]'
                 }
               >
-                {inspectedSummary.readingCompleted ? 'Done' : 'Pending'}
+                {inspectedSummary.readingCompleted ? 'Done' : 'Todo'}
               </span>
-            </div>
+            </span>
+            {inspectedDate === TIER1_DEADLINE_DATE && (
+              <span className="text-[10px] font-medium text-amber-300">Tier-1 Cutoff</span>
+            )}
+            {inspectedDate === FINAL_TARGET_DATE && (
+              <span className="text-[10px] font-medium text-rose-400">Target Deadline</span>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -566,52 +549,21 @@ export function StreakCalendar90({
                 onClick={() => onJumpToSprintDay(inspectedSprintDay)}
                 className="inline-flex items-center gap-1 rounded bg-[var(--accent)] px-2.5 py-1 text-[11px] font-semibold text-[var(--accent-ink)] hover:bg-[var(--accent-hover)] cursor-pointer"
               >
-                Jump to Day {inspectedSprintDay}
+                Open Day {inspectedSprintDay}
                 <ArrowRight className="h-3 w-3" />
               </button>
             )}
-            {inspectedDate !== todayKey && (
-              <button
-                type="button"
-                onClick={() => setSelectedDate(todayKey)}
-                className="rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
-                title="Reset to today"
-                aria-label="Reset inspected date to today"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setSelectedDate(null)}
+              className="rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+              aria-label="Close day details"
+            >
+              <X className="h-3 w-3" />
+            </button>
           </div>
         </div>
-
-        {/* Per-Section Checkmarks */}
-        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-5">
-          {ALL_STREAK_SECTIONS.map((sec) => {
-            const cnt = inspectedSummary.perSectionCounts[sec] ?? 0;
-            const done = cnt > 0;
-            return (
-              <div
-                key={sec}
-                className={`flex items-center justify-between gap-1 rounded border px-2 py-1 text-[11px] ${
-                  done
-                    ? 'border-[var(--status-pass)]/40 bg-[var(--status-pass)]/10 text-[var(--text-primary)]'
-                    : 'border-[var(--border-subtle)]/70 bg-[var(--bg-panel)] text-[var(--text-muted)]'
-                }`}
-              >
-                <span className="inline-flex items-center gap-1 truncate">
-                  {done ? (
-                    <CheckCircle2 className="h-3 w-3 text-[var(--status-pass)] shrink-0" />
-                  ) : (
-                    <Circle className="h-3 w-3 opacity-50 shrink-0" />
-                  )}
-                  <span className="truncate">{STREAK_SECTION_LABELS[sec]}</span>
-                </span>
-                <span className="font-mono text-[10px] tabular-nums">{cnt}</span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      )}
     </section>
   );
 }

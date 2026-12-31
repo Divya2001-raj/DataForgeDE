@@ -414,6 +414,107 @@ export function MorningReadingCard({
   );
 }
 
+export function MorningReadingMinimalCard({
+  readingState,
+  sectionStreaks,
+  onToggleRead,
+  onPickAnother,
+  onOpenTopicPage,
+}: {
+  readingState: MorningReadingState;
+  sectionStreaks: SectionStreaksState;
+  onToggleRead: (topicId: string) => void;
+  onPickAnother: () => void;
+  onOpenTopicPage: () => void;
+}) {
+  const todayKey = getKolkataDateKey();
+  const { topic } = useMemo(
+    () => resolveTodaysReadingTopic(readingState, todayKey),
+    [readingState, todayKey]
+  );
+  const isRead = readingState.readTopicIds.includes(topic.id);
+  const readingStreak = useMemo(
+    () => computeSectionStreak(sectionStreaks, 'morningReading', todayKey),
+    [sectionStreaks, todayKey]
+  );
+
+  return (
+    <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-4 py-3.5 sm:px-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+            <span className="inline-flex items-center gap-1 font-medium text-[var(--text-secondary)]">
+              <BookOpen className="h-3.5 w-3.5 text-[var(--accent)]" />
+              {topic.category}
+              {topic.subCategory ? ` (${topic.subCategory})` : ''}
+            </span>
+            <span
+              className={`rounded border px-1.5 py-0 text-[10px] font-medium ${priorityBadgeClasses(topic.priority)}`}
+            >
+              {topic.priority}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={onOpenTopicPage}
+            className="block max-w-full text-left text-sm font-semibold text-[var(--text-primary)] hover:text-[var(--accent)] transition-colors cursor-pointer"
+          >
+            {topic.title}
+          </button>
+
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--text-muted)] font-mono tabular-nums">
+            <span className="inline-flex items-center gap-1">
+              <Flame
+                className={`h-3 w-3 ${
+                  readingStreak.completedToday
+                    ? 'text-[var(--status-pass)]'
+                    : readingStreak.current > 0
+                    ? 'text-[var(--accent)]'
+                    : 'text-[var(--text-muted)]'
+                }`}
+              />
+              Streak: {readingStreak.current}d · Best: {readingStreak.best}d
+            </span>
+            <button
+              type="button"
+              onClick={onOpenTopicPage}
+              className="inline-flex items-center gap-1 font-sans text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)] cursor-pointer"
+            >
+              All {MORNING_READING_TOPICS.length} topics
+              <ArrowRight className="h-3 w-3" />
+            </button>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={onPickAnother}
+            title="Pick another topic"
+            aria-label="Pick another morning reading topic"
+            className="inline-flex h-8 w-8 items-center justify-center rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] cursor-pointer"
+          >
+            <Shuffle className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onToggleRead(topic.id)}
+            className={`inline-flex h-8 items-center gap-1.5 rounded border px-3 text-xs font-semibold cursor-pointer ${
+              isRead
+                ? 'border-[var(--status-pass)]/50 bg-[var(--status-pass)]/15 text-[var(--status-pass)]'
+                : 'border-[var(--accent)] bg-[var(--accent)] text-[var(--accent-ink)] hover:bg-[var(--accent-hover)]'
+            }`}
+          >
+            {isRead ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Circle className="h-3.5 w-3.5" />}
+            {isRead ? 'Read' : 'Mark Read'}
+          </button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function MorningReadingPageView({
   readingState,
   sectionStreaks,
