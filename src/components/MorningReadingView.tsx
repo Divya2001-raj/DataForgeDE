@@ -1,11 +1,13 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   BookOpen,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Circle,
+  Copy,
   Flame,
   RotateCcw,
   Search,
@@ -42,6 +44,58 @@ function priorityBadgeClasses(priority: MorningReadingPriority): string {
     case 'Additional':
       return 'border-[var(--border-subtle)] bg-[var(--bg-canvas)] text-[var(--text-secondary)]';
   }
+}
+
+function TopicTitleCopyButton({ title }: { title: string }) {
+  const [copied, setCopied] = useState(false);
+  const timerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopy = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    const markCopied = () => {
+      setCopied(true);
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+      timerRef.current = window.setTimeout(() => {
+        setCopied(false);
+        timerRef.current = null;
+      }, 1500);
+    };
+
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(title)
+        .then(markCopied)
+        .catch(() => {
+          // Clipboard write blocked in restricted contexts; fall back silently
+        });
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={handleCopy}
+      aria-label="Copy topic name"
+      title={copied ? 'Copied!' : 'Copy topic'}
+      className="inline-flex shrink-0 items-center justify-center rounded p-1 text-[var(--text-muted)] transition-colors hover:text-[var(--text-primary)] cursor-pointer"
+    >
+      {copied ? (
+        <Check className="h-3.5 w-3.5 text-[var(--status-pass)]" />
+      ) : (
+        <Copy className="h-3.5 w-3.5" />
+      )}
+    </button>
+  );
 }
 
 export function SectionStreakPill({
@@ -272,9 +326,12 @@ export function MorningReadingCard({
               <span className="text-[10px] text-[var(--text-muted)]">Manual pick</span>
             )}
           </div>
-          <h2 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
-            {topic.title}
-          </h2>
+          <div className="flex items-center gap-2 min-w-0">
+            <h2 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
+              {topic.title}
+            </h2>
+            <TopicTitleCopyButton title={topic.title} />
+          </div>
           <div className="flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]">
             <span className="inline-flex items-center gap-1 font-mono tabular-nums text-[var(--text-primary)]">
               <Flame
@@ -455,13 +512,16 @@ export function MorningReadingMinimalCard({
             </span>
           </div>
 
-          <button
-            type="button"
-            onClick={onOpenTopicPage}
-            className="block max-w-full text-left text-sm font-semibold text-[var(--text-primary)] hover:text-[var(--accent)] transition-colors cursor-pointer"
-          >
-            {topic.title}
-          </button>
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={onOpenTopicPage}
+              className="min-w-0 text-left text-sm font-semibold text-[var(--text-primary)] hover:text-[var(--accent)] transition-colors cursor-pointer"
+            >
+              {topic.title}
+            </button>
+            <TopicTitleCopyButton title={topic.title} />
+          </div>
 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[var(--text-muted)] font-mono tabular-nums">
             <span className="inline-flex items-center gap-1">

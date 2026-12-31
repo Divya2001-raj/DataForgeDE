@@ -45,6 +45,7 @@ import { GitHubConfig, GitQueueItem } from '../lib/githubSync';
 import { AccountSettingsCard, GitHubSyncSettingsCard } from './AccountAndGitHubUI';
 import { DashboardReadinessBanner } from './StreakCalendar90';
 import { SectionStreaksState } from '../lib/sectionStreaks';
+import { getLastBackupAt, isBackupOverdue } from '../storage/db';
 
 export function RevisionView({
   revisionQueue,
@@ -603,13 +604,42 @@ export function SettingsView({
     setMessage('Diagnostics ready below (select and copy).');
   }
 
+  const [lastBackupAt, setLastBackupAtState] = useState<string | null>(() => getLastBackupAt());
+  const backupStatus = isBackupOverdue(lastBackupAt, 7);
+
+  const handleExportBackupClick = () => {
+    onExportJson();
+    setLastBackupAtState(new Date().toISOString());
+    setMessage('Backup exported (.json) including streaks, Morning Reading history, HLD notes, drafts, and complexity answers.');
+  };
+
   return (
     <div className="max-w-3xl space-y-5">
-      <div>
-        <h1 className="text-lg font-semibold text-[var(--text-primary)]">Settings</h1>
-        <p className="mt-1 text-xs text-[var(--text-secondary)]">
-          Editor preferences, local backup &amp; restore under Practice storage keys, and server-side /api/gemini health check.
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h1 className="text-lg font-semibold text-[var(--text-primary)]">Settings</h1>
+          <p className="mt-1 text-xs text-[var(--text-secondary)]">
+            Editor preferences, local backup &amp; restore under DataForge storage keys, and server-side /api/gemini health check.
+          </p>
+        </div>
+        {backupStatus.overdue && (
+          <button
+            type="button"
+            onClick={handleExportBackupClick}
+            className="inline-flex items-center gap-1.5 rounded border border-amber-400/50 bg-amber-400/15 px-2.5 py-1 text-[11px] font-semibold text-amber-300 hover:bg-amber-400/25 cursor-pointer shrink-0"
+            title={
+              backupStatus.daysSince === null
+                ? 'No local backup exported yet'
+                : `Last backup was ${backupStatus.daysSince} days ago`
+            }
+          >
+            <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+            Export Backup (.json)
+            <span className="font-mono text-[10px] opacity-80">
+              {backupStatus.daysSince === null ? '· not backed up' : `· ${backupStatus.daysSince}d ago`}
+            </span>
+          </button>
+        )}
       </div>
 
       {message && (
@@ -887,21 +917,42 @@ export function SettingsView({
 
       {/* Backup & Reset */}
       <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 space-y-3">
-        <h2 className="text-sm font-semibold text-[var(--text-primary)]">Data &amp; Backup (IndexedDB + localStorage)</h2>
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-[var(--text-primary)]">
+              Data &amp; Backup (IndexedDB + localStorage)
+            </h2>
+            <p className="mt-0.5 text-[11px] text-[var(--text-secondary)]">
+              Includes code drafts, submissions, complexity answers, notes, streaks, Morning Reading history, and HLD checklists. GitHub tokens are excluded.
+            </p>
+          </div>
+          {backupStatus.overdue ? (
+            <span className="inline-flex items-center gap-1 rounded border border-amber-400/50 bg-amber-400/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300 shrink-0">
+              <AlertCircle className="h-3 w-3" />
+              {backupStatus.daysSince === null
+                ? 'Backup recommended'
+                : `Last backup ${backupStatus.daysSince}d ago`}
+            </span>
+          ) : (
+            <span className="font-mono text-[10px] text-[var(--text-muted)] shrink-0">
+              Last exported: {new Date(lastBackupAt!).toLocaleDateString()}
+            </span>
+          )}
+        </div>
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={onExportJson}
+            onClick={handleExportBackupClick}
             className="inline-flex items-center gap-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)] cursor-pointer"
           >
-            <Download className="h-3.5 w-3.5" /> Export Practice JSON
+            <Download className="h-3.5 w-3.5" /> Export Backup (.json)
           </button>
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
             className="inline-flex items-center gap-1.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-3 py-1.5 text-xs font-medium text-[var(--text-primary)] hover:border-[var(--accent)] cursor-pointer"
           >
-            <Upload className="h-3.5 w-3.5" /> Import Practice JSON
+            <Upload className="h-3.5 w-3.5" /> Import Backup (.json)
           </button>
           <input
             ref={fileRef}

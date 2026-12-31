@@ -14,6 +14,51 @@ export const PRACTICE_DB_NAME = 'practice_db_v1';
 export const PRACTICE_STORE_NAME = 'practice_kv';
 export const PRACTICE_STATE_KEY = 'practice_state_v1';
 export const PRACTICE_FALLBACK_KEY = 'practice_state_fallback_v1';
+export const LAST_BACKUP_STORAGE_KEY = 'dataforge_last_backup_at_v1';
+
+/** Non-secret dataforge_* localStorage keys included in full JSON backups.
+ *  GitHub PAT tokens (dataforge_github_config_v1) are intentionally excluded. */
+export const BACKUP_DATAFORGE_KEYS = [
+  'dataforge_section_streaks_v1',
+  'dataforge_morning_reading_v1',
+  'dataforge_project_hld_v1',
+  'dataforge_auth_v1',
+] as const;
+
+export function getLastBackupAt(): string | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const val = window.localStorage.getItem(LAST_BACKUP_STORAGE_KEY);
+    return val && !Number.isNaN(new Date(val).getTime()) ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+export function setLastBackupAt(iso: string = new Date().toISOString()): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LAST_BACKUP_STORAGE_KEY, iso);
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function isBackupOverdue(
+  lastBackupIso: string | null,
+  thresholdDays = 7,
+  nowMs: number = Date.now()
+): { overdue: boolean; daysSince: number | null } {
+  if (!lastBackupIso) {
+    return { overdue: true, daysSince: null };
+  }
+  const ms = new Date(lastBackupIso).getTime();
+  if (Number.isNaN(ms)) {
+    return { overdue: true, daysSince: null };
+  }
+  const daysSince = Math.max(0, Math.floor((nowMs - ms) / 86400000));
+  return { overdue: daysSince >= thresholdDays, daysSince };
+}
 
 export function createDefaultState(): PracticeState {
   const savedTheme = loadStoredThemePreference();
@@ -230,10 +275,28 @@ export async function resetPracticeStorage(): Promise<PracticeState> {
 
 export function exportPracticeBackupJson(state: PracticeState): string {
   const preset = getThemePreset(state.settings.themeId);
+  const dataforgeKeys: Record<string, unknown> = {};
+  if (typeof window !== 'undefined') {
+    for (const key of BACKUP_DATAFORGE_KEYS) {
+      try {
+        const raw = window.localStorage.getItem(key);
+        if (raw !== null) {
+          try {
+            dataforgeKeys[key] = JSON.parse(raw);
+          } catch {
+            dataforgeKeys[key] = raw;
+          }
+        }
+      } catch {
+        // Ignore individual key read errors
+      }
+    }
+  }
   return JSON.stringify(
     {
       app: 'Practice',
-      version: 2,
+      brand: 'DataForge',
+      version: 3,
       exportedAt: new Date().toISOString(),
       themePreference: {
         key: 'practice_theme_v1',
@@ -241,6 +304,7 @@ export function exportPracticeBackupJson(state: PracticeState): string {
         mode: preset.mode,
         editorTheme: state.settings.editorTheme ?? DEFAULT_EDITOR_THEME,
       },
+      dataforgeKeys,
       state,
     },
     null,
@@ -252,6 +316,7 @@ export function parsePracticeBackupJson(jsonText: string): PracticeState {
   const parsed = JSON.parse(jsonText) as {
     app?: string;
     state?: unknown;
+    dataforgeKeys?: Record<string, unknown>;
     themePreference?: { themeId?: ThemeId; editorTheme?: EditorThemeMode };
   };
   if (parsed && typeof parsed === 'object' && parsed.app === 'Practice' && parsed.state) {
@@ -268,12 +333,26 @@ export function parsePracticeBackupJson(jsonText: string): PracticeState {
       themeId: clean.settings.themeId,
       editorTheme: clean.settings.editorTheme,
     });
+    if (typeof window !== 'undefined' && parsed.dataforgeKeys && typeof parsed.dataforgeKeys === 'object') {
+      for (const key of BACKUP_DATAFORGE_KEYS) {
+        if (!(key in parsed.dataforgeKeys)) continue;
+        const val = parsed.dataforgeKeys[key];
+        try {
+          window.localStorage.setItem(
+            key,
+            typeof val === 'string' ? val : JSON.stringify(val)
+          );
+        } catch {
+          // Ignore storage quota errors during restore
+        }
+      }
+    }
     return clean;
   }
   if (parsed && typeof parsed === 'object' && !('app' in parsed)) {
     return sanitizeState(parsed);
   }
-  throw new Error('Invalid Practice backup file. Expected JSON exported from Practice.');
+  throw new Error('Invalid DataForge backup file. Expected JSON exported from DataForge.');
 }
 
 let debounceTimer: number | null = null;

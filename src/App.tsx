@@ -58,6 +58,7 @@ import {
   parsePracticeBackupJson,
   resetPracticeStorage,
   scheduleDebouncedPersist,
+  setLastBackupAt,
 } from './storage/db';
 import {
   applyThemeAttributes,
@@ -679,14 +680,17 @@ export default function App() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `practice-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `dataforge-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
+    setLastBackupAt(new Date().toISOString());
   }
 
   function handleImportJson(raw: string) {
     const parsed = parsePracticeBackupJson(raw);
     setState(parsed);
+    setSectionStreaks(loadSectionStreaksState());
+    setReadingState(loadMorningReadingState());
   }
 
   async function handleResetAll() {

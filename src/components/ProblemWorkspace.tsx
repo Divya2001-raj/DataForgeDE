@@ -10,14 +10,17 @@ import {
   Loader2,
   Lock,
   MessageSquareText,
+  Pause,
   Play,
   RotateCcw,
   Save,
   Send,
   Sparkles,
   Table2,
+  Timer,
   AlertTriangle,
   CheckCircle2,
+  X,
   XCircle,
 } from 'lucide-react';
 import {
@@ -73,6 +76,149 @@ import { applyPracticeLanguageConfigs } from '../lib/monacoOffline';
 
 type LeftTab = 'description' | 'editorial' | 'submissions' | 'solutions' | 'discussion';
 type BottomTab = 'results' | 'schema' | 'rubric' | 'ai';
+
+const TIMER_PRESETS_MINUTES = [15, 30, 45] as const;
+
+function FocusInterviewTimer() {
+  const [open, setOpen] = useState(false);
+  const [durationMin, setDurationMin] = useState<number>(30);
+  const [remainingSec, setRemainingSec] = useState<number>(30 * 60);
+  const [running, setRunning] = useState(false);
+
+  useEffect(() => {
+    if (!running) return;
+    const id = window.setInterval(() => {
+      setRemainingSec((prev) => {
+        if (prev <= 1) {
+          setRunning(false);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [running]);
+
+  const mins = String(Math.floor(remainingSec / 60)).padStart(2, '0');
+  const secs = String(remainingSec % 60).padStart(2, '0');
+  const isFinished = remainingSec === 0;
+  const isLow = remainingSec > 0 && remainingSec <= 120;
+
+  const selectPreset = (m: number) => {
+    setDurationMin(m);
+    setRemainingSec(m * 60);
+    setRunning(false);
+  };
+
+  const resetTimer = () => {
+    setRemainingSec(durationMin * 60);
+    setRunning(false);
+  };
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        title="Focus / Interview Timer (15m / 30m / 45m)"
+        aria-label="Open interview timer"
+        className={`inline-flex items-center gap-1 rounded border px-2 py-1 text-xs font-mono tabular-nums transition-colors cursor-pointer ${
+          running
+            ? isLow
+              ? 'border-amber-400/60 bg-amber-400/15 text-amber-300'
+              : 'border-[var(--accent)]/60 bg-[var(--accent)]/10 text-[var(--accent)]'
+            : isFinished
+            ? 'border-[var(--status-fail)]/60 bg-[var(--status-fail)]/15 text-[var(--status-fail)]'
+            : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+        }`}
+      >
+        <Timer className="h-3.5 w-3.5 shrink-0" />
+        {(running || remainingSec < durationMin * 60) && (
+          <span>
+            {mins}:{secs}
+          </span>
+        )}
+      </button>
+    );
+  }
+
+  return (
+    <div className="inline-flex items-center gap-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-1.5 py-0.5 text-[11px]">
+      <Timer
+        className={`h-3.5 w-3.5 shrink-0 ${
+          isFinished
+            ? 'text-[var(--status-fail)]'
+            : isLow
+            ? 'text-amber-300'
+            : running
+            ? 'text-[var(--accent)]'
+            : 'text-[var(--text-secondary)]'
+        }`}
+      />
+      <span
+        className={`font-mono text-xs font-semibold tabular-nums px-1 ${
+          isFinished
+            ? 'text-[var(--status-fail)]'
+            : isLow
+            ? 'text-amber-300'
+            : 'text-[var(--text-primary)]'
+        }`}
+      >
+        {isFinished ? '00:00' : `${mins}:${secs}`}
+      </span>
+      <div className="hidden sm:inline-flex items-center gap-0.5 border-l border-[var(--border-subtle)] pl-1">
+        {TIMER_PRESETS_MINUTES.map((m) => (
+          <button
+            key={m}
+            type="button"
+            onClick={() => selectPreset(m)}
+            className={`rounded px-1 py-0.5 font-mono text-[10px] cursor-pointer ${
+              durationMin === m
+                ? 'bg-[var(--accent)]/20 text-[var(--accent)] font-semibold'
+                : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+            }`}
+          >
+            {m}m
+          </button>
+        ))}
+      </div>
+      <button
+        type="button"
+        onClick={() => {
+          if (isFinished) {
+            setRemainingSec(durationMin * 60);
+            setRunning(true);
+          } else {
+            setRunning((r) => !r);
+          }
+        }}
+        title={running ? 'Pause timer' : 'Start timer'}
+        aria-label={running ? 'Pause timer' : 'Start timer'}
+        className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+      >
+        {running ? <Pause className="h-3 w-3" /> : <Play className="h-3 w-3" />}
+      </button>
+      <button
+        type="button"
+        onClick={resetTimer}
+        title="Reset timer"
+        aria-label="Reset timer"
+        className="rounded p-1 text-[var(--text-secondary)] hover:bg-[var(--bg-panel-hover)] hover:text-[var(--text-primary)] cursor-pointer"
+      >
+        <RotateCcw className="h-3 w-3" />
+      </button>
+      <button
+        type="button"
+        onClick={() => setOpen(false)}
+        title="Hide timer"
+        aria-label="Hide timer"
+        className="rounded p-1 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+      >
+        <X className="h-3 w-3" />
+      </button>
+    </div>
+  );
+}
 
 export function ProblemWorkspace({
   problem,
@@ -928,6 +1074,7 @@ export function ProblemWorkspace({
           >
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
+          <FocusInterviewTimer />
           <BookmarkButton active={bookmarked} onToggle={() => onToggleBookmark()} />
           <div className="flex items-center gap-0.5 pl-1 border-l border-[var(--border-subtle)]">
             <button
@@ -1577,7 +1724,7 @@ export function ProblemWorkspace({
                   <span>Toggle Comment</span>
                 </button>
                 <span className="hidden xl:inline text-[11px] text-[var(--text-muted)]">
-                  Ctrl/Cmd+/ Comment · Ctrl/Cmd+Enter Run · Ctrl/Cmd+S Save
+                  Ctrl/Cmd+/ Comment · Ctrl/Cmd+Enter Run · Ctrl/Cmd+Shift+Enter Submit · Ctrl/Cmd+S Save
                 </span>
               </div>
             </div>
