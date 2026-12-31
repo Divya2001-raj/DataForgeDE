@@ -22,7 +22,12 @@ import {
   SubmissionRecord,
   TrackId,
 } from '../data/types';
+import { MorningReadingPriority } from '../data/morningReadingTopics';
+import { MorningReadingState } from '../lib/dailyReadingPicker';
+import { SectionStreaksState, StreakSectionId } from '../lib/sectionStreaks';
 import { CompanyLogoRow } from './CompanyLogo';
+import { DashboardStreakStrip, MorningReadingCard } from './MorningReadingView';
+import { DashboardReadinessBanner, StreakCalendar90 } from './StreakCalendar90';
 import { BookmarkButton, DifficultyText, StatusIcon } from './shared';
 
 export function HomeView({
@@ -33,6 +38,14 @@ export function HomeView({
   submissions,
   activityTimestamps,
   seniorDeDaySwaps,
+  readingState,
+  sectionStreaks,
+  onPickAnotherReading,
+  onResetReadingPick,
+  onToggleReadingRead,
+  onChangeReadingPriority,
+  onChangeReadingCategory,
+  onUpdateReadingNote,
   onNavigate,
   onOpenProblem,
   onSelectDay,
@@ -44,6 +57,14 @@ export function HomeView({
   submissions: SubmissionRecord[];
   activityTimestamps: string[];
   seniorDeDaySwaps?: Record<number, string>;
+  readingState?: MorningReadingState;
+  sectionStreaks?: SectionStreaksState;
+  onPickAnotherReading?: () => void;
+  onResetReadingPick?: () => void;
+  onToggleReadingRead?: (topicId: string) => void;
+  onChangeReadingPriority?: (priority: 'All' | MorningReadingPriority) => void;
+  onChangeReadingCategory?: (categoryId: string) => void;
+  onUpdateReadingNote?: (topicId: string, patch: { questionId?: string; answer?: string; checked?: boolean }) => void;
   onNavigate: (route: RouteId) => void;
   onOpenProblem: (id: string, planContext?: PlanContext | null) => void;
   onSelectDay: (day: number) => void;
@@ -58,6 +79,16 @@ export function HomeView({
     () => ALL_PROBLEMS.filter((p) => statuses[p.id] === 'solved').length,
     [statuses]
   );
+  const completedSprintItems = useMemo(() => {
+    let count = 0;
+    for (const d of SPRINT_30_DAYS) {
+      const q = getSprintDayQueue(d, seniorDeDaySwaps);
+      for (const id of q) {
+        if (statuses[id] === 'solved') count += 1;
+      }
+    }
+    return count;
+  }, [statuses, seniorDeDaySwaps]);
 
   const nextId = dayQueue.find((id) => statuses[id] !== 'solved') ?? dayQueue[0];
 
@@ -238,6 +269,70 @@ export function HomeView({
           <div className="mt-1 text-[11px] text-[var(--text-muted)]">Saved for review</div>
         </button>
       </div>
+
+      {/* 90-Day Streak & Tier-1 Readiness Banner + Deadlines Strip */}
+      {sectionStreaks && (
+        <DashboardReadinessBanner
+          sectionStreaks={sectionStreaks}
+          completedSprintItems={completedSprintItems}
+          totalSprintItems={SPRINT_30_INTEGRITY.totalItems}
+        />
+      )}
+
+      {/* Per-Section Streaks Strip */}
+      {sectionStreaks && (
+        <DashboardStreakStrip
+          sectionStreaks={sectionStreaks}
+          onSelectSection={(sec: StreakSectionId) => {
+            const routeBySection: Record<StreakSectionId, RouteId> = {
+              sql: 'sql',
+              python: 'python',
+              dsa: 'dsa',
+              pyspark: 'pyspark',
+              modeling: 'modeling',
+              design: 'system-design',
+              other: 'data-engineering',
+              seniorDe: 'senior-de',
+              ai: 'ai-genai',
+              morningReading: 'morning-reading',
+            };
+            onNavigate(routeBySection[sec]);
+          }}
+        />
+      )}
+
+      {/* 90-Day Streak Calendar Widget (2027-01-01 to 2027-03-31) */}
+      {sectionStreaks && (
+        <StreakCalendar90
+          sectionStreaks={sectionStreaks}
+          onJumpToSprintDay={(day) => {
+            onSelectDay(day);
+            onNavigate('today');
+          }}
+        />
+      )}
+
+      {/* Daily Morning Reading Card */}
+      {readingState &&
+        sectionStreaks &&
+        onPickAnotherReading &&
+        onResetReadingPick &&
+        onToggleReadingRead &&
+        onChangeReadingPriority &&
+        onChangeReadingCategory &&
+        onUpdateReadingNote && (
+          <MorningReadingCard
+            readingState={readingState}
+            sectionStreaks={sectionStreaks}
+            onPickAnother={onPickAnotherReading}
+            onResetPick={onResetReadingPick}
+            onToggleRead={onToggleReadingRead}
+            onChangePriority={onChangeReadingPriority}
+            onChangeCategory={onChangeReadingCategory}
+            onUpdateNote={onUpdateReadingNote}
+            onBrowseAll={() => onNavigate('morning-reading')}
+          />
+        )}
 
       {/* Compact GitHub-style Activity Heatmap */}
       <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-4 space-y-2.5">
@@ -967,9 +1062,11 @@ export function StudyPlansView({
 
 export function DsaRoadmapView({
   statuses,
+  streakBadge,
   onOpenProblem,
 }: {
   statuses: Record<string, ProblemStatus>;
+  streakBadge?: React.ReactNode;
   onOpenProblem: (id: string) => void;
 }) {
   const [selectedTopic, setSelectedTopic] = useState<string>('Arrays & Hashing');
@@ -992,11 +1089,14 @@ export function DsaRoadmapView({
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-lg font-semibold text-[var(--text-primary)]">DSA · NeetCode 12-Topic Roadmap</h1>
-        <p className="mt-1 text-xs text-[var(--text-secondary)]">
-          {dsaList.length} Python 3 problems organized across the core algorithmic patterns evaluated in DE coding screens.
-        </p>
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <h1 className="text-lg font-semibold text-[var(--text-primary)]">DSA · NeetCode 12-Topic Roadmap</h1>
+          <p className="mt-1 text-xs text-[var(--text-secondary)]">
+            {dsaList.length} Python 3 problems organized across the core algorithmic patterns evaluated in DE coding screens.
+          </p>
+        </div>
+        {streakBadge}
       </div>
 
       <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-4">

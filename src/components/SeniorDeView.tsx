@@ -21,6 +21,7 @@ export function SeniorDeView({
   bookmarks,
   swapOffset,
   completedDates,
+  streakBadge,
   onSwapRound,
   onOpenProblem,
   onToggleBookmark,
@@ -29,6 +30,7 @@ export function SeniorDeView({
   bookmarks: string[];
   swapOffset: number;
   completedDates: string[];
+  streakBadge?: React.ReactNode;
   onSwapRound: () => void;
   onOpenProblem: (id: string) => void;
   onToggleBookmark: (id: string) => void;
@@ -113,7 +115,8 @@ export function SeniorDeView({
             Daily Tier 1 candidate-reported rotation plus 90 curated senior questions (SDE-001 to SDE-090) across 6 interview rounds.
           </p>
         </div>
-        <div className="flex items-center gap-3 text-xs font-mono tabular-nums">
+        <div className="flex flex-wrap items-center gap-3 text-xs font-mono tabular-nums">
+          {streakBadge}
           <span className={isDailyDone ? 'text-[var(--status-pass)] font-semibold' : 'text-[var(--accent)] font-semibold'}>
             Daily: {isDailyDone ? '1/1' : '0/1'}
           </span>

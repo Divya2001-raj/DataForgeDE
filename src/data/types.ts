@@ -62,6 +62,7 @@ export type RouteId =
   | 'system-design'
   | 'projects'
   | 'ai-genai'
+  | 'morning-reading'
   | 'data-engineering'
   | 'company-questions'
   | 'mock-interviews'
@@ -444,6 +445,25 @@ export interface ProjectLearnItem {
   description: string;
 }
 
+export interface ProjectHldChecklistItem {
+  id: 'ingestion_dlq' | 'idempotency' | 'scd2_partition' | 'governance' | 'retention_vacuum';
+  title: string;
+  summary: string;
+  controls: string[];
+}
+
+export interface ProjectTradeOffPrompt {
+  id: string;
+  question: string;
+  options: [string, string];
+  guidance: string;
+}
+
+export interface ProjectHldData {
+  spec: ProjectHldChecklistItem[];
+  tradeOffs: ProjectTradeOffPrompt[];
+}
+
 export interface ProjectDefinition {
   id: string;
   title: string;
@@ -458,6 +478,7 @@ export interface ProjectDefinition {
   flowEdges: ProjectFlowEdge[];
   tasks: ProjectTask[];
   learnItems: ProjectLearnItem[];
+  hld?: ProjectHldData;
 }
 
 export interface PracticeState {

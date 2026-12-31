@@ -98,6 +98,29 @@ import {
   OfflineIndicator,
   SwUpdateBanner,
 } from './components/OfflineErrorBoundary';
+import { MorningReadingPageView, SectionStreakPill } from './components/MorningReadingView';
+import { MorningReadingPriority } from './data/morningReadingTopics';
+import {
+  MorningReadingState,
+  loadMorningReadingState,
+  pickAnotherMorningTopic,
+  resetMorningReadingToDefault,
+  saveMorningReadingState,
+  toggleMorningTopicRead,
+  updateMorningTopicNote,
+} from './lib/dailyReadingPicker';
+import {
+  STREAK_SECTION_LABELS,
+  SectionStreaksState,
+  StreakSectionId,
+  computeSectionStreak,
+  getKolkataDateKey,
+  loadSectionStreaksState,
+  recordSectionCompletion,
+  removeSectionCompletion,
+  saveSectionStreaksState,
+  trackToStreakSection,
+} from './lib/sectionStreaks';
 
 const NAV_ITEMS: { id: Exclude<RouteId, 'workspace'>; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { id: 'home', label: 'Home', icon: Home },
@@ -113,6 +136,7 @@ const NAV_ITEMS: { id: Exclude<RouteId, 'workspace'>; label: string; icon: React
   { id: 'system-design', label: 'Architecture Design', icon: Network },
   { id: 'projects', label: 'Projects', icon: FolderGit2 },
   { id: 'ai-genai', label: 'AI / GenAI', icon: Sparkles },
+  { id: 'morning-reading', label: 'Morning Reading', icon: BookOpen },
   { id: 'data-engineering', label: 'Data Engineering', icon: BookOpen },
   { id: 'company-questions', label: 'Company Questions', icon: Building2 },
   { id: 'mock-interviews', label: 'Mock Interviews', icon: Timer },
@@ -226,6 +250,80 @@ export default function App() {
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine
   );
+  const [readingState, setReadingState] = useState<MorningReadingState>(() =>
+    loadMorningReadingState()
+  );
+  const [sectionStreaks, setSectionStreaks] = useState<SectionStreaksState>(() =>
+    loadSectionStreaksState()
+  );
+
+  function updateReading(updater: (prev: MorningReadingState) => MorningReadingState) {
+    setReadingState((prev) => {
+      const next = updater(prev);
+      saveMorningReadingState(next);
+      return next;
+    });
+  }
+
+  function updateStreaks(updater: (prev: SectionStreaksState) => SectionStreaksState) {
+    setSectionStreaks((prev) => {
+      const next = updater(prev);
+      saveSectionStreaksState(next);
+      return next;
+    });
+  }
+
+  function handlePickAnotherReading() {
+    const todayKey = getKolkataDateKey();
+    updateReading((prev) => pickAnotherMorningTopic(prev, todayKey).state);
+  }
+
+  function handleResetReadingPick() {
+    const todayKey = getKolkataDateKey();
+    updateReading((prev) => resetMorningReadingToDefault(prev, todayKey));
+  }
+
+  function handleToggleReadingRead(topicId: string) {
+    const todayKey = getKolkataDateKey();
+    setReadingState((prev) => {
+      const { state: next, isNowRead } = toggleMorningTopicRead(prev, topicId, todayKey);
+      saveMorningReadingState(next);
+      updateStreaks((sPrev) =>
+        isNowRead
+          ? recordSectionCompletion(sPrev, 'morningReading', topicId, todayKey)
+          : removeSectionCompletion(sPrev, 'morningReading', topicId, todayKey)
+      );
+      return next;
+    });
+  }
+
+  function handleChangeReadingPriority(priority: 'All' | MorningReadingPriority) {
+    updateReading((prev) => ({
+      ...prev,
+      priorityFilter: priority,
+      updatedAt: new Date().toISOString(),
+    }));
+  }
+
+  function handleChangeReadingCategory(categoryId: string) {
+    updateReading((prev) => ({
+      ...prev,
+      categoryFilter: categoryId,
+      updatedAt: new Date().toISOString(),
+    }));
+  }
+
+  function handleUpdateReadingNote(
+    topicId: string,
+    patch: { questionId?: string; answer?: string; checked?: boolean }
+  ) {
+    updateReading((prev) => updateMorningTopicNote(prev, topicId, patch));
+  }
+
+  function renderStreakPill(sectionId: StreakSectionId) {
+    const streak = computeSectionStreak(sectionStreaks, sectionId, getKolkataDateKey());
+    return <SectionStreakPill label={STREAK_SECTION_LABELS[sectionId]} streak={streak} />;
+  }
 
   function computeCurrentStreakDays(timestamps: string[]): number {
     const days = new Set(timestamps.map((ts) => ts.slice(0, 10)));
@@ -389,6 +487,16 @@ export default function App() {
   function handleSetStatus(problemId: string, nextStatus: ProblemStatus) {
     const now = new Date().toISOString();
     const todayKey = getLocalDateKey();
+    const kolkataKey = getKolkataDateKey();
+    const prob = PROBLEMS_BY_ID[problemId];
+    if (prob) {
+      const sec = trackToStreakSection(prob.track);
+      if (nextStatus === 'solved') {
+        updateStreaks((sPrev) => recordSectionCompletion(sPrev, sec, problemId, kolkataKey));
+      } else {
+        updateStreaks((sPrev) => removeSectionCompletion(sPrev, sec, problemId, kolkataKey));
+      }
+    }
     updateState((prev) => {
       const nextCompletedDates =
         nextStatus === 'solved' && problemId.startsWith('SDE-')
@@ -487,6 +595,9 @@ export default function App() {
 
     // Auto-queue accepted/solved submission for GitHub Sync (`dataforge_git_queue_v1`)
     if (solved) {
+      updateStreaks((sPrev) =>
+        recordSectionCompletion(sPrev, trackToStreakSection(sub.track), sub.problemId, getKolkataDateKey())
+      );
       const prob = PROBLEMS_BY_ID[sub.problemId];
       const nextSolvedMap = { ...state.statuses, [sub.problemId]: 'solved' as const };
       const solvedCount = ALL_PROBLEMS.filter((p) => nextSolvedMap[p.id] === 'solved').length;
@@ -910,6 +1021,14 @@ export default function App() {
                 submissions={state.submissions}
                 activityTimestamps={state.activityTimestamps}
                 seniorDeDaySwaps={state.seniorDeDaySwaps}
+                readingState={readingState}
+                sectionStreaks={sectionStreaks}
+                onPickAnotherReading={handlePickAnotherReading}
+                onResetReadingPick={handleResetReadingPick}
+                onToggleReadingRead={handleToggleReadingRead}
+                onChangeReadingPriority={handleChangeReadingPriority}
+                onChangeReadingCategory={handleChangeReadingCategory}
+                onUpdateReadingNote={handleUpdateReadingNote}
                 onNavigate={navigate}
                 onOpenProblem={(id, ctx) => openProblem(id, false, ctx ?? null)}
                 onSelectDay={(day) => updateState((prev) => ({ ...prev, activeDay: day }))}
@@ -968,6 +1087,7 @@ export default function App() {
                 bookmarks={state.bookmarks}
                 swapOffset={seniorDeSwapOffset}
                 completedDates={seniorDeCompletedDates}
+                streakBadge={renderStreakPill('seniorDe')}
                 onSwapRound={handleSwapSeniorDeRound}
                 onOpenProblem={(id) => openProblem(id)}
                 onToggleBookmark={handleToggleBookmark}
@@ -976,11 +1096,14 @@ export default function App() {
 
             {route === 'sql' && (
               <div className="space-y-4">
-                <div>
-                  <h1 className="text-lg font-semibold text-[var(--text-primary)]">SQL</h1>
-                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                    {PROBLEMS_BY_TRACK.SQL.length} executable problems verified against preloaded DuckDB-WASM / sql.js tables with strict row/column/float diffing.
-                  </p>
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <div>
+                    <h1 className="text-lg font-semibold text-[var(--text-primary)]">SQL</h1>
+                    <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                      {PROBLEMS_BY_TRACK.SQL.length} executable problems verified against preloaded DuckDB-WASM / sql.js tables with strict row/column/float diffing.
+                    </p>
+                  </div>
+                  {renderStreakPill('sql')}
                 </div>
                 <ProblemTable
                   problems={PROBLEMS_BY_TRACK.SQL}
@@ -996,11 +1119,14 @@ export default function App() {
 
             {route === 'python' && (
               <div className="space-y-4">
-                <div>
-                  <h1 className="text-lg font-semibold text-[var(--text-primary)]">Python</h1>
-                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                    {PROBLEMS_BY_TRACK.Python.length} Data Engineering Python challenges run locally via on-demand Pyodide.
-                  </p>
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <div>
+                    <h1 className="text-lg font-semibold text-[var(--text-primary)]">Python</h1>
+                    <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                      {PROBLEMS_BY_TRACK.Python.length} Data Engineering Python challenges run locally via on-demand Pyodide.
+                    </p>
+                  </div>
+                  {renderStreakPill('python')}
                 </div>
                 <ProblemTable
                   problems={PROBLEMS_BY_TRACK.Python}
@@ -1017,17 +1143,21 @@ export default function App() {
             {route === 'dsa' && (
               <DsaRoadmapView
                 statuses={state.statuses}
+                streakBadge={renderStreakPill('dsa')}
                 onOpenProblem={(id) => openProblem(id)}
               />
             )}
 
             {route === 'pyspark' && (
               <div className="space-y-4">
-                <div>
-                  <h1 className="text-lg font-semibold text-[var(--text-primary)]">PySpark</h1>
-                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                    {PROBLEMS_BY_TRACK.PySpark.length} PySpark transformation problems validated with the local PySpark Logical Simulator.
-                  </p>
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <div>
+                    <h1 className="text-lg font-semibold text-[var(--text-primary)]">PySpark</h1>
+                    <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                      {PROBLEMS_BY_TRACK.PySpark.length} PySpark transformation problems validated with the local PySpark Logical Simulator.
+                    </p>
+                  </div>
+                  {renderStreakPill('pyspark')}
                 </div>
                 <ProblemTable
                   problems={PROBLEMS_BY_TRACK.PySpark}
@@ -1043,11 +1173,14 @@ export default function App() {
 
             {route === 'modeling' && (
               <div className="space-y-4">
-                <div>
-                  <h1 className="text-lg font-semibold text-[var(--text-primary)]">Data Modelling</h1>
-                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                    {PROBLEMS_BY_TRACK['Data Modelling'].length} dimensional, SCD2, Data Vault, and ledger scenarios with rubric self-eval, DDL editor, and ER diagrams.
-                  </p>
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <div>
+                    <h1 className="text-lg font-semibold text-[var(--text-primary)]">Data Modelling</h1>
+                    <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                      {PROBLEMS_BY_TRACK['Data Modelling'].length} dimensional, SCD2, Data Vault, and ledger scenarios with rubric self-eval, DDL editor, and ER diagrams.
+                    </p>
+                  </div>
+                  {renderStreakPill('modeling')}
                 </div>
                 <ProblemTable
                   problems={PROBLEMS_BY_TRACK['Data Modelling']}
@@ -1063,11 +1196,14 @@ export default function App() {
 
             {route === 'system-design' && (
               <div className="space-y-4">
-                <div>
-                  <h1 className="text-lg font-semibold text-[var(--text-primary)]">System Design</h1>
-                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                    {PROBLEMS_BY_TRACK['System Design'].length} high-scale Data Engineering architecture designs scored with the 13-point checklist and reference diagrams.
-                  </p>
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <div>
+                    <h1 className="text-lg font-semibold text-[var(--text-primary)]">System Design</h1>
+                    <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                      {PROBLEMS_BY_TRACK['System Design'].length} high-scale Data Engineering architecture designs scored with the 13-point checklist and reference diagrams.
+                    </p>
+                  </div>
+                  {renderStreakPill('design')}
                 </div>
                 <ProblemTable
                   problems={PROBLEMS_BY_TRACK['System Design']}
@@ -1103,11 +1239,14 @@ export default function App() {
 
             {route === 'ai-genai' && (
               <div className="space-y-4">
-                <div>
-                  <h1 className="text-lg font-semibold text-[var(--text-primary)]">AI / GenAI</h1>
-                  <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                    {PROBLEMS_BY_TRACK['AI / GenAI'].length} progressive AI &amp; Agentic Engineering questions (AI-001 to AI-030) calibrated to Apple AiDP, Forward Deployed Engineer – AI, and Salesforce Agentforce roles.
-                  </p>
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <div>
+                    <h1 className="text-lg font-semibold text-[var(--text-primary)]">AI / GenAI</h1>
+                    <p className="mt-1 text-xs text-[var(--text-secondary)]">
+                      {PROBLEMS_BY_TRACK['AI / GenAI'].length} progressive AI &amp; Agentic Engineering questions (AI-001 to AI-030) calibrated to Apple AiDP, Forward Deployed Engineer – AI, and Salesforce Agentforce roles.
+                    </p>
+                  </div>
+                  {renderStreakPill('ai')}
                 </div>
                 <ProblemTable
                   problems={PROBLEMS_BY_TRACK['AI / GenAI']}
@@ -1121,11 +1260,25 @@ export default function App() {
               </div>
             )}
 
+            {route === 'morning-reading' && (
+              <MorningReadingPageView
+                readingState={readingState}
+                sectionStreaks={sectionStreaks}
+                onPickAnother={handlePickAnotherReading}
+                onResetPick={handleResetReadingPick}
+                onToggleRead={handleToggleReadingRead}
+                onChangePriority={handleChangeReadingPriority}
+                onChangeCategory={handleChangeReadingCategory}
+                onUpdateNote={handleUpdateReadingNote}
+              />
+            )}
+
             {route === 'data-engineering' && (
               <DataEngineeringView
                 statuses={state.statuses}
                 bookmarks={state.bookmarks}
                 knowledgeReviewed={state.knowledgeReviewed}
+                streakBadge={renderStreakPill('other')}
                 onOpenProblem={(id) => openProblem(id)}
                 onToggleBookmark={handleToggleBookmark}
                 onToggleKnowledgeReviewed={(id) =>

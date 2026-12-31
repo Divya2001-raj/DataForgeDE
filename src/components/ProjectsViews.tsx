@@ -9,12 +9,24 @@ import {
   Clock,
   FolderGit2,
   Layers,
+  Lock,
   Play,
+  Scale,
   Search,
+  ShieldCheck,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 import { ALL_PROJECT_TECHS, PROJECTS } from '../data/projects';
-import { Difficulty, ProjectDefinition } from '../data/types';
+import {
+  createEmptyHldProgress,
+  getProjectHld,
+  loadProjectHldState,
+  PROJECT_HLD_STORAGE_KEY,
+  ProjectHldProgress,
+  saveProjectHldState,
+} from '../data/projectHld';
+import { Difficulty, ProjectDefinition, ProjectHldChecklistItem } from '../data/types';
 import { CompanyLogoRow } from './CompanyLogo';
 import { DifficultyText } from './shared';
 
@@ -99,6 +111,241 @@ function ProjectFlowDiagram({ project }: { project: ProjectDefinition }) {
   );
 }
 
+function ProjectHldSection({
+  project,
+  progress,
+  onUpdate,
+}: {
+  project: ProjectDefinition;
+  progress: ProjectHldProgress;
+  onUpdate: (next: ProjectHldProgress) => void;
+}) {
+  const hld = useMemo(() => getProjectHld(project), [project]);
+  const [expandedPillar, setExpandedPillar] = useState<string | null>('ingestion_dlq');
+
+  const checkedCount = hld.spec.filter((item) => Boolean(progress.checks[item.id])).length;
+  const decidedCount = hld.tradeOffs.filter((t) => progress.selectedOptions[t.id] !== undefined).length;
+
+  const pillarIcon = (id: ProjectHldChecklistItem['id']) => {
+    switch (id) {
+      case 'ingestion_dlq':
+        return <Layers className="h-3.5 w-3.5 text-[var(--accent)] shrink-0" />;
+      case 'idempotency':
+        return <ShieldCheck className="h-3.5 w-3.5 text-[var(--status-pass)] shrink-0" />;
+      case 'scd2_partition':
+        return <FolderGit2 className="h-3.5 w-3.5 text-sky-400 shrink-0" />;
+      case 'governance':
+        return <Lock className="h-3.5 w-3.5 text-amber-400 shrink-0" />;
+      case 'retention_vacuum':
+        return <Trash2 className="h-3.5 w-3.5 text-purple-400 shrink-0" />;
+    }
+  };
+
+  const toggleCheck = (id: string) => {
+    onUpdate({
+      ...progress,
+      checks: { ...progress.checks, [id]: !progress.checks[id] },
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const selectOption = (tradeOffId: string, optionIdx: number) => {
+    const current = progress.selectedOptions[tradeOffId];
+    const nextSelected = { ...progress.selectedOptions };
+    if (current === optionIdx) {
+      delete nextSelected[tradeOffId];
+    } else {
+      nextSelected[tradeOffId] = optionIdx;
+    }
+    onUpdate({
+      ...progress,
+      selectedOptions: nextSelected,
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const updateTradeOffNote = (tradeOffId: string, text: string) => {
+    onUpdate({
+      ...progress,
+      tradeOffNotes: { ...progress.tradeOffNotes, [tradeOffId]: text },
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const updateArchNote = (text: string) => {
+    onUpdate({
+      ...progress,
+      architectureNote: text,
+      updatedAt: new Date().toISOString(),
+    });
+  };
+
+  return (
+    <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-subtle)] px-4 py-3">
+        <div className="flex items-center gap-2">
+          <Scale className="h-4 w-4 text-[var(--accent)] shrink-0" />
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">HLD &amp; Trade-offs</h2>
+        </div>
+        <div className="flex flex-wrap items-center gap-3 text-[11px] tabular-nums text-[var(--text-secondary)]">
+          <span>{checkedCount}/{hld.spec.length} spec checks</span>
+          <span>{decidedCount}/{hld.tradeOffs.length} trade-offs</span>
+          <span className="font-mono text-[10px] text-[var(--text-muted)]">
+            {PROJECT_HLD_STORAGE_KEY}
+          </span>
+        </div>
+      </div>
+
+      {/* 5-Pillar HLD Spec Checklist */}
+      <div className="divide-y divide-[var(--border-subtle)]/70">
+        {hld.spec.map((item) => {
+          const checked = Boolean(progress.checks[item.id]);
+          const isOpen = expandedPillar === item.id;
+          return (
+            <div key={item.id} className="px-4 py-3">
+              <div className="flex items-start justify-between gap-3">
+                <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                  <button
+                    type="button"
+                    onClick={() => toggleCheck(item.id)}
+                    className={`mt-0.5 shrink-0 cursor-pointer ${
+                      checked
+                        ? 'text-[var(--status-pass)]'
+                        : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
+                    }`}
+                    aria-label={`Mark ${item.title} ${checked ? 'incomplete' : 'reviewed'}`}
+                  >
+                    {checked ? <CheckCircle2 className="h-4 w-4" /> : <Circle className="h-4 w-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setExpandedPillar(isOpen ? null : item.id)}
+                    className="min-w-0 flex-1 text-left cursor-pointer"
+                  >
+                    <div className="flex items-center gap-1.5">
+                      {pillarIcon(item.id)}
+                      <span
+                        className={`text-xs font-semibold ${
+                          checked ? 'text-[var(--status-pass)]' : 'text-[var(--text-primary)]'
+                        }`}
+                      >
+                        {item.title}
+                      </span>
+                    </div>
+                    <p className="mt-0.5 text-[11px] leading-4 text-[var(--text-secondary)]">
+                      {item.summary}
+                    </p>
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setExpandedPillar(isOpen ? null : item.id)}
+                  className="mt-0.5 shrink-0 text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                  aria-label={`${isOpen ? 'Collapse' : 'Expand'} ${item.title}`}
+                >
+                  {isOpen ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                </button>
+              </div>
+              {isOpen && (
+                <ul className="mt-2 ml-6 list-disc space-y-1 rounded border border-[var(--border-subtle)] bg-[var(--bg-canvas)] py-2.5 pl-6 pr-3 text-[11px] leading-4 text-[var(--text-secondary)]">
+                  {item.controls.map((ctrl, idx) => (
+                    <li key={idx}>{ctrl}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Architecture Trade-off Prompts */}
+      <div className="border-t border-[var(--border-subtle)] p-4 space-y-4">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-xs font-semibold text-[var(--text-primary)]">
+            Architecture Trade-off Prompts
+          </h3>
+          <span className="text-[11px] text-[var(--text-muted)]">
+            Pick your design &amp; save rationale locally
+          </span>
+        </div>
+
+        <div className="space-y-3">
+          {hld.tradeOffs.map((t) => {
+            const selected = progress.selectedOptions[t.id];
+            const note = progress.tradeOffNotes[t.id] ?? '';
+            return (
+              <div
+                key={t.id}
+                className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)] p-3 space-y-2"
+              >
+                <div className="text-xs font-semibold text-[var(--text-primary)]">{t.question}</div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {t.options.map((opt, idx) => {
+                    const active = selected === idx;
+                    return (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => selectOption(t.id, idx)}
+                        className={`rounded border px-3 py-2 text-left text-[11px] font-medium transition-colors cursor-pointer ${
+                          active
+                            ? 'border-[var(--accent)] bg-[var(--accent)]/12 text-[var(--accent)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-panel)] text-[var(--text-secondary)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)]'
+                        }`}
+                      >
+                        <span className="mr-1.5 font-mono text-[10px] opacity-75">
+                          {idx === 0 ? 'A.' : 'B.'}
+                        </span>
+                        {opt}
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] leading-4 text-[var(--text-muted)]">{t.guidance}</p>
+                <textarea
+                  rows={2}
+                  value={note}
+                  onChange={(e) => updateTradeOffNote(t.id, e.target.value)}
+                  placeholder="Why would you pick this option for this SLA, data volume, and cost budget?"
+                  className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] px-2.5 py-1.5 text-[11px] leading-4 text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+                />
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Overall HLD Notes */}
+        <div className="space-y-1.5 pt-1">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor={`hld-note-${project.id}`}
+              className="text-xs font-semibold text-[var(--text-primary)]"
+            >
+              HLD Decision Notes
+            </label>
+            <span className="text-[10px] text-[var(--text-muted)]">
+              {progress.updatedAt
+                ? `Saved locally · ${new Date(progress.updatedAt).toLocaleTimeString([], {
+                    hour: '2-digit',
+                    minute: '2-digit',
+                  })}`
+                : 'Auto-saved locally'}
+            </span>
+          </div>
+          <textarea
+            id={`hld-note-${project.id}`}
+            rows={3}
+            value={progress.architectureNote}
+            onChange={(e) => updateArchNote(e.target.value)}
+            placeholder="Capture SLA targets, expected volume/TB/day, failure-recovery notes, or interview talking points..."
+            className="w-full rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] px-2.5 py-2 text-xs leading-5 text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] focus:outline-none"
+          />
+        </div>
+      </div>
+    </section>
+  );
+}
+
 export function ProjectsCatalogView({
   projectTaskChecks,
   onToggleTask,
@@ -111,6 +358,17 @@ export function ProjectsCatalogView({
   const [diffFilter, setDiffFilter] = useState<'All' | Difficulty>('All');
   const [techFilter, setTechFilter] = useState<string>('All');
   const [expandedTask, setExpandedTask] = useState<number | null>(1);
+  const [hldState, setHldState] = useState<Record<string, ProjectHldProgress>>(() =>
+    loadProjectHldState()
+  );
+
+  const handleUpdateHld = (projectId: string, next: ProjectHldProgress) => {
+    setHldState((prev) => {
+      const updated = { ...prev, [projectId]: next };
+      saveProjectHldState(updated);
+      return updated;
+    });
+  };
 
   const selectedProject = useMemo(
     () => PROJECTS.find((p) => p.id === selectedProjectId) ?? null,
@@ -324,6 +582,13 @@ export function ProjectsCatalogView({
             })}
           </div>
         </div>
+
+        {/* HLD & Trade-offs Spec Checklist */}
+        <ProjectHldSection
+          project={selectedProject}
+          progress={hldState[selectedProject.id] ?? createEmptyHldProgress()}
+          onUpdate={(next) => handleUpdateHld(selectedProject.id, next)}
+        />
 
         {/* What You'll Learn 2-col Grid */}
         <div className="space-y-3">

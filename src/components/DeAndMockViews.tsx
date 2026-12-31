@@ -23,6 +23,7 @@ export function DataEngineeringView({
   statuses,
   bookmarks,
   knowledgeReviewed,
+  streakBadge,
   onOpenProblem,
   onToggleBookmark,
   onToggleKnowledgeReviewed,
@@ -30,6 +31,7 @@ export function DataEngineeringView({
   statuses: Record<string, ProblemStatus>;
   bookmarks: string[];
   knowledgeReviewed: string[];
+  streakBadge?: React.ReactNode;
   onOpenProblem: (id: string) => void;
   onToggleBookmark: (id: string) => void;
   onToggleKnowledgeReviewed: (id: string) => void;
@@ -62,7 +64,9 @@ export function DataEngineeringView({
             {deProblems.length} production, Snowflake, Git, and DevOps scenarios plus {DE_KNOWLEDGE_ITEMS.length} interview cards across Snowflake, dbt, Airflow, Databricks, AWS, Azure, GCP, Kafka, and CDC.
           </p>
         </div>
-        <div className="flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {streakBadge}
+          <div className="flex items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-panel)] p-1 shrink-0">
           <button
             type="button"
             onClick={() => setTab('knowledge')}
@@ -85,6 +89,7 @@ export function DataEngineeringView({
           >
             {deProblems.length} Scenarios &amp; Labs
           </button>
+          </div>
         </div>
       </div>
 
