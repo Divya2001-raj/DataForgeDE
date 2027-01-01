@@ -19,11 +19,7 @@ import {
   SPRINT_SLOT_LABELS,
 } from '../data/types';
 import { MorningReadingState } from '../lib/dailyReadingPicker';
-import {
-  FINAL_TARGET_DATE,
-  computeDaysLeft,
-  getElapsedDayFromAnchor,
-} from '../lib/deadlines';
+import { getElapsedDayFromAnchor } from '../lib/deadlines';
 import {
   SectionStreaksState,
   computeOverall90DayStreak,
@@ -32,6 +28,7 @@ import {
 import { CompanyLogoRow } from './CompanyLogo';
 import { MorningReadingMinimalCard } from './MorningReadingView';
 import { StreakCalendar90 } from './StreakCalendar90';
+import { TargetCountdownWidget } from './TargetCountdownWidget';
 import { BookmarkButton, DifficultyText, StatusIcon } from './shared';
 
 const DASHBOARD_SLOT_LABELS = [
@@ -92,7 +89,6 @@ export function HomeView({
     [sectionStreaks, todayKey]
   );
   const elapsedTier1Day = getElapsedDayFromAnchor(todayKey, 30);
-  const { daysLeft } = computeDaysLeft(FINAL_TARGET_DATE, todayKey);
   const nextId = dayQueue.find((id) => statuses[id] !== 'solved') ?? dayQueue[0];
 
   const morningIndices = [0, 1, 2, 3];
@@ -149,16 +145,6 @@ export function HomeView({
             <span className="font-semibold">Day {elapsedTier1Day} / 30</span>{' '}
             <span className="text-[var(--text-muted)]">({completedSprintItems} / 270)</span>
           </div>
-
-          <span className="hidden h-3.5 w-px bg-[var(--border-subtle)] sm:inline-block" />
-
-          <div className="text-[var(--text-primary)]">
-            <span className="font-sans text-[var(--text-secondary)]">Deadline:</span>{' '}
-            <span>Mar 28, 2027</span>{' '}
-            <span className="text-[var(--accent)]">
-              · {daysLeft >= 0 ? `${daysLeft}d left` : `${Math.abs(daysLeft)}d past`}
-            </span>
-          </div>
         </div>
 
         <button
@@ -170,6 +156,9 @@ export function HomeView({
           <ArrowRight className="h-3.5 w-3.5" />
         </button>
       </section>
+
+      {/* March 28, 2027 Target Countdown (Frosted Circular Dials) */}
+      <TargetCountdownWidget />
 
       {/* 2. 90-Day Streak Calendar */}
       {sectionStreaks && (
