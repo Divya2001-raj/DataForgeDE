@@ -104,7 +104,8 @@ import { MorningReadingPriority } from './data/morningReadingTopics';
 import {
   MorningReadingState,
   loadMorningReadingState,
-  pickAnotherMorningTopic,
+  pickAnotherReadingSlot,
+  ReadingSlot,
   resetMorningReadingToDefault,
   saveMorningReadingState,
   toggleMorningTopicRead,
@@ -274,9 +275,9 @@ export default function App() {
     });
   }
 
-  function handlePickAnotherReading() {
+  function handlePickAnotherReading(slot: ReadingSlot = 'morning') {
     const todayKey = getKolkataDateKey();
-    updateReading((prev) => pickAnotherMorningTopic(prev, todayKey).state);
+    updateReading((prev) => pickAnotherReadingSlot(prev, slot, todayKey).state);
   }
 
   function handleResetReadingPick() {

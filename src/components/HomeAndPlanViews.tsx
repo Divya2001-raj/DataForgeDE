@@ -18,7 +18,7 @@ import {
   RouteId,
   SPRINT_SLOT_LABELS,
 } from '../data/types';
-import { MorningReadingState } from '../lib/dailyReadingPicker';
+import { MorningReadingState, ReadingSlot } from '../lib/dailyReadingPicker';
 import { getElapsedDayFromAnchor } from '../lib/deadlines';
 import {
   SectionStreaksState,
@@ -60,7 +60,7 @@ export function HomeView({
   seniorDeDaySwaps?: Record<number, string>;
   readingState?: MorningReadingState;
   sectionStreaks?: SectionStreaksState;
-  onPickAnotherReading?: () => void;
+  onPickAnotherReading?: (slot: ReadingSlot) => void;
   onToggleReadingRead?: (topicId: string) => void;
   onNavigate: (route: RouteId) => void;
   onOpenProblem: (id: string, planContext?: PlanContext | null) => void;

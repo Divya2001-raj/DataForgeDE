@@ -4,9 +4,17 @@ import {
   MorningReadingPriority,
   MorningReadingTopic,
 } from '../data/morningReadingTopics';
-import { getKolkataDateKey } from './sectionStreaks';
+import { getKolkataDateKey, dayDiff, addCalendarDays, STREAK_START_DATE } from './sectionStreaks';
 
 export const MORNING_READING_STORAGE_KEY = 'dataforge_morning_reading_v1';
+
+export type ReadingSlot = 'morning' | 'evening';
+
+export interface DailyReadingSlotState {
+  topicId: string;
+  isRead: boolean;
+  overrideId?: string;
+}
 
 export interface MorningReadingTopicNote {
   answers: Record<string, string>;
@@ -19,6 +27,14 @@ export interface MorningReadingState {
   readByDate: Record<string, string[]>;
   overridesByDate: Record<string, string>;
   pickOffsetsByDate: Record<string, number>;
+  eveningOverridesByDate?: Record<string, string>;
+  eveningOffsetsByDate?: Record<string, number>;
+  morning?: DailyReadingSlotState;
+  evening?: DailyReadingSlotState;
+  readDates?: string[];
+  readTopicIdsByDate?: Record<string, string[]>;
+  currentStreak?: number;
+  bestStreak?: number;
   priorityFilter: 'All' | MorningReadingPriority;
   categoryFilter: string;
   notes: Record<string, MorningReadingTopicNote>;
@@ -31,6 +47,12 @@ export function createDefaultMorningReadingState(): MorningReadingState {
     readByDate: {},
     overridesByDate: {},
     pickOffsetsByDate: {},
+    eveningOverridesByDate: {},
+    eveningOffsetsByDate: {},
+    readDates: [],
+    readTopicIdsByDate: {},
+    currentStreak: 0,
+    bestStreak: 0,
     priorityFilter: 'All',
     categoryFilter: 'All',
     notes: {},
@@ -63,17 +85,62 @@ function sanitizeMorningReadingState(raw: unknown): MorningReadingState {
     }
   }
 
+  const readByDate: Record<string, string[]> =
+    obj.readByDate && typeof obj.readByDate === 'object'
+      ? { ...obj.readByDate }
+      : obj.readTopicIdsByDate && typeof obj.readTopicIdsByDate === 'object'
+      ? { ...obj.readTopicIdsByDate }
+      : {};
+  const readDates = Array.from(
+    new Set([
+      ...Object.keys(readByDate).filter((d) => (readByDate[d]?.length ?? 0) > 0),
+      ...(Array.isArray(obj.readDates) ? obj.readDates.filter((d): d is string => typeof d === 'string') : []),
+    ])
+  ).sort();
+  const streakStats = computeReadingStreakStats(readDates);
+
+  const rawMorning = obj.morning && typeof obj.morning === 'object' ? obj.morning : undefined;
+  const rawEvening = obj.evening && typeof obj.evening === 'object' ? obj.evening : undefined;
+
   return {
     readTopicIds: Array.isArray(obj.readTopicIds)
       ? Array.from(new Set(obj.readTopicIds.filter((x): x is string => typeof x === 'string')))
       : [],
-    readByDate: obj.readByDate && typeof obj.readByDate === 'object' ? { ...obj.readByDate } : {},
+    readByDate,
+    readTopicIdsByDate: readByDate,
+    readDates,
+    currentStreak: streakStats.current,
+    bestStreak: streakStats.best,
     overridesByDate:
       obj.overridesByDate && typeof obj.overridesByDate === 'object' ? { ...obj.overridesByDate } : {},
     pickOffsetsByDate:
       obj.pickOffsetsByDate && typeof obj.pickOffsetsByDate === 'object'
         ? { ...obj.pickOffsetsByDate }
         : {},
+    eveningOverridesByDate:
+      obj.eveningOverridesByDate && typeof obj.eveningOverridesByDate === 'object'
+        ? { ...obj.eveningOverridesByDate }
+        : {},
+    eveningOffsetsByDate:
+      obj.eveningOffsetsByDate && typeof obj.eveningOffsetsByDate === 'object'
+        ? { ...obj.eveningOffsetsByDate }
+        : {},
+    morning:
+      rawMorning && typeof rawMorning.topicId === 'string'
+        ? {
+            topicId: rawMorning.topicId,
+            isRead: Boolean(rawMorning.isRead),
+            ...(typeof rawMorning.overrideId === 'string' ? { overrideId: rawMorning.overrideId } : {}),
+          }
+        : undefined,
+    evening:
+      rawEvening && typeof rawEvening.topicId === 'string'
+        ? {
+            topicId: rawEvening.topicId,
+            isRead: Boolean(rawEvening.isRead),
+            ...(typeof rawEvening.overrideId === 'string' ? { overrideId: rawEvening.overrideId } : {}),
+          }
+        : undefined,
     priorityFilter,
     categoryFilter: typeof obj.categoryFilter === 'string' ? obj.categoryFilter : 'All',
     notes,
@@ -121,14 +188,50 @@ export function filterMorningReadingTopics(
   });
 }
 
+function computeReadingStreakStats(
+  rawDates: string[],
+  todayKey: string = getKolkataDateKey()
+): { current: number; best: number } {
+  const dates = Array.from(
+    new Set(rawDates.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= STREAK_START_DATE))
+  ).sort();
+  if (dates.length === 0) return { current: 0, best: 0 };
+
+  let best = 1;
+  let run = 1;
+  for (let i = 1; i < dates.length; i++) {
+    if (dayDiff(dates[i], dates[i - 1]) === 1) {
+      run += 1;
+      if (run > best) best = run;
+    } else {
+      run = 1;
+    }
+  }
+
+  const eligibleSet = new Set(dates.filter((d) => d <= todayKey));
+  let current = 0;
+  let cursor = eligibleSet.has(todayKey) ? todayKey : addCalendarDays(todayKey, -1);
+  while (cursor >= STREAK_START_DATE && eligibleSet.has(cursor)) {
+    current += 1;
+    cursor = addCalendarDays(cursor, -1);
+  }
+  return { current, best };
+}
+
 export function getDeterministicDailyTopic(
   dateKey: string = getKolkataDateKey(),
   topics: MorningReadingTopic[] = MORNING_READING_TOPICS,
-  offset = 0
+  offset = 0,
+  slot: ReadingSlot = 'morning',
+  excludeTopicId?: string
 ): MorningReadingTopic {
   const pool = topics.length > 0 ? topics : MORNING_READING_TOPICS;
-  const baseIdx = hashSeed(`dataforge-mr::${dateKey}`) % pool.length;
-  const finalIdx = (baseIdx + (Math.abs(Math.floor(offset)) % pool.length)) % pool.length;
+  const seed = `${dateKey}-${slot}`;
+  const baseIdx = hashSeed(seed) % pool.length;
+  let finalIdx = (baseIdx + (Math.abs(Math.floor(offset)) % pool.length)) % pool.length;
+  if (excludeTopicId && pool.length > 1 && pool[finalIdx].id === excludeTopicId) {
+    finalIdx = (finalIdx + 1) % pool.length;
+  }
   return pool[finalIdx];
 }
 
@@ -143,34 +246,152 @@ export function resolveTodaysReadingTopic(
   const pool = filterMorningReadingTopics(state.priorityFilter, state.categoryFilter);
   const offset = state.pickOffsetsByDate[dateKey] ?? 0;
   return {
-    topic: getDeterministicDailyTopic(dateKey, pool, offset),
+    topic: getDeterministicDailyTopic(dateKey, pool, offset, 'morning'),
     isOverride: offset > 0,
   };
+}
+
+export function resolveDailyReadingSlots(
+  state: MorningReadingState,
+  dateKey: string = getKolkataDateKey()
+): {
+  morning: { topic: MorningReadingTopic; isOverride: boolean; isRead: boolean };
+  evening: { topic: MorningReadingTopic; isOverride: boolean; isRead: boolean };
+} {
+  const pool = filterMorningReadingTopics(state.priorityFilter, state.categoryFilter);
+  const effectivePool = pool.length > 0 ? pool : MORNING_READING_TOPICS;
+
+  const morning = resolveTodaysReadingTopic(state, dateKey);
+
+  const evOverrides = state.eveningOverridesByDate ?? {};
+  const evOffsets = state.eveningOffsetsByDate ?? {};
+  const evOverrideId = evOverrides[dateKey];
+  const evOffset = evOffsets[dateKey] ?? 0;
+
+  let eveningTopic: MorningReadingTopic;
+  let eveningIsOverride = false;
+
+  if (
+    evOverrideId &&
+    MORNING_READING_TOPICS_BY_ID[evOverrideId] &&
+    (MORNING_READING_TOPICS.length <= 1 || evOverrideId !== morning.topic.id)
+  ) {
+    eveningTopic = MORNING_READING_TOPICS_BY_ID[evOverrideId];
+    eveningIsOverride = true;
+  } else {
+    eveningTopic = getDeterministicDailyTopic(
+      dateKey,
+      effectivePool,
+      evOffset,
+      'evening',
+      morning.topic.id
+    );
+    eveningIsOverride = evOffset > 0;
+    // Last-resort collision guard across the full bank if filtered pool only has 1 topic
+    if (eveningTopic.id === morning.topic.id && MORNING_READING_TOPICS.length > 1) {
+      eveningTopic = getDeterministicDailyTopic(
+        dateKey,
+        MORNING_READING_TOPICS,
+        evOffset,
+        'evening',
+        morning.topic.id
+      );
+    }
+  }
+
+  const readSet = new Set(state.readTopicIds);
+  return {
+    morning: {
+      topic: morning.topic,
+      isOverride: morning.isOverride,
+      isRead: readSet.has(morning.topic.id),
+    },
+    evening: {
+      topic: eveningTopic,
+      isOverride: eveningIsOverride,
+      isRead: readSet.has(eveningTopic.id),
+    },
+  };
+}
+
+export function pickAnotherReadingSlot(
+  state: MorningReadingState,
+  slot: ReadingSlot = 'morning',
+  dateKey: string = getKolkataDateKey()
+): { state: MorningReadingState; topic: MorningReadingTopic } {
+  const pool = filterMorningReadingTopics(state.priorityFilter, state.categoryFilter);
+  const effectivePool = pool.length > 0 ? pool : MORNING_READING_TOPICS;
+  const resolved = resolveDailyReadingSlots(state, dateKey);
+  const currentTopic = slot === 'morning' ? resolved.morning.topic : resolved.evening.topic;
+  const otherTopic = slot === 'morning' ? resolved.evening.topic : resolved.morning.topic;
+
+  const offsetsMap =
+    slot === 'morning' ? state.pickOffsetsByDate : state.eveningOffsetsByDate ?? {};
+  let nextOffset = (offsetsMap[dateKey] ?? 0) + 1;
+
+  let candidate = getDeterministicDailyTopic(dateKey, effectivePool, nextOffset, slot, otherTopic.id);
+  let tries = 0;
+  while (
+    effectivePool.length > 2 &&
+    tries < effectivePool.length &&
+    (candidate.id === currentTopic.id || candidate.id === otherTopic.id)
+  ) {
+    nextOffset += 1;
+    tries += 1;
+    candidate = getDeterministicDailyTopic(dateKey, effectivePool, nextOffset, slot, otherTopic.id);
+  }
+  if (effectivePool.length === 2 && candidate.id === currentTopic.id) {
+    nextOffset += 1;
+    candidate = getDeterministicDailyTopic(dateKey, effectivePool, nextOffset, slot);
+  }
+
+  const isNowRead = state.readTopicIds.includes(candidate.id);
+  const nextMorning: DailyReadingSlotState =
+    slot === 'morning'
+      ? { topicId: candidate.id, isRead: isNowRead, overrideId: candidate.id }
+      : {
+          topicId: resolved.morning.topic.id,
+          isRead: resolved.morning.isRead,
+          ...(state.overridesByDate[dateKey] ? { overrideId: state.overridesByDate[dateKey] } : {}),
+        };
+  const nextEvening: DailyReadingSlotState =
+    slot === 'evening'
+      ? { topicId: candidate.id, isRead: isNowRead, overrideId: candidate.id }
+      : {
+          topicId: resolved.evening.topic.id,
+          isRead: resolved.evening.isRead,
+          ...(state.eveningOverridesByDate?.[dateKey]
+            ? { overrideId: state.eveningOverridesByDate[dateKey] }
+            : {}),
+        };
+
+  const nextState: MorningReadingState =
+    slot === 'morning'
+      ? {
+          ...state,
+          overridesByDate: { ...state.overridesByDate, [dateKey]: candidate.id },
+          pickOffsetsByDate: { ...state.pickOffsetsByDate, [dateKey]: nextOffset },
+          morning: nextMorning,
+          evening: nextEvening,
+          updatedAt: new Date().toISOString(),
+        }
+      : {
+          ...state,
+          eveningOverridesByDate: { ...(state.eveningOverridesByDate ?? {}), [dateKey]: candidate.id },
+          eveningOffsetsByDate: { ...(state.eveningOffsetsByDate ?? {}), [dateKey]: nextOffset },
+          morning: nextMorning,
+          evening: nextEvening,
+          updatedAt: new Date().toISOString(),
+        };
+
+  return { state: nextState, topic: candidate };
 }
 
 export function pickAnotherMorningTopic(
   state: MorningReadingState,
   dateKey: string = getKolkataDateKey()
 ): { state: MorningReadingState; topic: MorningReadingTopic } {
-  const pool = filterMorningReadingTopics(state.priorityFilter, state.categoryFilter);
-  const effectivePool = pool.length > 0 ? pool : MORNING_READING_TOPICS;
-  const currentTopic = resolveTodaysReadingTopic(state, dateKey).topic;
-  let nextOffset = (state.pickOffsetsByDate[dateKey] ?? 0) + 1;
-
-  // Prefer an unread topic when cycling, if one exists in the current filter pool
-  let candidate = getDeterministicDailyTopic(dateKey, effectivePool, nextOffset);
-  if (effectivePool.length > 1 && candidate.id === currentTopic.id) {
-    nextOffset += 1;
-    candidate = getDeterministicDailyTopic(dateKey, effectivePool, nextOffset);
-  }
-
-  const nextState: MorningReadingState = {
-    ...state,
-    overridesByDate: { ...state.overridesByDate, [dateKey]: candidate.id },
-    pickOffsetsByDate: { ...state.pickOffsetsByDate, [dateKey]: nextOffset },
-    updatedAt: new Date().toISOString(),
-  };
-  return { state: nextState, topic: candidate };
+  return pickAnotherReadingSlot(state, 'morning', dateKey);
 }
 
 export function resetMorningReadingToDefault(
@@ -211,12 +432,36 @@ export function toggleMorningTopicRead(
     delete nextReadByDate[dateKey];
   }
 
+  const nextReadDates = Object.keys(nextReadByDate)
+    .filter((d) => (nextReadByDate[d]?.length ?? 0) > 0)
+    .sort();
+  const streakStats = computeReadingStreakStats(nextReadDates, dateKey);
+
+  const resolved = resolveDailyReadingSlots(state, dateKey);
+  const readSet = new Set(nextReadTopicIds);
+
   return {
     isNowRead: !alreadyRead,
     state: {
       ...state,
       readTopicIds: nextReadTopicIds,
       readByDate: nextReadByDate,
+      readTopicIdsByDate: nextReadByDate,
+      readDates: nextReadDates,
+      currentStreak: streakStats.current,
+      bestStreak: streakStats.best,
+      morning: {
+        topicId: resolved.morning.topic.id,
+        isRead: readSet.has(resolved.morning.topic.id),
+        ...(state.overridesByDate[dateKey] ? { overrideId: state.overridesByDate[dateKey] } : {}),
+      },
+      evening: {
+        topicId: resolved.evening.topic.id,
+        isRead: readSet.has(resolved.evening.topic.id),
+        ...(state.eveningOverridesByDate?.[dateKey]
+          ? { overrideId: state.eveningOverridesByDate[dateKey] }
+          : {}),
+      },
       updatedAt: new Date().toISOString(),
     },
   };
