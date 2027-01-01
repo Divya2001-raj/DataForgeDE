@@ -48,7 +48,12 @@ export function DataEngineeringView({
     const q = search.trim().toLowerCase();
     return DE_KNOWLEDGE_ITEMS.filter((item) => {
       if (catFilter !== 'All' && item.category !== catFilter) return false;
-      if (q && !`${item.category} ${item.question} ${item.answer} ${item.trap}`.toLowerCase().includes(q)) {
+      if (
+        q &&
+        !`${item.category} ${item.question} ${item.answer} ${item.trap} ${item.followUpTrap ?? ''} ${(item.keyAnswerPoints ?? []).join(' ')}`
+          .toLowerCase()
+          .includes(q)
+      ) {
         return false;
       }
       return true;
@@ -164,14 +169,32 @@ export function DataEngineeringView({
                     </div>
                   </button>
                   {isOpen && (
-                    <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-3 text-xs space-y-2.5">
-                      <div>
-                        <span className="font-semibold text-[var(--text-primary)]">Answer: </span>
-                        <span className="text-[var(--text-secondary)] leading-5">{item.answer}</span>
+                    <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-canvas)] px-4 py-3 text-xs space-y-3">
+                      <div className="flex flex-wrap items-start justify-between gap-2">
+                        <p className="flex-1 text-xs font-medium leading-5 text-[var(--text-primary)]">
+                          {item.question}
+                        </p>
+                        <span className="shrink-0 rounded border border-[var(--border-subtle)] bg-[var(--bg-panel)] px-2 py-0.5 text-[10px] font-medium tracking-wide text-[var(--text-muted)]">
+                          Scenario-Style Practice
+                        </span>
+                      </div>
+                      <div className="space-y-1">
+                        <div className="font-semibold text-[var(--text-primary)]">Key Answer Points</div>
+                        {item.keyAnswerPoints && item.keyAnswerPoints.length > 0 ? (
+                          <ul className="list-disc space-y-1 pl-4 text-[var(--text-secondary)] leading-5">
+                            {item.keyAnswerPoints.map((pt, i) => (
+                              <li key={i}>{pt}</li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p className="text-[var(--text-secondary)] leading-5">{item.answer}</p>
+                        )}
                       </div>
                       <div>
-                        <span className="font-semibold text-[var(--diff-medium)]">Interview Trap: </span>
-                        <span className="text-[var(--text-secondary)] leading-5">{item.trap}</span>
+                        <span className="font-semibold text-[var(--diff-medium)]">Follow-up Trap: </span>
+                        <span className="text-[var(--text-secondary)] leading-5">
+                          {item.followUpTrap ?? item.trap}
+                        </span>
                       </div>
                       {item.snippet && (
                         <pre className="overflow-x-auto rounded border border-[var(--border-subtle)] bg-[var(--bg-editor)] p-2 font-mono text-[11px] text-[var(--text-primary)]">

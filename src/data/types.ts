@@ -237,6 +237,8 @@ export interface DeKnowledgeItem {
   question: string;
   answer: string;
   trap: string;
+  followUpTrap?: string;
+  keyAnswerPoints?: string[];
   snippet?: string;
 }
 
