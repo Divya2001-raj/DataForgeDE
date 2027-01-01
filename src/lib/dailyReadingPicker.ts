@@ -223,16 +223,32 @@ export function getDeterministicDailyTopic(
   topics: MorningReadingTopic[] = MORNING_READING_TOPICS,
   offset = 0,
   slot: ReadingSlot = 'morning',
-  excludeTopicId?: string
+  excludeTopicId?: string,
+  excludeCategory?: string
 ): MorningReadingTopic {
   const pool = topics.length > 0 ? topics : MORNING_READING_TOPICS;
-  const seed = `${dateKey}-${slot}`;
-  const baseIdx = hashSeed(seed) % pool.length;
-  let finalIdx = (baseIdx + (Math.abs(Math.floor(offset)) % pool.length)) % pool.length;
-  if (excludeTopicId && pool.length > 1 && pool[finalIdx].id === excludeTopicId) {
-    finalIdx = (finalIdx + 1) % pool.length;
+  let candidatePool = pool;
+
+  if (excludeCategory) {
+    const diffCategory = pool.filter(
+      (t) => t.id !== excludeTopicId && t.category !== excludeCategory
+    );
+    if (diffCategory.length > 0) {
+      candidatePool = diffCategory;
+    } else if (excludeTopicId) {
+      const diffId = pool.filter((t) => t.id !== excludeTopicId);
+      if (diffId.length > 0) candidatePool = diffId;
+    }
+  } else if (excludeTopicId) {
+    const diffId = pool.filter((t) => t.id !== excludeTopicId);
+    if (diffId.length > 0) candidatePool = diffId;
   }
-  return pool[finalIdx];
+
+  const seed = `${dateKey}-${slot}`;
+  const baseIdx = hashSeed(seed) % candidatePool.length;
+  const finalIdx =
+    (baseIdx + (Math.abs(Math.floor(offset)) % candidatePool.length)) % candidatePool.length;
+  return candidatePool[finalIdx];
 }
 
 export function resolveTodaysReadingTopic(
@@ -263,6 +279,10 @@ export function resolveDailyReadingSlots(
 
   const morning = resolveTodaysReadingTopic(state, dateKey);
 
+  const hasOtherCategoryInPool = effectivePool.some(
+    (t) => t.id !== morning.topic.id && t.category !== morning.topic.category
+  );
+
   const evOverrides = state.eveningOverridesByDate ?? {};
   const evOffsets = state.eveningOffsetsByDate ?? {};
   const evOverrideId = evOverrides[dateKey];
@@ -271,12 +291,15 @@ export function resolveDailyReadingSlots(
   let eveningTopic: MorningReadingTopic;
   let eveningIsOverride = false;
 
-  if (
-    evOverrideId &&
-    MORNING_READING_TOPICS_BY_ID[evOverrideId] &&
-    (MORNING_READING_TOPICS.length <= 1 || evOverrideId !== morning.topic.id)
-  ) {
-    eveningTopic = MORNING_READING_TOPICS_BY_ID[evOverrideId];
+  const overrideTopic = evOverrideId ? MORNING_READING_TOPICS_BY_ID[evOverrideId] : undefined;
+  const overrideValidId =
+    overrideTopic && (MORNING_READING_TOPICS.length <= 1 || overrideTopic.id !== morning.topic.id);
+  const overrideValidCategory =
+    overrideTopic &&
+    (!hasOtherCategoryInPool || overrideTopic.category !== morning.topic.category);
+
+  if (overrideTopic && overrideValidId && overrideValidCategory) {
+    eveningTopic = overrideTopic;
     eveningIsOverride = true;
   } else {
     eveningTopic = getDeterministicDailyTopic(
@@ -284,7 +307,8 @@ export function resolveDailyReadingSlots(
       effectivePool,
       evOffset,
       'evening',
-      morning.topic.id
+      morning.topic.id,
+      morning.topic.category
     );
     eveningIsOverride = evOffset > 0;
     // Last-resort collision guard across the full bank if filtered pool only has 1 topic
@@ -294,7 +318,8 @@ export function resolveDailyReadingSlots(
         MORNING_READING_TOPICS,
         evOffset,
         'evening',
-        morning.topic.id
+        morning.topic.id,
+        morning.topic.category
       );
     }
   }
@@ -325,24 +350,27 @@ export function pickAnotherReadingSlot(
   const currentTopic = slot === 'morning' ? resolved.morning.topic : resolved.evening.topic;
   const otherTopic = slot === 'morning' ? resolved.evening.topic : resolved.morning.topic;
 
+  // Prefer topics from a different category than the other slot (and never the same topicId)
+  const diffCategoryPool = effectivePool.filter(
+    (t) => t.id !== otherTopic.id && t.category !== otherTopic.category
+  );
+  const basePool =
+    diffCategoryPool.length > 0
+      ? diffCategoryPool
+      : effectivePool.filter((t) => t.id !== otherTopic.id).length > 0
+      ? effectivePool.filter((t) => t.id !== otherTopic.id)
+      : effectivePool;
+
   const offsetsMap =
     slot === 'morning' ? state.pickOffsetsByDate : state.eveningOffsetsByDate ?? {};
   let nextOffset = (offsetsMap[dateKey] ?? 0) + 1;
 
-  let candidate = getDeterministicDailyTopic(dateKey, effectivePool, nextOffset, slot, otherTopic.id);
+  let candidate = getDeterministicDailyTopic(dateKey, basePool, nextOffset, slot);
   let tries = 0;
-  while (
-    effectivePool.length > 2 &&
-    tries < effectivePool.length &&
-    (candidate.id === currentTopic.id || candidate.id === otherTopic.id)
-  ) {
+  while (basePool.length > 1 && tries < basePool.length && candidate.id === currentTopic.id) {
     nextOffset += 1;
     tries += 1;
-    candidate = getDeterministicDailyTopic(dateKey, effectivePool, nextOffset, slot, otherTopic.id);
-  }
-  if (effectivePool.length === 2 && candidate.id === currentTopic.id) {
-    nextOffset += 1;
-    candidate = getDeterministicDailyTopic(dateKey, effectivePool, nextOffset, slot);
+    candidate = getDeterministicDailyTopic(dateKey, basePool, nextOffset, slot);
   }
 
   const isNowRead = state.readTopicIds.includes(candidate.id);
@@ -402,11 +430,24 @@ export function resetMorningReadingToDefault(
   delete nextOverrides[dateKey];
   const nextOffsets = { ...state.pickOffsetsByDate };
   delete nextOffsets[dateKey];
-  return {
+  const nextEveningOverrides = { ...(state.eveningOverridesByDate ?? {}) };
+  delete nextEveningOverrides[dateKey];
+  const nextEveningOffsets = { ...(state.eveningOffsetsByDate ?? {}) };
+  delete nextEveningOffsets[dateKey];
+
+  const baseState: MorningReadingState = {
     ...state,
     overridesByDate: nextOverrides,
     pickOffsetsByDate: nextOffsets,
+    eveningOverridesByDate: nextEveningOverrides,
+    eveningOffsetsByDate: nextEveningOffsets,
     updatedAt: new Date().toISOString(),
+  };
+  const resolved = resolveDailyReadingSlots(baseState, dateKey);
+  return {
+    ...baseState,
+    morning: { topicId: resolved.morning.topic.id, isRead: resolved.morning.isRead },
+    evening: { topicId: resolved.evening.topic.id, isRead: resolved.evening.isRead },
   };
 }
 
